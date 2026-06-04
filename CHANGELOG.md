@@ -1,0 +1,59 @@
+# Changelog
+
+All notable changes to ITMT are recorded here.
+Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
+
+Because the editions version independently, entries are tagged with the affected build:
+`[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Linux]`.
+
+## [v3.1] - 2026-06-04
+
+### Added
+- `[Enterprise GUI]` Live filter box on the Logs & Events grid — filters loaded entries
+  instantly with an "n / total shown" counter.
+
+### Changed
+- `[Enterprise GUI]` Dropped session tracking — no audit `.txt` written on exit, no
+  session-actions report. Replaced by the on-demand HTML system snapshot.
+
+## [v3.0] - 2026-06-04
+
+### Added
+- `[Enterprise GUI]` New WPF front-end (`itmt-enterprise-gui.ps1`) — zero-install, ships
+  with .NET on every Win10/11.
+  - Dark sidebar nav + light content, flat modern styling.
+  - Dashboard with colour-coded stat cards (host, OS, CPU, RAM, disk, battery health, uptime, admin).
+  - Network, System Health, Services, Logs, Repair, Cleanup, Report tabs.
+  - Long ops (SFC/DISM/ping) run in background runspaces — UI never freezes, output streams live.
+  - HTML system-snapshot report (summary, disk, battery health, cleanup results) saved to Desktop.
+  - "Run as Admin" header button — relaunches elevated via UAC when not already elevated.
+- `[Enterprise GUI]` `ITMT-Enterprise-GUI (Admin).bat` — one-click elevated launcher.
+
+## [v2.1] - 2026-06-04
+
+### Added
+- `[Personal]` `[Enterprise]` Arrow-key TUI navigation (Up/Down, Enter, Esc) replacing numbered menus.
+- `[Personal]` `[Enterprise]` `Out-GridView` for list-heavy screens with multi-select; falls back
+  to paged table when unavailable.
+- `[Personal]` `[Enterprise]` Battery capacity readout — design/full charge capacity, health %,
+  wear %, cycle count (WMI with `powercfg /batteryreport` fallback).
+- `[Personal]` Many new actions: route table, flush DNS, WiFi profiles/signal, GPU info,
+  installed software, startup programs, power plan switch, env vars, set service startup type,
+  process CSV export, logon/logoff history, BSOD/app-crash events, clear event log, chkdsk,
+  reset TCP-IP/Winsock, license & Windows Update status, more cleanup targets.
+- `[Personal]` Exit report (actions + cleanup summary) with optional save to Desktop.
+- `[Personal]` `[Enterprise]` Deletion feedback — files deleted / skipped / MB freed.
+
+### Changed
+- `[Enterprise]` Battery status added (laptop fleet); disk cleanup section added (no browser caches).
+
+## [v1.0] - initial
+
+### Added
+- `[Personal]` `[Enterprise]` Windows PowerShell consoles — numbered menu, colour-coded output.
+- `[Enterprise]` Session audit log written to Desktop on exit; confirmation gates on destructive ops.
+- `[Linux]` Personal + Enterprise Bash CLI equivalents.
+
+[v3.1]: https://github.com/raven207-ui/ITMT/releases/tag/v3.1
+[v3.0]: https://github.com/raven207-ui/ITMT/releases/tag/v3.0
+[v2.1]: https://github.com/raven207-ui/ITMT/releases/tag/v2.1
