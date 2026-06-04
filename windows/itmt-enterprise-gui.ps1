@@ -4,12 +4,14 @@
 
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml | Out-Null
 
-$VERSION   = "3.1"
+$VERSION   = "3.2"
 $MODE      = "Enterprise GUI"
 
 # Cleanup results feed the HTML report; log grid cache backs the live filter.
 $script:CLEANUP_STATS = [System.Collections.Generic.List[object]]::new()
 $script:logData       = @()
+$script:DIAG          = $null   # populated by Collect-FullDiagnostics; feeds report + clipboard
+$script:SNAP_A        = $null   # before/after baseline snapshot
 
 # Async job state
 $script:jobPs = $null; $script:jobRs = $null; $script:jobOut = $null
@@ -124,6 +126,175 @@ function Get-BatteryInfo {
         Wear=if($health){[math]::Round(100-$health,1)}else{$null}
         Cycle=$cycle; Manufacturer=$mfr
     }
+}
+
+function Get-EnrollmentInfo {
+    $raw = & dsregcmd /status 2>$null
+    $h = @{}
+    foreach ($line in $raw) {
+        if ($line -match '^\s*([A-Za-z][A-Za-z0-9 _\-]+?)\s*:\s*(.+?)\s*$') {
+            $key = $matches[1].Trim()
+            if (-not $h.ContainsKey($key)) { $h[$key] = $matches[2].Trim() }
+        }
+    }
+    [PSCustomObject]@{
+        AzureAdJoined    = $h['AzureAdJoined']
+        DomainJoined     = $h['DomainJoined']
+        EnterpriseJoined = $h['EnterpriseJoined']
+        DeviceId         = $h['DeviceId']
+        TenantName       = $h['TenantName']
+        TenantId         = $h['TenantId']
+        MDM              = if ($h['MDMUrl']) { $h['MDMUrl'] } else { $h['MDM'] }
+        DeviceAuthStatus = $h['DeviceAuthStatus']
+        IdpDomain        = $h['IdpDomain']
+        Raw              = ($raw -join "`r`n")
+    }
+}
+
+function Get-BitLockerInfo {
+    # Returns an array (possibly empty). Get-BitLockerVolume needs admin.
+    $out = @()
+    try {
+        foreach ($v in (Get-BitLockerVolume -ErrorAction Stop)) {
+            $recId = ($v.KeyProtector | Where-Object { $_.KeyProtectorType -eq 'RecoveryPassword' } |
+                Select-Object -First 1).KeyProtectorId
+            $out += [PSCustomObject]@{
+                Drive         = $v.MountPoint
+                Protection    = "$($v.ProtectionStatus)"
+                Encryption    = "$($v.EncryptionPercentage)%"
+                Status        = "$($v.VolumeStatus)"
+                Method        = "$($v.EncryptionMethod)"
+                RecoveryKeyId = $recId
+            }
+        }
+    } catch {}
+    ,$out
+}
+
+function Get-PendingReboot {
+    $reasons = @()
+    if (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') { $reasons += 'Component-Based Servicing' }
+    if (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') { $reasons += 'Windows Update' }
+    $sm = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -ErrorAction SilentlyContinue
+    if ($sm.PendingFileRenameOperations) { $reasons += 'Pending file-rename operations' }
+    $cn1 = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\ComputerName\ActiveComputerName' -ErrorAction SilentlyContinue).ComputerName
+    $cn2 = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\ComputerName\ComputerName' -ErrorAction SilentlyContinue).ComputerName
+    if ($cn1 -and $cn2 -and $cn1 -ne $cn2) { $reasons += 'Pending computer rename' }
+    [PSCustomObject]@{ Pending = ($reasons.Count -gt 0); Reasons = $reasons }
+}
+
+function Get-UpdateInfo {
+    $hotfix = Get-HotFix -ErrorAction SilentlyContinue | Sort-Object InstalledOn -Descending |
+        Select-Object -First 15 HotFixID, Description, InstalledOn
+    $lastInstall = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\Results\Install' -ErrorAction SilentlyContinue).LastSuccessTime
+    $lastSearch  = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\Results\Detect'  -ErrorAction SilentlyContinue).LastSuccessTime
+    $failures = Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Microsoft-Windows-WindowsUpdateClient'; Id=20} -MaxEvents 10 -ErrorAction SilentlyContinue |
+        Select-Object TimeCreated, @{N='Detail';E={$_.Message -replace '\s+',' '}}
+    [PSCustomObject]@{ Hotfixes=$hotfix; LastInstall=$lastInstall; LastSearch=$lastSearch; Failures=@($failures) }
+}
+
+function Get-DiskHealth {
+    try {
+        Get-PhysicalDisk -ErrorAction Stop | ForEach-Object {
+            $rc = $null
+            try { $rc = Get-StorageReliabilityCounter -PhysicalDisk $_ -ErrorAction Stop } catch {}
+            [PSCustomObject]@{
+                Disk       = $_.FriendlyName
+                Media      = "$($_.MediaType)"
+                Health     = "$($_.HealthStatus)"
+                OpStatus   = ($_.OperationalStatus -join ',')
+                "Size(GB)" = [math]::Round($_.Size/1GB,0)
+                "Temp(C)"  = if ($rc) { $rc.Temperature } else { $null }
+                "Wear%"    = if ($rc) { $rc.Wear } else { $null }
+            }
+        }
+    } catch {
+        Get-CimInstance Win32_DiskDrive -ErrorAction SilentlyContinue |
+            Select-Object Model, @{N='Health';E={$_.Status}}, @{N='Size(GB)';E={[math]::Round($_.Size/1GB,0)}}
+    }
+}
+
+function Get-ProblemDevices {
+    Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue |
+        Where-Object { $_.ConfigManagerErrorCode -and $_.ConfigManagerErrorCode -ne 0 } |
+        Select-Object Name, @{N='ErrorCode';E={$_.ConfigManagerErrorCode}}, @{N='DeviceID';E={$_.DeviceID}}
+}
+
+function Get-CrashHistory {
+    $bug = Get-WinEvent -FilterHashtable @{LogName='System'; Id=1001; ProviderName='Microsoft-Windows-WER-SystemErrorReporting'} -MaxEvents 10 -ErrorAction SilentlyContinue |
+        Select-Object TimeCreated, @{N='Type';E={'BugCheck (BSOD)'}}, @{N='Detail';E={($_.Message -replace '\s+',' ').Substring(0,[Math]::Min(220,($_.Message -replace '\s+',' ').Length))}}
+    $unexpected = Get-WinEvent -FilterHashtable @{LogName='System'; Id=41} -MaxEvents 10 -ErrorAction SilentlyContinue |
+        Select-Object TimeCreated, @{N='Type';E={'Unexpected shutdown (Kernel-Power 41)'}}, @{N='Detail';E={'Power loss / hard reset'}}
+    @($bug) + @($unexpected) | Sort-Object TimeCreated -Descending
+}
+
+function Get-Snapshot {
+    $os = Get-CimInstance Win32_OperatingSystem
+    $c  = Get-PSDrive C -ErrorAction SilentlyContinue
+    [PSCustomObject]@{
+        Time          = Get-Date
+        FreeC_GB      = if ($c) { [math]::Round($c.Free/1GB,2) } else { 0 }
+        FreeRAM_GB    = [math]::Round($os.FreePhysicalMemory/1MB,2)
+        ProcCount     = (Get-Process).Count
+        SvcRunning    = @(Get-Service | Where-Object { $_.Status -eq 'Running' }).Count
+        PendingReboot = (Get-PendingReboot).Pending
+        UserTempMB    = (Get-FolderSizeMB $env:TEMP)
+    }
+}
+
+function Collect-FullDiagnostics {
+    $script:DIAG = [ordered]@{
+        System         = Get-SystemSummary
+        Disk           = @(Get-DiskInfo)
+        Battery        = Get-BatteryInfo
+        Enrollment     = Get-EnrollmentInfo
+        BitLocker      = @(Get-BitLockerInfo)
+        PendingReboot  = Get-PendingReboot
+        Updates        = Get-UpdateInfo
+        DiskHealth     = @(Get-DiskHealth)
+        ProblemDevices = @(Get-ProblemDevices)
+        Crashes        = @(Get-CrashHistory)
+        CollectedAt    = (Get-Date)
+    }
+}
+
+function Build-TicketSummary ($ticket, $notes) {
+    $s   = Get-SystemSummary
+    $disk = Get-DiskInfo | Where-Object Drive -eq C | Select-Object -First 1
+    $bat = Get-BatteryInfo
+    $enr = Get-EnrollmentInfo
+    $pr  = Get-PendingReboot
+    $sb  = New-Object System.Text.StringBuilder
+    [void]$sb.AppendLine("## IT Support Summary")
+    if ($ticket) { [void]$sb.AppendLine("Ticket: $ticket") }
+    [void]$sb.AppendLine("Date: $(Get-Date -Format 'yyyy-MM-dd HH:mm')")
+    [void]$sb.AppendLine("")
+    [void]$sb.AppendLine("Device:")
+    [void]$sb.AppendLine("- Host: $($s.Hostname)  |  Model: $($s.Model)")
+    [void]$sb.AppendLine("- OS: $($s.OS)")
+    [void]$sb.AppendLine("- CPU: $($s.CPU) ($($s.Cores))  |  RAM: $($s.RamUsed)/$($s.RamTotal) GB ($($s.RamPct)%)")
+    if ($disk) { [void]$sb.AppendLine("- Disk C: $($disk.'Free(GB)') GB free ($($disk.'Used%')% used)") }
+    if ($bat -and $bat.Health) { [void]$sb.AppendLine("- Battery: $($bat.Charge)% charge, $($bat.Health)% health (wear $($bat.Wear)%)") }
+    [void]$sb.AppendLine("- Uptime: $($s.Uptime)")
+    [void]$sb.AppendLine("")
+    [void]$sb.AppendLine("Management:")
+    [void]$sb.AppendLine("- Azure AD joined: $($enr.AzureAdJoined)  |  Domain joined: $($enr.DomainJoined)")
+    if ($enr.TenantName) { [void]$sb.AppendLine("- Tenant: $($enr.TenantName)") }
+    if ($enr.MDM)        { [void]$sb.AppendLine("- MDM: $($enr.MDM)") }
+    if ($enr.DeviceId)   { [void]$sb.AppendLine("- Device ID: $($enr.DeviceId)") }
+    [void]$sb.AppendLine("- Reboot pending: $(if($pr.Pending){'YES - '+($pr.Reasons -join ', ')}else{'No'})")
+    if ($script:CLEANUP_STATS.Count) {
+        $td = ($script:CLEANUP_STATS | Measure-Object Deleted -Sum).Sum
+        $tm = [math]::Round(($script:CLEANUP_STATS | Measure-Object FreedMB -Sum).Sum,1)
+        [void]$sb.AppendLine("")
+        [void]$sb.AppendLine("Actions: cleanup freed $tm MB ($td files).")
+    }
+    if ($notes) {
+        [void]$sb.AppendLine("")
+        [void]$sb.AppendLine("Notes:")
+        [void]$sb.AppendLine($notes)
+    }
+    $sb.ToString()
 }
 
 # ------ XAML ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -242,6 +413,7 @@ function Get-BatteryInfo {
           <Button x:Name="navDashboard" Style="{StaticResource Nav}" Content="Dashboard"/>
           <Button x:Name="navNetwork"   Style="{StaticResource Nav}" Content="Network"/>
           <Button x:Name="navHealth"    Style="{StaticResource Nav}" Content="System Health"/>
+          <Button x:Name="navDevice"    Style="{StaticResource Nav}" Content="Device and Compliance"/>
           <Button x:Name="navServices"  Style="{StaticResource Nav}" Content="Services"/>
           <Button x:Name="navLogs"      Style="{StaticResource Nav}" Content="Logs and Events"/>
           <Button x:Name="navRepair"    Style="{StaticResource Nav}" Content="System Repair"/>
@@ -285,17 +457,37 @@ function Get-BatteryInfo {
         <Grid x:Name="pgHealth" Visibility="Collapsed">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
           <TextBlock Grid.Row="0" Text="System Health" Style="{StaticResource H1}"/>
-          <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">
-            <Button x:Name="btnBattery"  Style="{StaticResource Action}" Content="Battery and Capacity"/>
-            <Button x:Name="btnHardware" Style="{StaticResource Action}" Content="Hardware"/>
-            <Button x:Name="btnGpu"      Style="{StaticResource Action}" Content="GPU"/>
-            <Button x:Name="btnTopProc"  Style="{StaticResource Ghost}"  Content="Top Processes"/>
-            <Button x:Name="btnSoftware" Style="{StaticResource Ghost}"  Content="Installed Software"/>
-          </StackPanel>
+          <WrapPanel Grid.Row="1" Margin="0,0,0,10">
+            <Button x:Name="btnBattery"   Style="{StaticResource Action}" Content="Battery and Capacity"/>
+            <Button x:Name="btnHardware"  Style="{StaticResource Action}" Content="Hardware"/>
+            <Button x:Name="btnGpu"       Style="{StaticResource Action}" Content="GPU"/>
+            <Button x:Name="btnDiskHealth" Style="{StaticResource Action}" Content="Disk Health (SMART)"/>
+            <Button x:Name="btnProblemDev" Style="{StaticResource Action}" Content="Problem Devices"/>
+            <Button x:Name="btnCrashHist"  Style="{StaticResource Action}" Content="Crash History"/>
+            <Button x:Name="btnTopProc"   Style="{StaticResource Ghost}"  Content="Top Processes"/>
+            <Button x:Name="btnSoftware"  Style="{StaticResource Ghost}"  Content="Installed Software"/>
+          </WrapPanel>
           <Grid Grid.Row="2">
             <TextBox x:Name="healthOut" FontFamily="Consolas" FontSize="12" IsReadOnly="True"
                      VerticalScrollBarVisibility="Auto" Background="#0B0F19" Foreground="#E0E7FF" Padding="10"/>
             <DataGrid x:Name="healthGrid" Visibility="Collapsed"/>
+          </Grid>
+        </Grid>
+
+        <!-- Device and Compliance -->
+        <Grid x:Name="pgDevice" Visibility="Collapsed">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <TextBlock Grid.Row="0" Text="Device and Compliance" Style="{StaticResource H1}"/>
+          <WrapPanel Grid.Row="1" Margin="0,0,0,10">
+            <Button x:Name="btnEnroll"     Style="{StaticResource Action}" Content="Enrollment and Identity"/>
+            <Button x:Name="btnBitlocker"  Style="{StaticResource Action}" Content="BitLocker"/>
+            <Button x:Name="btnWinUpdate"  Style="{StaticResource Action}" Content="Windows Update"/>
+            <Button x:Name="btnPendReboot" Style="{StaticResource Ghost}"  Content="Pending Reboot Check"/>
+          </WrapPanel>
+          <Grid Grid.Row="2">
+            <TextBox x:Name="deviceOut" FontFamily="Consolas" FontSize="12" IsReadOnly="True"
+                     VerticalScrollBarVisibility="Auto" Background="#0B0F19" Foreground="#E0E7FF" Padding="10"/>
+            <DataGrid x:Name="deviceGrid" Visibility="Collapsed"/>
           </Grid>
         </Grid>
 
@@ -377,13 +569,22 @@ function Get-BatteryInfo {
         <!-- Report -->
         <Grid x:Name="pgReport" Visibility="Collapsed">
           <StackPanel>
-            <TextBlock Text="Session Report" Style="{StaticResource H1}"/>
-            <TextBlock TextWrapping="Wrap" Foreground="#374151" Margin="0,0,0,14"
-                       Text="Generates an HTML system snapshot: summary, disk space, battery health, and any cleanup performed this session. The report opens in your browser and is saved to the Desktop."/>
-            <StackPanel Orientation="Horizontal">
-              <Button x:Name="btnGenReport" Style="{StaticResource Action}" Content="Generate HTML Report"/>
+            <TextBlock Text="Report and Ticket" Style="{StaticResource H1}"/>
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+              <TextBlock Text="Ticket #:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="#374151"/>
+              <TextBox x:Name="txtTicket" Width="180" Height="30" VerticalContentAlignment="Center"/>
             </StackPanel>
-            <TextBox x:Name="reportOut" Margin="0,14,0,0" Height="320" FontFamily="Consolas" FontSize="12" IsReadOnly="True"
+            <TextBlock Text="Notes (included in report and clipboard summary):" Foreground="#374151" Margin="0,0,0,4"/>
+            <TextBox x:Name="txtNotes" Height="64" TextWrapping="Wrap" AcceptsReturn="True"
+                     VerticalScrollBarVisibility="Auto" Margin="0,0,0,10"/>
+            <WrapPanel Margin="0,0,0,10">
+              <Button x:Name="btnCollect"     Style="{StaticResource Action}" Content="Collect Full Diagnostics"/>
+              <Button x:Name="btnGenReport"   Style="{StaticResource Action}" Content="Generate HTML Report"/>
+              <Button x:Name="btnCopySummary" Style="{StaticResource Action}" Content="Copy Summary to Clipboard"/>
+              <Button x:Name="btnBaseline"    Style="{StaticResource Ghost}"  Content="Capture Baseline"/>
+              <Button x:Name="btnCompare"     Style="{StaticResource Ghost}"  Content="Compare Now"/>
+            </WrapPanel>
+            <TextBox x:Name="reportOut" Height="280" FontFamily="Consolas" FontSize="12" IsReadOnly="True"
                      VerticalScrollBarVisibility="Auto" Background="#0B0F19" Foreground="#E0E7FF" Padding="10"/>
           </StackPanel>
         </Grid>
@@ -410,8 +611,8 @@ $win    = [Windows.Markup.XamlReader]::Load($reader)
 $ctl = {param($n) $win.FindName($n)}
 $pages = @{
     Dashboard = & $ctl "pgDashboard"; Network = & $ctl "pgNetwork"; Health = & $ctl "pgHealth"
-    Services  = & $ctl "pgServices";  Logs    = & $ctl "pgLogs";    Repair = & $ctl "pgRepair"
-    Cleanup   = & $ctl "pgCleanup";   Report  = & $ctl "pgReport"
+    Device    = & $ctl "pgDevice";    Services = & $ctl "pgServices"; Logs  = & $ctl "pgLogs"
+    Repair    = & $ctl "pgRepair";    Cleanup = & $ctl "pgCleanup";  Report = & $ctl "pgReport"
 }
 
 # ------ UI helpers ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -506,6 +707,7 @@ function Invoke-LongOp {
 (& $ctl "navDashboard").Add_Click({ Show-Page "Dashboard"; Refresh-Dashboard })
 (& $ctl "navNetwork").Add_Click({ Show-Page "Network" })
 (& $ctl "navHealth").Add_Click({ Show-Page "Health" })
+(& $ctl "navDevice").Add_Click({ Show-Page "Device" })
 (& $ctl "navServices").Add_Click({ Show-Page "Services" })
 (& $ctl "navLogs").Add_Click({ Show-Page "Logs" })
 (& $ctl "navRepair").Add_Click({
@@ -613,6 +815,91 @@ function Show-HealthGrid ($data) {
     ) | Where-Object { $_.DisplayName } | Select-Object DisplayName, DisplayVersion, Publisher |
         Sort-Object DisplayName -Unique
     Show-HealthGrid $sw
+})
+(& $ctl "btnDiskHealth").Add_Click({
+    Add-Log "Health" "Viewed disk health"
+    Set-Status "Reading disk health..."
+    $d = Get-DiskHealth
+    Show-HealthGrid $d
+    Set-Status "Ready"
+})
+(& $ctl "btnProblemDev").Add_Click({
+    Add-Log "Health" "Viewed problem devices"
+    $p = Get-ProblemDevices
+    if (-not $p) { Show-HealthText "No problem devices - all hardware reporting OK (ConfigManagerErrorCode 0)." }
+    else { Show-HealthGrid $p }
+})
+(& $ctl "btnCrashHist").Add_Click({
+    Add-Log "Health" "Viewed crash history"
+    Set-Status "Reading crash history..."
+    $c = Get-CrashHistory
+    if (-not $c) { Show-HealthText "No bugchecks or unexpected shutdowns found in the System log." }
+    else { Show-HealthGrid $c }
+    Set-Status "Ready"
+})
+
+# ------ wire: device and compliance -----------------------------------------------------------
+
+function Show-DeviceText ($text) {
+    (& $ctl "deviceGrid").Visibility = "Collapsed"
+    $b = & $ctl "deviceOut"; $b.Visibility = "Visible"; $b.Text = $text
+}
+function Show-DeviceGrid ($data) {
+    (& $ctl "deviceOut").Visibility = "Collapsed"
+    $g = & $ctl "deviceGrid"; $g.Visibility = "Visible"; $g.ItemsSource = @($data)
+}
+
+(& $ctl "btnEnroll").Add_Click({
+    Add-Log "Device" "Viewed enrollment/identity"
+    Set-Status "Reading dsregcmd /status..."
+    $e = Get-EnrollmentInfo
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.AppendLine("DEVICE IDENTITY  (dsregcmd /status)")
+    [void]$sb.AppendLine("  Azure AD joined   : $($e.AzureAdJoined)")
+    [void]$sb.AppendLine("  Domain joined     : $($e.DomainJoined)")
+    [void]$sb.AppendLine("  Enterprise joined : $($e.EnterpriseJoined)")
+    [void]$sb.AppendLine("")
+    if ($e.TenantName) { [void]$sb.AppendLine("  Tenant name : $($e.TenantName)") }
+    if ($e.TenantId)   { [void]$sb.AppendLine("  Tenant ID   : $($e.TenantId)") }
+    if ($e.MDM)        { [void]$sb.AppendLine("  MDM         : $($e.MDM)") }
+    if ($e.DeviceId)   { [void]$sb.AppendLine("  Device ID   : $($e.DeviceId)") }
+    if ($e.DeviceAuthStatus) { [void]$sb.AppendLine("  Device auth : $($e.DeviceAuthStatus)") }
+    Show-DeviceText $sb.ToString()
+    Set-Status "Ready"
+})
+(& $ctl "btnBitlocker").Add_Click({
+    Add-Log "Device" "Viewed BitLocker"
+    $b = Get-BitLockerInfo
+    if (-not $b) { Show-DeviceText "BitLocker data unavailable - run as Administrator (Get-BitLockerVolume needs elevation)."; return }
+    Show-DeviceGrid $b
+})
+(& $ctl "btnWinUpdate").Add_Click({
+    Add-Log "Device" "Viewed Windows Update status"
+    Set-Status "Reading update status..."
+    $u = Get-UpdateInfo
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.AppendLine("WINDOWS UPDATE STATUS")
+    [void]$sb.AppendLine("  Last successful search  : $($u.LastSearch)")
+    [void]$sb.AppendLine("  Last successful install : $($u.LastInstall)")
+    [void]$sb.AppendLine("")
+    if ($u.Failures.Count) {
+        [void]$sb.AppendLine("  RECENT FAILURES (event 20):")
+        foreach ($f in $u.Failures) { [void]$sb.AppendLine("   - $($f.TimeCreated)  $($f.Detail)") }
+        [void]$sb.AppendLine("")
+    } else {
+        [void]$sb.AppendLine("  No recent update failures.")
+        [void]$sb.AppendLine("")
+    }
+    [void]$sb.AppendLine("  RECENT HOTFIXES:")
+    foreach ($hf in $u.Hotfixes) { [void]$sb.AppendLine(("   {0,-12} {1,-22} {2}" -f $hf.HotFixID, $hf.Description, $hf.InstalledOn)) }
+    Show-DeviceText $sb.ToString()
+    Set-Status "Ready"
+})
+(& $ctl "btnPendReboot").Add_Click({
+    Add-Log "Device" "Checked pending reboot"
+    $p = Get-PendingReboot
+    if ($p.Pending) { Show-DeviceText ("REBOOT PENDING - YES`r`n`r`nTriggered by:`r`n  - " + ($p.Reasons -join "`r`n  - ")) }
+    else { Show-DeviceText "REBOOT PENDING - No`r`n`r`nNo CBS, Windows Update, file-rename, or rename-pending flags set." }
 })
 
 # ------ wire: services ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -791,6 +1078,54 @@ function New-HtmlReport {
          $rows<tr class='total'><td>TOTAL</td><td>$td</td><td></td><td>$tm</td></tr></table>"
     } else { "" }
 
+    # Ticket header (from the Report tab fields)
+    Add-Type -AssemblyName System.Web -ErrorAction SilentlyContinue | Out-Null
+    $ticket = (& $ctl "txtTicket").Text
+    $notes  = (& $ctl "txtNotes").Text
+    $ticketBlock = if ($ticket -or $notes) {
+        $tRow = if ($ticket) { "<tr><td>Ticket #</td><td>$([System.Web.HttpUtility]::HtmlEncode($ticket))</td></tr>" } else { "" }
+        $nRow = if ($notes)  { "<tr><td>Notes</td><td>$(([System.Web.HttpUtility]::HtmlEncode($notes)) -replace "`r`n","<br>")</td></tr>" } else { "" }
+        "<div class='card'><h2>Ticket</h2><table>$tRow$nRow</table></div>"
+    } else { "" }
+
+    # Full-diagnostics blocks (only present after Collect Full Diagnostics)
+    $diagBlock = ""
+    if ($script:DIAG) {
+        $d = $script:DIAG; $enr = $d.Enrollment; $pr = $d.PendingReboot; $u = $d.Updates
+        $rebootCell = if ($pr.Pending) { "<span class='warn'>YES - $($pr.Reasons -join ', ')</span>" } else { "No" }
+        $diagBlock += "<div class='card'><h2>Device and Management</h2><table>
+<tr><td>Azure AD joined</td><td>$($enr.AzureAdJoined)</td></tr>
+<tr><td>Domain joined</td><td>$($enr.DomainJoined)</td></tr>
+$(if($enr.TenantName){"<tr><td>Tenant</td><td>$($enr.TenantName)</td></tr>"})
+$(if($enr.MDM){"<tr><td>MDM</td><td>$($enr.MDM)</td></tr>"})
+$(if($enr.DeviceId){"<tr><td>Device ID</td><td>$($enr.DeviceId)</td></tr>"})
+<tr><td>Reboot pending</td><td>$rebootCell</td></tr></table></div>"
+        if ($d.BitLocker -and $d.BitLocker.Count) {
+            $blr = ($d.BitLocker | ForEach-Object { "<tr><td>$($_.Drive)</td><td>$($_.Protection)</td><td>$($_.Encryption)</td><td>$($_.Status)</td><td>$($_.RecoveryKeyId)</td></tr>" }) -join "`n"
+            $diagBlock += "<div class='card'><h2>BitLocker</h2><table><tr><th>Drive</th><th>Protection</th><th>Encryption</th><th>Status</th><th>Recovery Key ID</th></tr>$blr</table></div>"
+        }
+        $failCell = if ($u.Failures.Count) { "<span class='warn'>$($u.Failures.Count)</span>" } else { "0" }
+        $diagBlock += "<div class='card'><h2>Windows Update</h2><table>
+<tr><td>Last successful search</td><td>$($u.LastSearch)</td></tr>
+<tr><td>Last successful install</td><td>$($u.LastInstall)</td></tr>
+<tr><td>Recent failures (event 20)</td><td>$failCell</td></tr></table></div>"
+        if ($d.DiskHealth -and $d.DiskHealth.Count) {
+            $dh = ($d.DiskHealth | ForEach-Object {
+                $cls = if ("$($_.Health)" -eq "Healthy" -or "$($_.Health)" -eq "OK") { "ok" } else { "crit" }
+                "<tr><td>$($_.Disk)</td><td>$($_.Media)</td><td class='$cls'>$($_.Health)</td><td>$($_.'Size(GB)')</td></tr>"
+            }) -join "`n"
+            $diagBlock += "<div class='card'><h2>Disk Health</h2><table><tr><th>Disk</th><th>Media</th><th>Health</th><th>Size GB</th></tr>$dh</table></div>"
+        }
+        if ($d.ProblemDevices -and $d.ProblemDevices.Count) {
+            $pd = ($d.ProblemDevices | ForEach-Object { "<tr><td>$($_.Name)</td><td class='warn'>Error $($_.ErrorCode)</td></tr>" }) -join "`n"
+            $diagBlock += "<div class='card'><h2>Problem Devices</h2><table><tr><th>Device</th><th>Status</th></tr>$pd</table></div>"
+        }
+        if ($d.Crashes -and $d.Crashes.Count) {
+            $cr = ($d.Crashes | Select-Object -First 10 | ForEach-Object { "<tr><td>$($_.TimeCreated)</td><td>$($_.Type)</td><td>$($_.Detail)</td></tr>" }) -join "`n"
+            $diagBlock += "<div class='card'><h2>Crash History</h2><table><tr><th>Time</th><th>Type</th><th>Detail</th></tr>$cr</table></div>"
+        }
+    }
+
     @"
 <!DOCTYPE html><html><head><meta charset='utf-8'><title>ITMT Report - $($s.Hostname)</title>
 <style>
@@ -811,6 +1146,8 @@ th{background:#f9fafb;color:#374151;font-weight:600}
 <div class='head'><h1>ITMT <span>Enterprise</span> - Session Report</h1>
 <div class='meta'>Host: $($s.Hostname) &nbsp;|&nbsp; User: $($s.User) &nbsp;|&nbsp; Generated: $now</div></div>
 
+$ticketBlock
+
 <div class='card'><h2>System Summary</h2><table>
 <tr><td>Model</td><td>$($s.Model)</td></tr>
 <tr><td>Operating System</td><td>$($s.OS)</td></tr>
@@ -830,6 +1167,8 @@ $(if($batBlock){"<div class='card'>$batBlock</div>"})
 
 $(if($cleanRows){"<div class='card'>$cleanRows</div>"})
 
+$diagBlock
+
 <div class='foot'>Generated by ITMT Enterprise v$VERSION</div>
 </div></body></html>
 "@
@@ -841,9 +1180,74 @@ $(if($cleanRows){"<div class='card'>$cleanRows</div>"})
     $path = "$env:USERPROFILE\Desktop\ITMT_Report_$(Get-Date -Format 'yyyyMMdd_HHmmss').html"
     $html | Set-Content -Path $path -Encoding UTF8
     Add-Log "Report" "Generated HTML report: $path"
-    (& $ctl "reportOut").Text = "Report saved to:`r`n$path`r`n`r`nOpening in browser..."
+    $extra = if ($script:DIAG) { " (with full diagnostics)" } else { "" }
+    (& $ctl "reportOut").Text = "Report saved$extra to:`r`n$path`r`n`r`nOpening in browser..."
     Start-Process $path
     Set-Status "Report generated"
+})
+
+(& $ctl "btnCollect").Add_Click({
+    Set-Status "Collecting full diagnostics..."
+    (& $ctl "reportOut").Text = "Collecting full diagnostics (system, enrollment, BitLocker, updates, disk health, problem devices, crashes)...`r`n"
+    Collect-FullDiagnostics
+    $d = $script:DIAG
+    $o = & $ctl "reportOut"
+    $o.AppendText("Done at $($d.CollectedAt.ToString('HH:mm:ss')).`r`n`r`n")
+    $o.AppendText("  Azure AD joined : $($d.Enrollment.AzureAdJoined)`r`n")
+    $o.AppendText("  Reboot pending  : $(if($d.PendingReboot.Pending){'YES'}else{'No'})`r`n")
+    $o.AppendText("  BitLocker vols  : $($d.BitLocker.Count)`r`n")
+    $o.AppendText("  Update failures : $($d.Updates.Failures.Count)`r`n")
+    $o.AppendText("  Problem devices : $($d.ProblemDevices.Count)`r`n")
+    $o.AppendText("  Crash records   : $($d.Crashes.Count)`r`n`r`n")
+    $o.AppendText("Now click 'Generate HTML Report' for the full document, or 'Copy Summary' for a ticket paste.`r`n")
+    Add-Log "Report" "Collected full diagnostics"
+    Set-Status "Diagnostics collected"
+})
+
+(& $ctl "btnCopySummary").Add_Click({
+    $ticket = (& $ctl "txtTicket").Text
+    $notes  = (& $ctl "txtNotes").Text
+    $summary = Build-TicketSummary $ticket $notes
+    try { [System.Windows.Clipboard]::SetText($summary) }
+    catch { Set-Clipboard -Value $summary }
+    (& $ctl "reportOut").Text = "Copied to clipboard - paste into your ticket:`r`n`r`n$summary"
+    Add-Log "Report" "Copied ticket summary to clipboard"
+    Set-Status "Summary copied to clipboard"
+})
+
+(& $ctl "btnBaseline").Add_Click({
+    Set-Status "Capturing baseline..."
+    $script:SNAP_A = Get-Snapshot
+    $a = $script:SNAP_A
+    (& $ctl "reportOut").Text = "Baseline captured at $($a.Time.ToString('HH:mm:ss')):`r`n" +
+        "  Free C: $($a.FreeC_GB) GB`r`n  Free RAM: $($a.FreeRAM_GB) GB`r`n" +
+        "  Processes: $($a.ProcCount)  Running services: $($a.SvcRunning)`r`n" +
+        "  Reboot pending: $($a.PendingReboot)  User temp: $($a.UserTempMB) MB`r`n`r`n" +
+        "Now perform your fixes, then click 'Compare Now'."
+    Set-Status "Baseline captured"
+})
+
+(& $ctl "btnCompare").Add_Click({
+    if (-not $script:SNAP_A) { (& $ctl "reportOut").Text = "Capture a baseline first."; return }
+    $a = $script:SNAP_A; $b = Get-Snapshot
+    $fmt = {
+        param($label, $va, $vb, $unit, $goodUp)
+        $delta = [math]::Round($vb - $va, 2)
+        $arrow = if ($delta -gt 0) { "+" } else { "" }
+        "  {0,-22}: {1} -> {2} {3}  ({4}{5})" -f $label, $va, $vb, $unit, $arrow, $delta
+    }
+    $o = & $ctl "reportOut"
+    $o.Text  = "BEFORE / AFTER  ($($a.Time.ToString('HH:mm:ss')) -> $($b.Time.ToString('HH:mm:ss')))`r`n`r`n"
+    $o.AppendText((& $fmt "Free disk C:" $a.FreeC_GB $b.FreeC_GB "GB") + "`r`n")
+    $o.AppendText((& $fmt "Free RAM" $a.FreeRAM_GB $b.FreeRAM_GB "GB") + "`r`n")
+    $o.AppendText((& $fmt "Process count" $a.ProcCount $b.ProcCount "") + "`r`n")
+    $o.AppendText((& $fmt "Running services" $a.SvcRunning $b.SvcRunning "") + "`r`n")
+    $o.AppendText((& $fmt "User temp" $a.UserTempMB $b.UserTempMB "MB") + "`r`n")
+    $o.AppendText("  Reboot pending        : $($a.PendingReboot) -> $($b.PendingReboot)`r`n")
+    $freed = [math]::Round($b.FreeC_GB - $a.FreeC_GB, 2)
+    if ($freed -gt 0) { $o.AppendText("`r`nDisk freed: $freed GB`r`n") }
+    Add-Log "Report" "Before/after comparison run"
+    Set-Status "Comparison complete"
 })
 
 # ------ startup ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------

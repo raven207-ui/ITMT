@@ -6,6 +6,27 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Linux]`.
 
+## [v3.2] - 2026-06-04
+
+### Added
+- `[Enterprise GUI]` New **Device and Compliance** tab:
+  - Enrollment & identity via `dsregcmd /status` (Azure AD / Domain / Enterprise joined, tenant, device ID, MDM).
+  - BitLocker status (protection, encryption %, volume status, recovery key ID; needs admin).
+  - Windows Update status (last search/install, recent failures with error codes, hotfix history).
+  - Pending-reboot check (CBS, Windows Update, file-rename, computer-rename).
+- `[Enterprise GUI]` **Hardware health** buttons on System Health: disk SMART (Get-PhysicalDisk +
+  reliability counters), problem devices (ConfigManagerErrorCode), crash history (bugchecks + Kernel-Power 41).
+- `[Enterprise GUI]` **Report & Ticket** tab rework:
+  - Ticket # field + notes box.
+  - **Collect Full Diagnostics** — one button gathers system/enrollment/BitLocker/updates/disk-health/problem-devices/crashes.
+  - **Copy Summary to Clipboard** — ticket-ready plain-text summary for ServiceNow/Jira/Freshservice.
+  - **Capture Baseline / Compare Now** — before/after snapshot (disk, RAM, processes, services, temp, reboot).
+  - HTML report extended with all diagnostic sections + ticket/notes header.
+
+### Fixed
+- `[Enterprise GUI]` `Get-BitLockerInfo` now returns an empty array (not `$null`) when unelevated,
+  so the diagnostics count is accurate and no empty BitLocker card renders.
+
 ## [v3.1] - 2026-06-04
 
 ### Added
