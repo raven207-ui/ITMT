@@ -4,7 +4,10 @@
 
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml | Out-Null
 
-$VERSION   = "3.2"
+# Shared renderers (report + ticket summary). Lives next to this script.
+. (Join-Path $PSScriptRoot "itmt-lib.ps1")
+
+$VERSION   = "3.3"
 $MODE      = "Enterprise GUI"
 
 # Cleanup results feed the HTML report; log grid cache backs the live filter.
@@ -258,43 +261,21 @@ function Collect-FullDiagnostics {
     }
 }
 
-function Build-TicketSummary ($ticket, $notes) {
-    $s   = Get-SystemSummary
-    $disk = Get-DiskInfo | Where-Object Drive -eq C | Select-Object -First 1
-    $bat = Get-BatteryInfo
-    $enr = Get-EnrollmentInfo
-    $pr  = Get-PendingReboot
-    $sb  = New-Object System.Text.StringBuilder
-    [void]$sb.AppendLine("## IT Support Summary")
-    if ($ticket) { [void]$sb.AppendLine("Ticket: $ticket") }
-    [void]$sb.AppendLine("Date: $(Get-Date -Format 'yyyy-MM-dd HH:mm')")
-    [void]$sb.AppendLine("")
-    [void]$sb.AppendLine("Device:")
-    [void]$sb.AppendLine("- Host: $($s.Hostname)  |  Model: $($s.Model)")
-    [void]$sb.AppendLine("- OS: $($s.OS)")
-    [void]$sb.AppendLine("- CPU: $($s.CPU) ($($s.Cores))  |  RAM: $($s.RamUsed)/$($s.RamTotal) GB ($($s.RamPct)%)")
-    if ($disk) { [void]$sb.AppendLine("- Disk C: $($disk.'Free(GB)') GB free ($($disk.'Used%')% used)") }
-    if ($bat -and $bat.Health) { [void]$sb.AppendLine("- Battery: $($bat.Charge)% charge, $($bat.Health)% health (wear $($bat.Wear)%)") }
-    [void]$sb.AppendLine("- Uptime: $($s.Uptime)")
-    [void]$sb.AppendLine("")
-    [void]$sb.AppendLine("Management:")
-    [void]$sb.AppendLine("- Azure AD joined: $($enr.AzureAdJoined)  |  Domain joined: $($enr.DomainJoined)")
-    if ($enr.TenantName) { [void]$sb.AppendLine("- Tenant: $($enr.TenantName)") }
-    if ($enr.MDM)        { [void]$sb.AppendLine("- MDM: $($enr.MDM)") }
-    if ($enr.DeviceId)   { [void]$sb.AppendLine("- Device ID: $($enr.DeviceId)") }
-    [void]$sb.AppendLine("- Reboot pending: $(if($pr.Pending){'YES - '+($pr.Reasons -join ', ')}else{'No'})")
-    if ($script:CLEANUP_STATS.Count) {
-        $td = ($script:CLEANUP_STATS | Measure-Object Deleted -Sum).Sum
-        $tm = [math]::Round(($script:CLEANUP_STATS | Measure-Object FreedMB -Sum).Sum,1)
-        [void]$sb.AppendLine("")
-        [void]$sb.AppendLine("Actions: cleanup freed $tm MB ($td files).")
+# Assemble the data object the lib renderers consume. Uses collected DIAG if present,
+# otherwise gathers the lightweight enrollment/reboot facts live so the summary still works.
+function Build-ReportData ($ticket, $notes) {
+    @{
+        System        = Get-SystemSummary
+        Disk          = @(Get-DiskInfo)
+        Battery       = Get-BatteryInfo
+        Enrollment    = if ($script:DIAG) { $script:DIAG.Enrollment }    else { Get-EnrollmentInfo }
+        PendingReboot = if ($script:DIAG) { $script:DIAG.PendingReboot } else { Get-PendingReboot }
+        Diag          = $script:DIAG
+        Cleanup       = @($script:CLEANUP_STATS)
+        Ticket        = $ticket
+        Notes         = $notes
+        Version       = $VERSION
     }
-    if ($notes) {
-        [void]$sb.AppendLine("")
-        [void]$sb.AppendLine("Notes:")
-        [void]$sb.AppendLine($notes)
-    }
-    $sb.ToString()
 }
 
 # ------ XAML ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -1046,140 +1027,12 @@ function Apply-LogFilter {
 
 # ------ wire: report ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
-function New-HtmlReport {
-    $s    = Get-SystemSummary
-    $disk = Get-DiskInfo
-    $bat  = Get-BatteryInfo
-    $now  = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
-
-    $diskRows = ($disk | ForEach-Object {
-        $cls = if ($_."Used%" -gt 85) {"crit"} elseif ($_."Used%" -gt 70) {"warn"} else {"ok"}
-        "<tr><td>$($_.Drive):</td><td>$($_.'Total(GB)')</td><td>$($_.'Used(GB)')</td><td>$($_.'Free(GB)')</td><td class='$cls'>$($_.'Used%')%</td></tr>"
-    }) -join "`n"
-
-    $batBlock = if ($bat) {
-        $hcls = if ($bat.Health -and $bat.Health -lt 50) {"crit"} elseif ($bat.Health -and $bat.Health -lt 80) {"warn"} else {"ok"}
-        $cap = if ($bat.DesignMwh) {
-            "<tr><td>Design capacity</td><td>$($bat.DesignMwh) mWh</td></tr>
-             <tr><td>Full charge capacity</td><td>$($bat.FullMwh) mWh</td></tr>
-             <tr><td>Health</td><td class='$hcls'>$($bat.Health)% (wear $($bat.Wear)%)</td></tr>" +
-            $(if ($bat.Cycle) {"<tr><td>Cycle count</td><td>$($bat.Cycle)</td></tr>"} else {""})
-        } else { "<tr><td colspan='2'>Capacity data unavailable (needs admin)</td></tr>" }
-        "<h2>Battery</h2><table><tr><td>Charge</td><td>$($bat.Charge)% ($($bat.Status))</td></tr>$cap</table>"
-    } else { "" }
-
-    $cleanRows = if ($script:CLEANUP_STATS.Count) {
-        $rows = ($script:CLEANUP_STATS | ForEach-Object {
-            "<tr><td>$($_.Label)</td><td>$($_.Deleted)</td><td>$($_.Skipped)</td><td>$($_.FreedMB)</td></tr>"
-        }) -join "`n"
-        $td = ($script:CLEANUP_STATS | Measure-Object Deleted -Sum).Sum
-        $tm = [math]::Round(($script:CLEANUP_STATS | Measure-Object FreedMB -Sum).Sum,1)
-        "<h2>Cleanup Summary</h2><table><tr><th>Location</th><th>Deleted</th><th>Skipped</th><th>MB Freed</th></tr>
-         $rows<tr class='total'><td>TOTAL</td><td>$td</td><td></td><td>$tm</td></tr></table>"
-    } else { "" }
-
-    # Ticket header (from the Report tab fields)
-    Add-Type -AssemblyName System.Web -ErrorAction SilentlyContinue | Out-Null
-    $ticket = (& $ctl "txtTicket").Text
-    $notes  = (& $ctl "txtNotes").Text
-    $ticketBlock = if ($ticket -or $notes) {
-        $tRow = if ($ticket) { "<tr><td>Ticket #</td><td>$([System.Web.HttpUtility]::HtmlEncode($ticket))</td></tr>" } else { "" }
-        $nRow = if ($notes)  { "<tr><td>Notes</td><td>$(([System.Web.HttpUtility]::HtmlEncode($notes)) -replace "`r`n","<br>")</td></tr>" } else { "" }
-        "<div class='card'><h2>Ticket</h2><table>$tRow$nRow</table></div>"
-    } else { "" }
-
-    # Full-diagnostics blocks (only present after Collect Full Diagnostics)
-    $diagBlock = ""
-    if ($script:DIAG) {
-        $d = $script:DIAG; $enr = $d.Enrollment; $pr = $d.PendingReboot; $u = $d.Updates
-        $rebootCell = if ($pr.Pending) { "<span class='warn'>YES - $($pr.Reasons -join ', ')</span>" } else { "No" }
-        $diagBlock += "<div class='card'><h2>Device and Management</h2><table>
-<tr><td>Azure AD joined</td><td>$($enr.AzureAdJoined)</td></tr>
-<tr><td>Domain joined</td><td>$($enr.DomainJoined)</td></tr>
-$(if($enr.TenantName){"<tr><td>Tenant</td><td>$($enr.TenantName)</td></tr>"})
-$(if($enr.MDM){"<tr><td>MDM</td><td>$($enr.MDM)</td></tr>"})
-$(if($enr.DeviceId){"<tr><td>Device ID</td><td>$($enr.DeviceId)</td></tr>"})
-<tr><td>Reboot pending</td><td>$rebootCell</td></tr></table></div>"
-        if ($d.BitLocker -and $d.BitLocker.Count) {
-            $blr = ($d.BitLocker | ForEach-Object { "<tr><td>$($_.Drive)</td><td>$($_.Protection)</td><td>$($_.Encryption)</td><td>$($_.Status)</td><td>$($_.RecoveryKeyId)</td></tr>" }) -join "`n"
-            $diagBlock += "<div class='card'><h2>BitLocker</h2><table><tr><th>Drive</th><th>Protection</th><th>Encryption</th><th>Status</th><th>Recovery Key ID</th></tr>$blr</table></div>"
-        }
-        $failCell = if ($u.Failures.Count) { "<span class='warn'>$($u.Failures.Count)</span>" } else { "0" }
-        $diagBlock += "<div class='card'><h2>Windows Update</h2><table>
-<tr><td>Last successful search</td><td>$($u.LastSearch)</td></tr>
-<tr><td>Last successful install</td><td>$($u.LastInstall)</td></tr>
-<tr><td>Recent failures (event 20)</td><td>$failCell</td></tr></table></div>"
-        if ($d.DiskHealth -and $d.DiskHealth.Count) {
-            $dh = ($d.DiskHealth | ForEach-Object {
-                $cls = if ("$($_.Health)" -eq "Healthy" -or "$($_.Health)" -eq "OK") { "ok" } else { "crit" }
-                "<tr><td>$($_.Disk)</td><td>$($_.Media)</td><td class='$cls'>$($_.Health)</td><td>$($_.'Size(GB)')</td></tr>"
-            }) -join "`n"
-            $diagBlock += "<div class='card'><h2>Disk Health</h2><table><tr><th>Disk</th><th>Media</th><th>Health</th><th>Size GB</th></tr>$dh</table></div>"
-        }
-        if ($d.ProblemDevices -and $d.ProblemDevices.Count) {
-            $pd = ($d.ProblemDevices | ForEach-Object { "<tr><td>$($_.Name)</td><td class='warn'>Error $($_.ErrorCode)</td></tr>" }) -join "`n"
-            $diagBlock += "<div class='card'><h2>Problem Devices</h2><table><tr><th>Device</th><th>Status</th></tr>$pd</table></div>"
-        }
-        if ($d.Crashes -and $d.Crashes.Count) {
-            $cr = ($d.Crashes | Select-Object -First 10 | ForEach-Object { "<tr><td>$($_.TimeCreated)</td><td>$($_.Type)</td><td>$($_.Detail)</td></tr>" }) -join "`n"
-            $diagBlock += "<div class='card'><h2>Crash History</h2><table><tr><th>Time</th><th>Type</th><th>Detail</th></tr>$cr</table></div>"
-        }
-    }
-
-    @"
-<!DOCTYPE html><html><head><meta charset='utf-8'><title>ITMT Report - $($s.Hostname)</title>
-<style>
-*{box-sizing:border-box} body{font-family:'Segoe UI',Arial,sans-serif;margin:0;background:#f3f4f6;color:#1f2937}
-.wrap{max-width:900px;margin:0 auto;padding:30px}
-.head{background:#181825;color:#fff;padding:24px 30px;border-radius:10px;margin-bottom:24px}
-.head h1{margin:0;font-size:24px} .head h1 span{color:#0078D4}
-.head .meta{color:#9ca3af;font-size:13px;margin-top:6px}
-.card{background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:20px 24px;margin-bottom:20px}
-h2{font-size:16px;margin:0 0 12px;color:#111827;border-bottom:2px solid #0078D4;padding-bottom:6px;display:inline-block}
-table{width:100%;border-collapse:collapse;margin-top:6px;font-size:13px}
-th,td{text-align:left;padding:7px 10px;border-bottom:1px solid #f0f1f3}
-th{background:#f9fafb;color:#374151;font-weight:600}
-.ok{color:#2D9D78;font-weight:600}.warn{color:#B7791F;font-weight:600}.crit{color:#C0392B;font-weight:600}
-.total td{font-weight:700;border-top:2px solid #d1d5db}
-.foot{text-align:center;color:#9ca3af;font-size:12px;margin-top:10px}
-</style></head><body><div class='wrap'>
-<div class='head'><h1>ITMT <span>Enterprise</span> - Session Report</h1>
-<div class='meta'>Host: $($s.Hostname) &nbsp;|&nbsp; User: $($s.User) &nbsp;|&nbsp; Generated: $now</div></div>
-
-$ticketBlock
-
-<div class='card'><h2>System Summary</h2><table>
-<tr><td>Model</td><td>$($s.Model)</td></tr>
-<tr><td>Operating System</td><td>$($s.OS)</td></tr>
-<tr><td>BIOS</td><td>$($s.BIOS)</td></tr>
-<tr><td>CPU</td><td>$($s.CPU) ($($s.Cores))</td></tr>
-<tr><td>RAM</td><td>$($s.RamUsed) / $($s.RamTotal) GB used ($($s.RamPct)%)</td></tr>
-<tr><td>Uptime</td><td>$($s.Uptime) (since $($s.LastBoot))</td></tr>
-<tr><td>Domain</td><td>$($s.Domain)</td></tr>
-<tr><td>Admin rights</td><td>$(if($s.IsAdmin){'Yes'}else{'No'})</td></tr>
-</table></div>
-
-<div class='card'><h2>Disk Space</h2><table>
-<tr><th>Drive</th><th>Total GB</th><th>Used GB</th><th>Free GB</th><th>Used %</th></tr>
-$diskRows</table></div>
-
-$(if($batBlock){"<div class='card'>$batBlock</div>"})
-
-$(if($cleanRows){"<div class='card'>$cleanRows</div>"})
-
-$diagBlock
-
-<div class='foot'>Generated by ITMT Enterprise v$VERSION</div>
-</div></body></html>
-"@
-}
 
 (& $ctl "btnGenReport").Add_Click({
-    Add-Type -AssemblyName System.Web | Out-Null
-    $html = New-HtmlReport
+    $D = Build-ReportData (& $ctl "txtTicket").Text (& $ctl "txtNotes").Text
+    $html = New-ItmtHtmlReport $D
     $path = "$env:USERPROFILE\Desktop\ITMT_Report_$(Get-Date -Format 'yyyyMMdd_HHmmss').html"
     $html | Set-Content -Path $path -Encoding UTF8
-    Add-Log "Report" "Generated HTML report: $path"
     $extra = if ($script:DIAG) { " (with full diagnostics)" } else { "" }
     (& $ctl "reportOut").Text = "Report saved$extra to:`r`n$path`r`n`r`nOpening in browser..."
     Start-Process $path
@@ -1205,9 +1058,8 @@ $diagBlock
 })
 
 (& $ctl "btnCopySummary").Add_Click({
-    $ticket = (& $ctl "txtTicket").Text
-    $notes  = (& $ctl "txtNotes").Text
-    $summary = Build-TicketSummary $ticket $notes
+    $D = Build-ReportData (& $ctl "txtTicket").Text (& $ctl "txtNotes").Text
+    $summary = New-ItmtTicketSummary $D
     try { [System.Windows.Clipboard]::SetText($summary) }
     catch { Set-Clipboard -Value $summary }
     (& $ctl "reportOut").Text = "Copied to clipboard - paste into your ticket:`r`n`r`n$summary"

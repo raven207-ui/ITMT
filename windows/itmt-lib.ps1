@@ -1,0 +1,255 @@
+# ITMT shared library - pure renderers (no GUI / no live queries).
+# Both the GUI and the headless preview/test scripts dot-source this.
+# New-ItmtHtmlReport and New-ItmtTicketSummary take a single data hashtable ($D).
+#
+# $D schema:
+#   System        : object from Get-SystemSummary
+#   Disk          : array from Get-DiskInfo
+#   Battery       : object from Get-BatteryInfo (or $null)
+#   Enrollment    : object from Get-EnrollmentInfo (or $null)
+#   PendingReboot : object from Get-PendingReboot (or $null)
+#   Diag          : ordered hashtable from Collect-FullDiagnostics (or $null)
+#   Cleanup       : array of cleanup-stat objects
+#   Ticket        : string
+#   Notes         : string
+#   Version       : string
+
+function _enc ($t) {
+    if ($null -eq $t) { return "" }
+    Add-Type -AssemblyName System.Web -ErrorAction SilentlyContinue | Out-Null
+    [System.Web.HttpUtility]::HtmlEncode([string]$t)
+}
+
+function _bar ($pct, $cls) {
+    if ($null -eq $pct) { $pct = 0 }
+    "<div class='bar'><span class='$cls' style='width:$pct%'></span></div>"
+}
+
+function New-ItmtHtmlReport ($D) {
+    $s    = $D.System
+    $disk = @($D.Disk)
+    $bat  = $D.Battery
+    $enr  = $D.Enrollment
+    $pr   = $D.PendingReboot
+    $diag = $D.Diag
+    $now  = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
+    $ver  = $D.Version
+
+    # KPI classes
+    $ramCls = if ($s.RamPct -gt 85) {'crit'} elseif ($s.RamPct -gt 70) {'warn'} else {'ok'}
+    $dC     = $disk | Where-Object Drive -eq 'C' | Select-Object -First 1
+    $dCUsed = if ($dC) { $dC.'Used%' } else { 0 }
+    $dCls   = if ($dCUsed -gt 85) {'crit'} elseif ($dCUsed -gt 70) {'warn'} else {'ok'}
+    $bH     = if ($bat -and $bat.Health) { $bat.Health } else { $null }
+    $bCls   = if ($null -eq $bH) {'mut'} elseif ($bH -lt 50) {'crit'} elseif ($bH -lt 80) {'warn'} else {'ok'}
+    $bVal   = if ($bH) { "$bH%" } else { "N/A" }
+    $bBar   = if ($bH) { $bH } else { 0 }
+
+    # KPI tiles
+    $kpis = @"
+<div class='kpis'>
+  <div class='kpi'><div class='lbl'>RAM Used</div><div class='val'>$($s.RamPct)%</div>$(_bar $s.RamPct $ramCls)<div class='sub'>$($s.RamUsed) / $($s.RamTotal) GB</div></div>
+  <div class='kpi'><div class='lbl'>Disk C:</div><div class='val'>$dCUsed%</div>$(_bar $dCUsed $dCls)<div class='sub'>$(if($dC){"$($dC.'Free(GB)') GB free"}else{'n/a'})</div></div>
+  <div class='kpi'><div class='lbl'>Battery Health</div><div class='val'>$bVal</div>$(_bar $bBar $bCls)<div class='sub'>$(if($bat){"$($bat.Charge)% charge"}else{'no battery'})</div></div>
+  <div class='kpi'><div class='lbl'>Uptime</div><div class='val' style='font-size:20px'>$($s.Uptime)</div><div class='sub' style='margin-top:14px'>since $($s.LastBoot)</div></div>
+</div>
+"@
+
+    # Ticket header
+    $ticketBlock = if ($D.Ticket -or $D.Notes) {
+        $tRow = if ($D.Ticket) { "<div class='kv'><span class='k'>Ticket #</span><span>$(_enc $D.Ticket)</span></div>" } else { "" }
+        $nRow = if ($D.Notes)  { "<div class='kv'><span class='k'>Notes</span><span style='text-align:right;max-width:70%'>$((_enc $D.Notes) -replace "`r`n","<br>")</span></div>" } else { "" }
+        "<div class='card'><h2>Ticket</h2>$tRow$nRow</div>"
+    } else { "" }
+
+    # Disk bars (per drive)
+    $diskBars = ($disk | ForEach-Object {
+        $cls = if ($_.'Used%' -gt 85) {'crit'} elseif ($_.'Used%' -gt 70) {'warn'} else {'ok'}
+        "<div class='drow'><div class='dtop'><span><b>$($_.Drive):</b></span><span class='txt-$cls'>$($_.'Used%')% &middot; $($_.'Free(GB)') GB free of $($_.'Total(GB)') GB</span></div>$(_bar $_.'Used%' $cls)</div>"
+    }) -join "`n"
+
+    # Battery card
+    $batBlock = if ($bat) {
+        $cap = if ($bat.DesignMwh) {
+            "<div class='kv'><span class='k'>Design capacity</span><span>$($bat.DesignMwh) mWh</span></div>
+             <div class='kv'><span class='k'>Full charge capacity</span><span>$($bat.FullMwh) mWh</span></div>
+             <div class='kv'><span class='k'>Health</span><span class='txt-$bCls'>$($bat.Health)% (wear $($bat.Wear)%)</span></div>" +
+            $(if ($bat.Cycle) { "<div class='kv'><span class='k'>Cycle count</span><span>$($bat.Cycle)</span></div>" } else { "" })
+        } else { "<div class='kv'><span class='k'>Capacity</span><span class='txt-mut'>unavailable (needs admin)</span></div>" }
+        "<div class='card'><h2>Battery</h2>
+         <div class='kv'><span class='k'>Charge</span><span>$($bat.Charge)% ($($bat.Status))</span></div>$cap
+         $(_bar $bBar $bCls)</div>"
+    } else { "" }
+
+    # Device and management pills
+    $mgmtBlock = if ($enr -or $pr) {
+        $aadCls = if ("$($enr.AzureAdJoined)" -eq "YES") {'ok'} else {'mut'}
+        $domCls = if ("$($enr.DomainJoined)" -eq "YES") {'ok'} else {'mut'}
+        $rebootPill = if ($pr -and $pr.Pending) { "<span class='pill crit'>YES - $($pr.Reasons -join ', ')</span>" } else { "<span class='pill ok'>No</span>" }
+        $rows = "<div class='kv'><span class='k'>Azure AD joined</span><span class='pill $aadCls'>$($enr.AzureAdJoined)</span></div>
+                 <div class='kv'><span class='k'>Domain joined</span><span class='pill $domCls'>$($enr.DomainJoined)</span></div>"
+        if ($enr.TenantName) { $rows += "<div class='kv'><span class='k'>Tenant</span><span>$(_enc $enr.TenantName)</span></div>" }
+        if ($enr.MDM)        { $rows += "<div class='kv'><span class='k'>MDM</span><span>$(_enc $enr.MDM)</span></div>" }
+        if ($enr.DeviceId)   { $rows += "<div class='kv'><span class='k'>Device ID</span><span class='mono'>$(_enc $enr.DeviceId)</span></div>" }
+        $rows += "<div class='kv'><span class='k'>Reboot pending</span><span>$rebootPill</span></div>"
+        "<div class='card'><h2>Device and Management</h2>$rows</div>"
+    } else { "" }
+
+    # Full-diagnostics cards
+    $diagBlock = ""
+    if ($diag) {
+        if ($diag.BitLocker -and @($diag.BitLocker).Count) {
+            $blr = (@($diag.BitLocker) | ForEach-Object {
+                $pc = if ("$($_.Protection)" -match "On|1") {'ok'} else {'warn'}
+                "<tr><td>$($_.Drive)</td><td><span class='pill $pc'>$($_.Protection)</span></td><td>$($_.Encryption)</td><td>$($_.Status)</td><td class='mono'>$($_.RecoveryKeyId)</td></tr>" }) -join "`n"
+            $diagBlock += "<div class='card'><h2>BitLocker</h2><table><tr><th>Drive</th><th>Protection</th><th>Encryption</th><th>Status</th><th>Recovery Key ID</th></tr>$blr</table></div>"
+        }
+        if ($diag.Updates) {
+            $u = $diag.Updates
+            $failPill = if ($u.Failures.Count) { "<span class='pill warn'>$($u.Failures.Count)</span>" } else { "<span class='pill ok'>0</span>" }
+            $diagBlock += "<div class='card'><h2>Windows Update</h2>
+             <div class='kv'><span class='k'>Last successful search</span><span>$($u.LastSearch)</span></div>
+             <div class='kv'><span class='k'>Last successful install</span><span>$($u.LastInstall)</span></div>
+             <div class='kv'><span class='k'>Recent failures (event 20)</span><span>$failPill</span></div></div>"
+        }
+        if ($diag.DiskHealth -and @($diag.DiskHealth).Count) {
+            $dh = (@($diag.DiskHealth) | ForEach-Object {
+                $hc = if ("$($_.Health)" -eq "Healthy" -or "$($_.Health)" -eq "OK") {'ok'} else {'crit'}
+                "<tr><td>$($_.Disk)</td><td>$($_.Media)</td><td><span class='pill $hc'>$($_.Health)</span></td><td>$($_.'Size(GB)') GB</td></tr>" }) -join "`n"
+            $diagBlock += "<div class='card'><h2>Disk Health (SMART)</h2><table><tr><th>Disk</th><th>Media</th><th>Health</th><th>Size</th></tr>$dh</table></div>"
+        }
+        if ($diag.ProblemDevices -and @($diag.ProblemDevices).Count) {
+            $pd = (@($diag.ProblemDevices) | ForEach-Object { "<tr><td>$(_enc $_.Name)</td><td><span class='pill warn'>Error $($_.ErrorCode)</span></td></tr>" }) -join "`n"
+            $diagBlock += "<div class='card'><h2>Problem Devices</h2><table><tr><th>Device</th><th>Status</th></tr>$pd</table></div>"
+        }
+        if ($diag.Crashes -and @($diag.Crashes).Count) {
+            $cr = (@($diag.Crashes) | Select-Object -First 10 | ForEach-Object { "<tr><td class='nowrap'>$($_.TimeCreated)</td><td>$($_.Type)</td><td>$(_enc $_.Detail)</td></tr>" }) -join "`n"
+            $diagBlock += "<div class='card'><h2>Crash History</h2><table><tr><th>Time</th><th>Type</th><th>Detail</th></tr>$cr</table></div>"
+        }
+    }
+
+    # Cleanup
+    $cleanBlock = if (@($D.Cleanup).Count) {
+        $rows = (@($D.Cleanup) | ForEach-Object { "<tr><td>$($_.Label)</td><td>$($_.Deleted)</td><td>$($_.Skipped)</td><td>$($_.FreedMB)</td></tr>" }) -join "`n"
+        $td = (@($D.Cleanup) | Measure-Object Deleted -Sum).Sum
+        $tm = [math]::Round((@($D.Cleanup) | Measure-Object FreedMB -Sum).Sum,1)
+        "<div class='card'><h2>Cleanup Performed</h2><table><tr><th>Location</th><th>Deleted</th><th>Skipped</th><th>MB Freed</th></tr>
+         $rows<tr class='total'><td>TOTAL</td><td>$td</td><td></td><td>$tm</td></tr></table></div>"
+    } else { "" }
+
+    @"
+<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>
+<title>ITMT Report - $($s.Hostname)</title>
+<style>
+:root{--bg:#0e1016;--panel:#171a23;--line:#262b3a;--txt:#e6e9ef;--muted:#9aa3b5;--accent:#5b9dff;
+--ok:#3fb978;--warn:#e0a83a;--crit:#e0564f;--barbg:#0b0d13}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font-family:'Segoe UI',Arial,sans-serif;font-size:14px;line-height:1.45}
+.wrap{max-width:1000px;margin:0 auto;padding:30px}
+.hdr{background:linear-gradient(135deg,#1c2233,#11131b);border:1px solid var(--line);border-radius:16px;padding:24px 28px;margin-bottom:22px}
+.hdr h1{margin:0;font-size:22px;font-weight:600;letter-spacing:.2px}
+.hdr h1 b{color:var(--accent)}
+.hdr .meta{color:var(--muted);font-size:13px;margin-top:10px;display:flex;gap:20px;flex-wrap:wrap}
+.hdr .meta b{color:#c4ccda;font-weight:600}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:22px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.kpi .lbl{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em}
+.kpi .val{font-size:26px;font-weight:700;margin:4px 0 10px}
+.kpi .sub{color:var(--muted);font-size:12px;margin-top:8px}
+.bar{height:8px;background:var(--barbg);border-radius:6px;overflow:hidden}
+.bar>span{display:block;height:100%;border-radius:6px}
+.ok{background:var(--ok)}.warn{background:var(--warn)}.crit{background:var(--crit)}.mut{background:#39414f}
+.txt-ok{color:var(--ok)}.txt-warn{color:var(--warn)}.txt-crit{color:var(--crit)}.txt-mut{color:var(--muted)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 22px;margin-bottom:18px}
+.card h2{margin:0 0 14px;font-size:14px;font-weight:600;display:flex;align-items:center;gap:9px;text-transform:uppercase;letter-spacing:.04em;color:#cfd6e4}
+.card h2:before{content:'';width:4px;height:15px;background:var(--accent);border-radius:3px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+tr:last-child td{border-bottom:none}
+.total td{font-weight:700;border-top:2px solid #313748;color:#fff}
+.kv{display:flex;justify-content:space-between;gap:14px;padding:7px 0;border-bottom:1px solid var(--line)}
+.kv:last-child{border-bottom:none}.kv .k{color:var(--muted)}
+.pill{display:inline-block;padding:2px 11px;border-radius:999px;font-size:12px;font-weight:600;line-height:1.6}
+.pill.ok{background:rgba(63,185,120,.16);color:var(--ok)}
+.pill.warn{background:rgba(224,168,58,.16);color:var(--warn)}
+.pill.crit{background:rgba(224,86,79,.16);color:var(--crit)}
+.pill.mut{background:#222634;color:var(--muted)}
+.drow{margin-bottom:14px}.drow:last-child{margin-bottom:0}
+.dtop{display:flex;justify-content:space-between;margin-bottom:6px;font-size:13px}
+.mono{font-family:Consolas,monospace;font-size:12px;color:#c4ccda}
+.nowrap{white-space:nowrap}
+.foot{text-align:center;color:var(--muted);font-size:12px;margin-top:6px}
+</style></head><body><div class='wrap'>
+
+<div class='hdr'>
+  <h1>ITMT <b>Enterprise</b> &middot; System Report</h1>
+  <div class='meta'><span>Host <b>$($s.Hostname)</b></span><span>User <b>$($s.User)</b></span><span>Model <b>$($s.Model)</b></span><span>Generated <b>$now</b></span></div>
+</div>
+
+$kpis
+
+$ticketBlock
+
+<div class='grid2'>
+  <div class='card'><h2>System</h2>
+    <div class='kv'><span class='k'>Operating system</span><span>$($s.OS)</span></div>
+    <div class='kv'><span class='k'>BIOS</span><span>$($s.BIOS)</span></div>
+    <div class='kv'><span class='k'>CPU</span><span>$($s.CPU)</span></div>
+    <div class='kv'><span class='k'>Cores</span><span>$($s.Cores)</span></div>
+    <div class='kv'><span class='k'>Domain</span><span>$($s.Domain)</span></div>
+    <div class='kv'><span class='k'>Admin rights</span><span>$(if($s.IsAdmin){"<span class='pill ok'>Yes</span>"}else{"<span class='pill mut'>No</span>"})</span></div>
+  </div>
+  <div class='card'><h2>Disk Space</h2>$diskBars</div>
+</div>
+
+<div class='grid2'>
+  $(if($batBlock){$batBlock}else{"<div></div>"})
+  $(if($mgmtBlock){$mgmtBlock}else{"<div></div>"})
+</div>
+
+$diagBlock
+
+$cleanBlock
+
+<div class='foot'>Generated by ITMT Enterprise v$ver</div>
+</div></body></html>
+"@
+}
+
+function New-ItmtTicketSummary ($D) {
+    $s = $D.System; $disk = @($D.Disk); $bat = $D.Battery; $enr = $D.Enrollment; $pr = $D.PendingReboot
+    $dC = $disk | Where-Object Drive -eq 'C' | Select-Object -First 1
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.AppendLine("## IT Support Summary")
+    if ($D.Ticket) { [void]$sb.AppendLine("Ticket: $($D.Ticket)") }
+    [void]$sb.AppendLine("Date: $(Get-Date -Format 'yyyy-MM-dd HH:mm')")
+    [void]$sb.AppendLine("")
+    [void]$sb.AppendLine("Device:")
+    [void]$sb.AppendLine("- Host: $($s.Hostname)  |  Model: $($s.Model)")
+    [void]$sb.AppendLine("- OS: $($s.OS)")
+    [void]$sb.AppendLine("- CPU: $($s.CPU) ($($s.Cores))  |  RAM: $($s.RamUsed)/$($s.RamTotal) GB ($($s.RamPct)%)")
+    if ($dC)  { [void]$sb.AppendLine("- Disk C: $($dC.'Free(GB)') GB free ($($dC.'Used%')% used)") }
+    if ($bat -and $bat.Health) { [void]$sb.AppendLine("- Battery: $($bat.Charge)% charge, $($bat.Health)% health (wear $($bat.Wear)%)") }
+    [void]$sb.AppendLine("- Uptime: $($s.Uptime)")
+    [void]$sb.AppendLine("")
+    [void]$sb.AppendLine("Management:")
+    [void]$sb.AppendLine("- Azure AD joined: $($enr.AzureAdJoined)  |  Domain joined: $($enr.DomainJoined)")
+    if ($enr.TenantName) { [void]$sb.AppendLine("- Tenant: $($enr.TenantName)") }
+    if ($enr.MDM)        { [void]$sb.AppendLine("- MDM: $($enr.MDM)") }
+    if ($enr.DeviceId)   { [void]$sb.AppendLine("- Device ID: $($enr.DeviceId)") }
+    [void]$sb.AppendLine("- Reboot pending: $(if($pr.Pending){'YES - '+($pr.Reasons -join ', ')}else{'No'})")
+    if (@($D.Cleanup).Count) {
+        $td = (@($D.Cleanup) | Measure-Object Deleted -Sum).Sum
+        $tm = [math]::Round((@($D.Cleanup) | Measure-Object FreedMB -Sum).Sum,1)
+        [void]$sb.AppendLine("")
+        [void]$sb.AppendLine("Actions: cleanup freed $tm MB ($td files).")
+    }
+    if ($D.Notes) {
+        [void]$sb.AppendLine("")
+        [void]$sb.AppendLine("Notes:")
+        [void]$sb.AppendLine($D.Notes)
+    }
+    $sb.ToString()
+}

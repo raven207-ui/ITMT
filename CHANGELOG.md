@@ -6,6 +6,21 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Linux]`.
 
+## [v3.3] - 2026-06-04
+
+### Changed
+- `[Enterprise GUI]` **Redesigned HTML report** - dark theme (less bright), KPI tiles with
+  progress bars (RAM/disk/battery/uptime), per-drive disk usage bars, status pills (enrollment,
+  reboot, BitLocker, disk health, error codes), two-column card layout, gradient header.
+
+### Added
+- `windows/itmt-lib.ps1` - shared pure-renderer library (`New-ItmtHtmlReport`,
+  `New-ItmtTicketSummary`) taking a single data object, so the report can be generated/tested
+  headlessly. The GUI dot-sources it and assembles the data via `Build-ReportData`.
+- `tools/preview-report.ps1` - renders the report with sample data for design review (no GUI).
+- `tools/test-admin.ps1` - read-only elevated self-test of the admin-sensitive data paths
+  (BitLocker, failed logins, dsregcmd, disk health, problem devices, WU cache writeability).
+
 ## [v3.2] - 2026-06-04
 
 ### Added
