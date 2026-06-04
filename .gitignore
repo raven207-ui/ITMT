@@ -1,0 +1,12 @@
+# Generated output (these are written to the Desktop, but ignore here too just in case)
+ITMT_Report_*.html
+ITMT_AuditLog_*.txt
+ITMT_*.csv
+*_batrpt.html
+
+# OS / editor cruft
+Thumbs.db
+desktop.ini
+.DS_Store
+*.swp
+*~
