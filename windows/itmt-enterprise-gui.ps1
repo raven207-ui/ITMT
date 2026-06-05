@@ -23,10 +23,6 @@ $script:jobIdx = 0; $script:jobTimer = $null; $script:jobLabel = ""; $script:job
 
 # ------ data helpers (shared by GUI + report) ---------------------------------------------------------------------------------------------------------------
 
-function Add-Log ($category, $detail) {
-    # Session tracking disabled by design - kept as no-op so call sites stay valid.
-}
-
 function Test-IsAdmin {
     ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
         [Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -53,6 +49,14 @@ function Remove-WithCount {
     $after   = Get-ChildItem $Path -Recurse -Force -ErrorAction SilentlyContinue | Where-Object { -not $_.PSIsContainer }
     $deleted = $count - $after.Count
     [PSCustomObject]@{ Label=$Label; Deleted=$deleted; Skipped=$after.Count; FreedMB=$sizeMB; Note="" }
+}
+
+function Remove-ThumbnailCache {
+    $bf  = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\Windows\Explorer" -Filter "thumbcache_*.db" -ErrorAction SilentlyContinue
+    $sz  = [math]::Round(($bf | Measure-Object Length -Sum).Sum / 1MB, 1)
+    $del = 0; $sk = 0
+    foreach ($f in $bf) { try { Remove-Item $f.FullName -Force -ErrorAction Stop; $del++ } catch { $sk++ } }
+    [PSCustomObject]@{ Label="Thumbnail Cache"; Deleted=$del; Skipped=$sk; FreedMB=$sz; Note="" }
 }
 
 function Get-SystemSummary {
@@ -772,7 +776,6 @@ function Invoke-LongOp {
     if ($script:jobPs) { Set-Status "A task is already running..."; return }
     $OutBox.AppendText("`r`n=== $Label ===`r`n")
     Set-Status "Running: $Label ..."
-    Add-Log "Repair" "$Label started"
     $rs = [runspacefactory]::CreateRunspace(); $rs.Open()
     $ps = [powershell]::Create(); $ps.Runspace = $rs
     $ps.AddScript($Command) | Out-Null
@@ -796,7 +799,6 @@ function Invoke-LongOp {
             $script:jobPs.Dispose(); $script:jobRs.Close()
             $script:jobPs = $null
             $script:jobBox.AppendText("=== $($script:jobLabel) complete ===`r`n`r`n")
-            Add-Log "Repair" "$($script:jobLabel) completed"
             Set-Status "Ready"
         }
     })
@@ -829,22 +831,21 @@ function Invoke-LongOp {
 
 (& $ctl "btnPing").Add_Click({
     $t = (& $ctl "netTarget").Text; $o = & $ctl "netOut"
-    Add-Log "Network" "Ping $t"; Invoke-LongOp -Command "ping -n 4 '$t'" -OutBox $o -Label "Ping $t"
+    Invoke-LongOp -Command "ping -n 4 '$t'" -OutBox $o -Label "Ping $t"
 })
 (& $ctl "btnTrace").Add_Click({
     $t = (& $ctl "netTarget").Text; $o = & $ctl "netOut"
-    Add-Log "Network" "Traceroute $t"; Invoke-LongOp -Command "tracert '$t'" -OutBox $o -Label "Traceroute $t"
+    Invoke-LongOp -Command "tracert '$t'" -OutBox $o -Label "Traceroute $t"
 })
 (& $ctl "btnDns").Add_Click({
     $t = (& $ctl "netTarget").Text; $o = & $ctl "netOut"
-    Add-Log "Network" "DNS lookup $t"
     $o.AppendText("`r`n=== DNS Lookup $t ===`r`n")
     try { (Resolve-DnsName $t -ErrorAction Stop | Out-String) | ForEach-Object { $o.AppendText($_) } }
     catch { $o.AppendText("No result: $($_.Exception.Message)`r`n") }
     $o.ScrollToEnd()
 })
 (& $ctl "btnAdapters").Add_Click({
-    $o = & $ctl "netOut"; Add-Log "Network" "View adapters"
+    $o = & $ctl "netOut"
     $o.AppendText("`r`n=== Network Adapters ===`r`n")
     $txt = Get-NetAdapter | Where-Object Status -eq Up |
         Format-Table Name, InterfaceDescription, LinkSpeed, MacAddress -AutoSize | Out-String
@@ -853,7 +854,7 @@ function Invoke-LongOp {
     $o.AppendText($txt); $o.ScrollToEnd()
 })
 (& $ctl "btnFlush").Add_Click({
-    $o = & $ctl "netOut"; Add-Log "Network" "Flushed DNS cache"
+    $o = & $ctl "netOut"
     $o.AppendText("`r`n=== Flush DNS ===`r`n"); $o.AppendText((ipconfig /flushdns | Out-String)); $o.ScrollToEnd()
 })
 
@@ -869,7 +870,6 @@ function Show-HealthGrid ($data) {
 }
 
 (& $ctl "btnBattery").Add_Click({
-    Add-Log "Health" "Viewed battery"
     $b = Get-BatteryInfo
     if (-not $b) { Show-HealthText "No battery detected (desktop or VM)."; return }
     $sb = New-Object System.Text.StringBuilder
@@ -891,26 +891,22 @@ function Show-HealthGrid ($data) {
     Show-HealthText $sb.ToString()
 })
 (& $ctl "btnHardware").Add_Click({
-    Add-Log "Health" "Viewed hardware"
     $s = Get-SystemSummary
     $t = "HARDWARE`r`n  Hostname : $($s.Hostname)`r`n  Model    : $($s.Model)`r`n  OS       : $($s.OS)`r`n  BIOS     : $($s.BIOS)`r`n  CPU      : $($s.CPU)`r`n  Cores    : $($s.Cores)`r`n  RAM      : $($s.RamTotal) GB`r`n  Domain   : $($s.Domain)`r`n  Uptime   : $($s.Uptime)"
     Show-HealthText $t
 })
 (& $ctl "btnGpu").Add_Click({
-    Add-Log "Health" "Viewed GPU"
     $g = Get-CimInstance Win32_VideoController | Select-Object Name,
         @{N="VRAM(MB)";E={[math]::Round($_.AdapterRAM/1MB,0)}}, DriverVersion,
         @{N="Resolution";E={"$($_.CurrentHorizontalResolution)x$($_.CurrentVerticalResolution)"}}
     Show-HealthGrid $g
 })
 (& $ctl "btnTopProc").Add_Click({
-    Add-Log "Health" "Viewed top processes"
     $p = Get-Process | Sort-Object WorkingSet -Descending | Select-Object -First 25 |
         Select-Object Id, ProcessName, @{N="RAM(MB)";E={[math]::Round($_.WorkingSet/1MB,1)}}, CPU
     Show-HealthGrid $p
 })
 (& $ctl "btnSoftware").Add_Click({
-    Add-Log "Health" "Viewed installed software"
     $sw = @(
         Get-ItemProperty "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*" -ErrorAction SilentlyContinue
         Get-ItemProperty "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*" -ErrorAction SilentlyContinue
@@ -919,20 +915,17 @@ function Show-HealthGrid ($data) {
     Show-HealthGrid $sw
 })
 (& $ctl "btnDiskHealth").Add_Click({
-    Add-Log "Health" "Viewed disk health"
     Set-Status "Reading disk health..."
     $d = Get-DiskHealth
     Show-HealthGrid $d
     Set-Status "Ready"
 })
 (& $ctl "btnProblemDev").Add_Click({
-    Add-Log "Health" "Viewed problem devices"
     $p = Get-ProblemDevices
     if (-not $p) { Show-HealthText "No problem devices - all hardware reporting OK (ConfigManagerErrorCode 0)." }
     else { Show-HealthGrid $p }
 })
 (& $ctl "btnCrashHist").Add_Click({
-    Add-Log "Health" "Viewed crash history"
     Set-Status "Reading crash history..."
     $c = Get-CrashHistory
     if (-not $c) { Show-HealthText "No bugchecks or unexpected shutdowns found in the System log." }
@@ -952,7 +945,6 @@ function Show-DeviceGrid ($data) {
 }
 
 (& $ctl "btnEnroll").Add_Click({
-    Add-Log "Device" "Viewed enrollment/identity"
     Set-Status "Reading dsregcmd /status..."
     $e = Get-EnrollmentInfo
     $sb = New-Object System.Text.StringBuilder
@@ -970,13 +962,11 @@ function Show-DeviceGrid ($data) {
     Set-Status "Ready"
 })
 (& $ctl "btnBitlocker").Add_Click({
-    Add-Log "Device" "Viewed BitLocker"
     $b = Get-BitLockerInfo
     if (-not $b) { Show-DeviceText "BitLocker data unavailable - run as Administrator (Get-BitLockerVolume needs elevation)."; return }
     Show-DeviceGrid $b
 })
 (& $ctl "btnWinUpdate").Add_Click({
-    Add-Log "Device" "Viewed Windows Update status"
     Set-Status "Reading update status..."
     $u = Get-UpdateInfo
     $sb = New-Object System.Text.StringBuilder
@@ -998,7 +988,6 @@ function Show-DeviceGrid ($data) {
     Set-Status "Ready"
 })
 (& $ctl "btnPendReboot").Add_Click({
-    Add-Log "Device" "Checked pending reboot"
     $p = Get-PendingReboot
     if ($p.Pending) { Show-DeviceText ("REBOOT PENDING - YES`r`n`r`nTriggered by:`r`n  - " + ($p.Reasons -join "`r`n  - ")) }
     else { Show-DeviceText "REBOOT PENDING - No`r`n`r`nNo CBS, Windows Update, file-rename, or rename-pending flags set." }
@@ -1018,20 +1007,20 @@ function Selected-Service { $row = (& $ctl "svcGrid").SelectedItem; if ($row) { 
 (& $ctl "btnSvcRefresh").Add_Click({ Load-Services })
 (& $ctl "btnSvcStart").Add_Click({
     $n = Selected-Service; if (-not $n) { Set-Status "Select a service first"; return }
-    try { Start-Service -Name $n -ErrorAction Stop; Add-Log "Services" "Started: $n"; Set-Status "Started: $n"; Load-Services }
+    try { Start-Service -Name $n -ErrorAction Stop; Set-Status "Started: $n"; Load-Services }
     catch { Set-Status "Error: $($_.Exception.Message)" }
 })
 (& $ctl "btnSvcStop").Add_Click({
     $n = Selected-Service; if (-not $n) { Set-Status "Select a service first"; return }
     if ([System.Windows.MessageBox]::Show("Stop service '$n'?","Confirm","YesNo","Warning") -eq "Yes") {
-        try { Stop-Service -Name $n -Force -ErrorAction Stop; Add-Log "Services" "Stopped: $n"; Set-Status "Stopped: $n"; Load-Services }
+        try { Stop-Service -Name $n -Force -ErrorAction Stop; Set-Status "Stopped: $n"; Load-Services }
         catch { Set-Status "Error: $($_.Exception.Message)" }
     }
 })
 (& $ctl "btnSvcRestart").Add_Click({
     $n = Selected-Service; if (-not $n) { Set-Status "Select a service first"; return }
     if ([System.Windows.MessageBox]::Show("Restart service '$n'?","Confirm","YesNo","Warning") -eq "Yes") {
-        try { Restart-Service -Name $n -Force -ErrorAction Stop; Add-Log "Services" "Restarted: $n"; Set-Status "Restarted: $n"; Load-Services }
+        try { Restart-Service -Name $n -Force -ErrorAction Stop; Set-Status "Restarted: $n"; Load-Services }
         catch { Set-Status "Error: $($_.Exception.Message)" }
     }
 })
@@ -1076,27 +1065,22 @@ function Apply-LogFilter {
 
 # ------ wire: repair ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
-(& $ctl "btnSfc").Add_Click({ Invoke-LongOp -Command "sfc /scannow" -OutBox (& $ctl "repairOut") -Label "SFC /scannow" })
-(& $ctl "btnDismCheck").Add_Click({ Invoke-LongOp -Command "DISM /Online /Cleanup-Image /CheckHealth" -OutBox (& $ctl "repairOut") -Label "DISM CheckHealth" })
-(& $ctl "btnDismScan").Add_Click({ Invoke-LongOp -Command "DISM /Online /Cleanup-Image /ScanHealth" -OutBox (& $ctl "repairOut") -Label "DISM ScanHealth" })
-(& $ctl "btnDismRestore").Add_Click({
-    if ([System.Windows.MessageBox]::Show("Run DISM /RestoreHealth? Takes 10-30 min and needs internet.","Confirm","YesNo","Warning") -eq "Yes") {
-        Invoke-LongOp -Command "DISM /Online /Cleanup-Image /RestoreHealth" -OutBox (& $ctl "repairOut") -Label "DISM RestoreHealth"
-    }
-})
-(& $ctl "btnTcpReset").Add_Click({
-    if ([System.Windows.MessageBox]::Show("Reset TCP/IP stack? Reboot recommended after.","Confirm","YesNo","Warning") -eq "Yes") {
-        Invoke-LongOp -Command "netsh int ip reset" -OutBox (& $ctl "repairOut") -Label "Reset TCP/IP"
-    }
-})
-(& $ctl "btnWinsock").Add_Click({
-    if ([System.Windows.MessageBox]::Show("Reset Winsock catalog? Reboot recommended after.","Confirm","YesNo","Warning") -eq "Yes") {
-        Invoke-LongOp -Command "netsh winsock reset" -OutBox (& $ctl "repairOut") -Label "Reset Winsock"
-    }
-})
-(& $ctl "btnLicense").Add_Click({
-    Invoke-LongOp -Command "cscript //Nologo `"$env:SystemRoot\System32\slmgr.vbs`" /xpr" -OutBox (& $ctl "repairOut") -Label "License Status"
-})
+# Data-driven: each repair op is a button + command + label + optional confirm prompt.
+$repairOps = @(
+    @{ Btn='btnSfc';        Cmd='sfc /scannow';                              Label='SFC /scannow';      Confirm=$null }
+    @{ Btn='btnDismCheck';  Cmd='DISM /Online /Cleanup-Image /CheckHealth';  Label='DISM CheckHealth';  Confirm=$null }
+    @{ Btn='btnDismScan';   Cmd='DISM /Online /Cleanup-Image /ScanHealth';   Label='DISM ScanHealth';   Confirm=$null }
+    @{ Btn='btnDismRestore';Cmd='DISM /Online /Cleanup-Image /RestoreHealth';Label='DISM RestoreHealth';Confirm='Run DISM /RestoreHealth? Takes 10-30 min and needs internet.' }
+    @{ Btn='btnTcpReset';   Cmd='netsh int ip reset';                        Label='Reset TCP/IP';      Confirm='Reset TCP/IP stack? Reboot recommended after.' }
+    @{ Btn='btnWinsock';    Cmd='netsh winsock reset';                       Label='Reset Winsock';     Confirm='Reset Winsock catalog? Reboot recommended after.' }
+    @{ Btn='btnLicense';    Cmd="cscript //Nologo `"$env:SystemRoot\System32\slmgr.vbs`" /xpr"; Label='License Status'; Confirm=$null }
+)
+foreach ($op in $repairOps) {
+    (& $ctl $op.Btn).Add_Click({
+        if ($op.Confirm -and [System.Windows.MessageBox]::Show($op.Confirm,"Confirm","YesNo","Warning") -ne "Yes") { return }
+        Invoke-LongOp -Command $op.Cmd -OutBox (& $ctl "repairOut") -Label $op.Label
+    }.GetNewClosure())
+}
 
 # ------ wire: cleanup ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
@@ -1118,22 +1102,14 @@ function Apply-LogFilter {
         $results += Remove-WithCount -Path "C:\Windows\SoftwareDistribution\Download" -Label "WU Cache"
         Start-Service wuauserv -ErrorAction SilentlyContinue
     }
-    if ((& $ctl "ckThumbs").IsChecked) {
-        $tp = "$env:LOCALAPPDATA\Microsoft\Windows\Explorer"
-        $bf = Get-ChildItem $tp -Filter "thumbcache_*.db" -ErrorAction SilentlyContinue
-        $sz = [math]::Round(($bf | Measure-Object Length -Sum).Sum/1MB,1); $del=0;$sk=0
-        foreach ($f in $bf) { try { Remove-Item $f.FullName -Force -ErrorAction Stop; $del++ } catch { $sk++ } }
-        $results += [PSCustomObject]@{ Label="Thumbnail Cache"; Deleted=$del; Skipped=$sk; FreedMB=$sz; Note="" }
-    }
+    if ((& $ctl "ckThumbs").IsChecked)   { $results += Remove-ThumbnailCache }
     if ((& $ctl "ckPrefetch").IsChecked) { $results += Remove-WithCount -Path "C:\Windows\Prefetch" -Label "Prefetch" }
     if ((& $ctl "ckRecycle").IsChecked)  {
         Clear-RecycleBin -Force -ErrorAction SilentlyContinue
-        Add-Log "Cleanup" "Emptied Recycle Bin"
         $o.AppendText("  Recycle Bin emptied`r`n")
     }
     foreach ($r in $results) {
         $script:CLEANUP_STATS.Add($r)
-        Add-Log "Cleanup" "$($r.Label): $($r.Deleted) deleted, $($r.FreedMB) MB freed"
         if ($r.Note) { $o.AppendText(("  {0,-18}: {1}`r`n" -f $r.Label, $r.Note)) }
         else { $o.AppendText(("  {0,-18}: {1} files deleted, {2} skipped, {3} MB freed`r`n" -f $r.Label, $r.Deleted, $r.Skipped, $r.FreedMB)) }
     }
@@ -1144,7 +1120,7 @@ function Apply-LogFilter {
     $o.ScrollToEnd()
     Set-Status "Cleanup complete: $totMB MB freed"
 })
-(& $ctl "btnCleanmgr").Add_Click({ Add-Log "Cleanup" "Launched cleanmgr"; Start-Process cleanmgr })
+(& $ctl "btnCleanmgr").Add_Click({ Start-Process cleanmgr })
 
 # ------ wire: optimize ------------------------------------------------------------------------
 
@@ -1162,7 +1138,6 @@ function Load-StartupItems {
         $o.AppendText(("  [{0,-4}] {1,-24} {2}`r`n" -f $c.Result, $c.Check, $c.Detail))
     }
     $o.AppendText("`r`nTip: WARN/FAIL rows are your remediation list. Use Quick Optimize, Startup Manager, or a reboot.`r`n")
-    Add-Log "Optimize" "Ran slowness triage"
     Set-Status "Triage complete"
 })
 
@@ -1173,11 +1148,7 @@ function Load-StartupItems {
     $results = @()
     $results += Remove-WithCount -Path $env:TEMP -Label "User Temp"
     $results += Remove-WithCount -Path "C:\Windows\Temp" -Label "Windows Temp"
-    $tp = "$env:LOCALAPPDATA\Microsoft\Windows\Explorer"
-    $bf = Get-ChildItem $tp -Filter "thumbcache_*.db" -ErrorAction SilentlyContinue
-    $sz = [math]::Round(($bf | Measure-Object Length -Sum).Sum/1MB,1); $del=0;$sk=0
-    foreach ($f in $bf) { try { Remove-Item $f.FullName -Force -ErrorAction Stop; $del++ } catch { $sk++ } }
-    $results += [PSCustomObject]@{ Label="Thumbnail Cache"; Deleted=$del; Skipped=$sk; FreedMB=$sz; Note="" }
+    $results += Remove-ThumbnailCache
     $results += Remove-WithCount -Path "C:\Windows\Prefetch" -Label "Prefetch"
     Stop-Service wuauserv -Force -ErrorAction SilentlyContinue
     $results += Remove-WithCount -Path "C:\Windows\SoftwareDistribution\Download" -Label "WU Cache"
@@ -1194,7 +1165,6 @@ function Load-StartupItems {
     $totMB = [math]::Round(($results | Measure-Object FreedMB -Sum).Sum,1)
     $o.AppendText("  ----------------------------------------`r`n")
     $o.AppendText(("  TOTAL FREED: {0} MB`r`n" -f $totMB))
-    Add-Log "Optimize" "Quick optimize freed $totMB MB"
     Set-Status "Quick Optimize complete: $totMB MB freed"
 })
 
@@ -1205,7 +1175,7 @@ function Load-StartupItems {
     if (-not $sel.Count) { Set-Status "Select startup item(s) first"; return }
     if ([System.Windows.MessageBox]::Show("Disable $($sel.Count) startup item(s)? They won't auto-launch at next logon (reversible).","Disable startup","YesNo","Warning") -ne "Yes") { return }
     foreach ($it in $sel) {
-        try { Set-StartupItemState $it $false; Add-Log "Optimize" "Disabled startup: $($it.Name)" }
+        try { Set-StartupItemState $it $false }
         catch { [System.Windows.MessageBox]::Show("Could not change '$($it.Name)' ($($it._Hive) needs admin):`r`n$($_.Exception.Message)","Startup","OK","Warning") | Out-Null }
     }
     Load-StartupItems
@@ -1215,7 +1185,7 @@ function Load-StartupItems {
     $sel = @((& $ctl "startupGrid").SelectedItems)
     if (-not $sel.Count) { Set-Status "Select startup item(s) first"; return }
     foreach ($it in $sel) {
-        try { Set-StartupItemState $it $true; Add-Log "Optimize" "Enabled startup: $($it.Name)" }
+        try { Set-StartupItemState $it $true }
         catch { [System.Windows.MessageBox]::Show("Could not change '$($it.Name)' ($($it._Hive) needs admin):`r`n$($_.Exception.Message)","Startup","OK","Warning") | Out-Null }
     }
     Load-StartupItems
@@ -1249,7 +1219,6 @@ function Load-StartupItems {
     $o.AppendText("  Problem devices : $($d.ProblemDevices.Count)`r`n")
     $o.AppendText("  Crash records   : $($d.Crashes.Count)`r`n`r`n")
     $o.AppendText("Now click 'Generate HTML Report' for the full document, or 'Copy Summary' for a ticket paste.`r`n")
-    Add-Log "Report" "Collected full diagnostics"
     Set-Status "Diagnostics collected"
 })
 
@@ -1259,7 +1228,6 @@ function Load-StartupItems {
     try { [System.Windows.Clipboard]::SetText($summary) }
     catch { Set-Clipboard -Value $summary }
     (& $ctl "reportOut").Text = "Copied to clipboard - paste into your ticket:`r`n`r`n$summary"
-    Add-Log "Report" "Copied ticket summary to clipboard"
     Set-Status "Summary copied to clipboard"
 })
 
@@ -1294,7 +1262,6 @@ function Load-StartupItems {
     $o.AppendText("  Reboot pending        : $($a.PendingReboot) -> $($b.PendingReboot)`r`n")
     $freed = [math]::Round($b.FreeC_GB - $a.FreeC_GB, 2)
     if ($freed -gt 0) { $o.AppendText("`r`nDisk freed: $freed GB`r`n") }
-    Add-Log "Report" "Before/after comparison run"
     Set-Status "Comparison complete"
 })
 
