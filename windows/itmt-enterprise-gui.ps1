@@ -7,7 +7,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
 # Shared renderers (report + ticket summary). Lives next to this script.
 . (Join-Path $PSScriptRoot "itmt-lib.ps1")
 
-$VERSION   = "3.3"
+$VERSION   = "3.4"
 $MODE      = "Enterprise GUI"
 
 # Cleanup results feed the HTML report; log grid cache backs the live filter.
@@ -15,6 +15,7 @@ $script:CLEANUP_STATS = [System.Collections.Generic.List[object]]::new()
 $script:logData       = @()
 $script:DIAG          = $null   # populated by Collect-FullDiagnostics; feeds report + clipboard
 $script:SNAP_A        = $null   # before/after baseline snapshot
+$script:startupItems  = @()     # Optimize tab: startup manager cache
 
 # Async job state
 $script:jobPs = $null; $script:jobRs = $null; $script:jobOut = $null
@@ -231,6 +232,90 @@ function Get-CrashHistory {
     @($bug) + @($unexpected) | Sort-Object TimeCreated -Descending
 }
 
+# ---- Optimize: startup items, triage, quick optimize -------------------------
+
+# Read StartupApproved flag: odd first byte = Disabled, else Enabled (Task Manager's scheme).
+function Get-StartupApprovedState ($key, $name) {
+    try {
+        $b = (Get-ItemProperty -Path $key -Name $name -ErrorAction Stop).$name
+        if ($b -is [byte[]] -and $b.Length -ge 1 -and (($b[0] -band 1) -eq 1)) { 'Disabled' } else { 'Enabled' }
+    } catch { 'Enabled' }
+}
+
+function Get-StartupItems {
+    $aRunHKCU = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+    $aRunHKLM = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+    $aFolHKCU = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder'
+    $aFolHKLM = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder'
+    $items = @()
+    foreach ($r in @(
+        @{Path='HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run'; Approved=$aRunHKCU; Loc='HKCU Run'; Hive='HKCU'},
+        @{Path='HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run'; Approved=$aRunHKLM; Loc='HKLM Run'; Hive='HKLM'},
+        @{Path='HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run'; Approved=$aRunHKLM; Loc='HKLM Run (x86)'; Hive='HKLM'}
+    )) {
+        if (Test-Path $r.Path) {
+            $props = Get-ItemProperty -Path $r.Path
+            foreach ($p in $props.PSObject.Properties) {
+                if ($p.Name -match '^PS(Path|ParentPath|ChildName|Drive|Provider)$') { continue }
+                $items += [PSCustomObject]@{
+                    Name=$p.Name; Status=(Get-StartupApprovedState $r.Approved $p.Name); Location=$r.Loc; Command="$($p.Value)"
+                    _Approved=$r.Approved; _ValueName=$p.Name; _Hive=$r.Hive
+                }
+            }
+        }
+    }
+    foreach ($f in @(
+        @{Dir=[Environment]::GetFolderPath('Startup'); Approved=$aFolHKCU; Loc='User Startup'; Hive='HKCU'},
+        @{Dir=[Environment]::GetFolderPath('CommonStartup'); Approved=$aFolHKLM; Loc='Common Startup'; Hive='HKLM'}
+    )) {
+        if ($f.Dir -and (Test-Path $f.Dir)) {
+            Get-ChildItem $f.Dir -File -ErrorAction SilentlyContinue | ForEach-Object {
+                $items += [PSCustomObject]@{
+                    Name=$_.BaseName; Status=(Get-StartupApprovedState $f.Approved $_.Name); Location=$f.Loc; Command="$($_.FullName)"
+                    _Approved=$f.Approved; _ValueName=$_.Name; _Hive=$f.Hive
+                }
+            }
+        }
+    }
+    $items | Sort-Object Status, Name
+}
+
+function Set-StartupItemState ($item, [bool]$enable) {
+    if (-not (Test-Path $item._Approved)) { New-Item -Path $item._Approved -Force | Out-Null }
+    $bytes = if ($enable) { [byte[]](2,0,0,0,0,0,0,0,0,0,0,0) } else { [byte[]](3,0,0,0,0,0,0,0,0,0,0,0) }
+    New-ItemProperty -Path $item._Approved -Name $item._ValueName -Value $bytes -PropertyType Binary -Force | Out-Null
+}
+
+function Get-SlownessTriage {
+    $r = @()
+    $s    = Get-SystemSummary
+    $disk = Get-DiskInfo | Where-Object Drive -eq C | Select-Object -First 1
+    $ramR = if ($s.RamPct -gt 85) {'FAIL'} elseif ($s.RamPct -gt 70) {'WARN'} else {'OK'}
+    $r += [PSCustomObject]@{ Check='RAM pressure'; Result=$ramR; Detail="$($s.RamUsed)/$($s.RamTotal) GB ($($s.RamPct)%)" }
+    if ($disk) {
+        $dR = if ($disk.'Free(GB)' -lt 10) {'FAIL'} elseif ($disk.'Free(GB)' -lt 25) {'WARN'} else {'OK'}
+        $r += [PSCustomObject]@{ Check='Free disk (C:)'; Result=$dR; Detail="$($disk.'Free(GB)') GB free ($($disk.'Used%')% used)" }
+    }
+    $upDays = ((Get-Date) - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime).Days
+    $r += [PSCustomObject]@{ Check='Uptime'; Result=$(if($upDays -gt 14){'WARN'}else{'OK'}); Detail="$upDays days since last boot" }
+    $pr = Get-PendingReboot
+    $r += [PSCustomObject]@{ Check='Pending reboot'; Result=$(if($pr.Pending){'WARN'}else{'OK'}); Detail=$(if($pr.Pending){$pr.Reasons -join ', '}else{'none'}) }
+    $en = @(Get-StartupItems | Where-Object Status -eq 'Enabled').Count
+    $r += [PSCustomObject]@{ Check='Startup apps (enabled)'; Result=$(if($en -gt 15){'WARN'}else{'OK'}); Detail="$en enabled" }
+    $dh  = Get-DiskHealth
+    $bad = @($dh | Where-Object { "$($_.Health)" -ne 'Healthy' -and "$($_.Health)" -ne 'OK' })
+    $r += [PSCustomObject]@{ Check='Disk health'; Result=$(if($bad.Count){'FAIL'}else{'OK'}); Detail=(($dh | ForEach-Object {"$($_.Disk)=$($_.Health)"}) -join '; ') }
+    $tmp = (Get-FolderSizeMB $env:TEMP) + (Get-FolderSizeMB 'C:\Windows\Temp') + (Get-FolderSizeMB 'C:\Windows\SoftwareDistribution\Download')
+    $r += [PSCustomObject]@{ Check='Reclaimable temp/cache'; Result=$(if($tmp -gt 1024){'WARN'}else{'OK'}); Detail="$([math]::Round($tmp)) MB" }
+    $top = Get-Process | Group-Object ProcessName |
+        Sort-Object { ($_.Group | Measure-Object WorkingSet -Sum).Sum } -Descending | Select-Object -First 1
+    if ($top) {
+        $mb = [math]::Round((($top.Group | Measure-Object WorkingSet -Sum).Sum)/1MB)
+        $r += [PSCustomObject]@{ Check='Top RAM app'; Result='INFO'; Detail="$($top.Name) ~$mb MB ($($top.Count) procs)" }
+    }
+    $r
+}
+
 function Get-Snapshot {
     $os = Get-CimInstance Win32_OperatingSystem
     $c  = Get-PSDrive C -ErrorAction SilentlyContinue
@@ -399,6 +484,7 @@ function Build-ReportData ($ticket, $notes) {
           <Button x:Name="navLogs"      Style="{StaticResource Nav}" Content="Logs and Events"/>
           <Button x:Name="navRepair"    Style="{StaticResource Nav}" Content="System Repair"/>
           <Button x:Name="navCleanup"   Style="{StaticResource Nav}" Content="Disk Cleanup"/>
+          <Button x:Name="navOptimize"  Style="{StaticResource Nav}" Content="Optimize"/>
           <Button x:Name="navReport"    Style="{StaticResource Nav}" Content="Report"/>
         </StackPanel>
       </Border>
@@ -547,6 +633,39 @@ function Build-ReportData ($ticket, $notes) {
                    VerticalScrollBarVisibility="Auto" Background="#0B0F19" Foreground="#FEF3C7" Padding="10"/>
         </Grid>
 
+        <!-- Optimize -->
+        <Grid x:Name="pgOptimize" Visibility="Collapsed">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="160"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+          </Grid.RowDefinitions>
+          <TextBlock Grid.Row="0" Text="Optimize" Style="{StaticResource H1}"/>
+          <WrapPanel Grid.Row="1" Margin="0,0,0,10">
+            <Button x:Name="btnTriage"   Style="{StaticResource Action}" Content="Run Slowness Triage"/>
+            <Button x:Name="btnQuickOpt" Style="{StaticResource Danger}" Content="Quick Optimize (clean caches)"/>
+          </WrapPanel>
+          <TextBox Grid.Row="2" x:Name="optimizeOut" FontFamily="Consolas" FontSize="12" IsReadOnly="True"
+                   VerticalScrollBarVisibility="Auto" Background="#0B0F19" Foreground="#D1FAE5" Padding="10" Margin="0,0,0,14"/>
+          <DockPanel Grid.Row="3" Margin="0,0,0,8" LastChildFill="False">
+            <TextBlock Text="Startup Manager" DockPanel.Dock="Left" VerticalAlignment="Center"
+                       Foreground="#1F2937" FontWeight="SemiBold" FontSize="15"/>
+            <Button x:Name="btnStartupEnable"  Style="{StaticResource Ghost}"  Content="Enable Selected"  DockPanel.Dock="Right"/>
+            <Button x:Name="btnStartupDisable" Style="{StaticResource Action}" Content="Disable Selected" DockPanel.Dock="Right"/>
+            <Button x:Name="btnStartupLoad"    Style="{StaticResource Ghost}"  Content="Load"             DockPanel.Dock="Right"/>
+          </DockPanel>
+          <DataGrid Grid.Row="4" x:Name="startupGrid" AutoGenerateColumns="False" SelectionMode="Extended">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="Name"     Binding="{Binding Name}"     Width="190"/>
+              <DataGridTextColumn Header="Status"   Binding="{Binding Status}"   Width="90"/>
+              <DataGridTextColumn Header="Location" Binding="{Binding Location}" Width="140"/>
+              <DataGridTextColumn Header="Command"  Binding="{Binding Command}"  Width="*"/>
+            </DataGrid.Columns>
+          </DataGrid>
+        </Grid>
+
         <!-- Report -->
         <Grid x:Name="pgReport" Visibility="Collapsed">
           <StackPanel>
@@ -594,6 +713,7 @@ $pages = @{
     Dashboard = & $ctl "pgDashboard"; Network = & $ctl "pgNetwork"; Health = & $ctl "pgHealth"
     Device    = & $ctl "pgDevice";    Services = & $ctl "pgServices"; Logs  = & $ctl "pgLogs"
     Repair    = & $ctl "pgRepair";    Cleanup = & $ctl "pgCleanup";  Report = & $ctl "pgReport"
+    Optimize  = & $ctl "pgOptimize"
 }
 
 # ------ UI helpers ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -698,6 +818,7 @@ function Invoke-LongOp {
     else { $w.Text = "NOT running as Administrator - SFC/DISM and resets will fail. Relaunch elevated."; $w.Foreground = "#C0392B" }
 })
 (& $ctl "navCleanup").Add_Click({ Show-Page "Cleanup" })
+(& $ctl "navOptimize").Add_Click({ Show-Page "Optimize" })
 (& $ctl "navReport").Add_Click({ Show-Page "Report" })
 
 # ------ wire: dashboard ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -1024,6 +1145,81 @@ function Apply-LogFilter {
     Set-Status "Cleanup complete: $totMB MB freed"
 })
 (& $ctl "btnCleanmgr").Add_Click({ Add-Log "Cleanup" "Launched cleanmgr"; Start-Process cleanmgr })
+
+# ------ wire: optimize ------------------------------------------------------------------------
+
+function Load-StartupItems {
+    $script:startupItems = @(Get-StartupItems)
+    (& $ctl "startupGrid").ItemsSource = $script:startupItems
+    $en = @($script:startupItems | Where-Object Status -eq 'Enabled').Count
+    Set-Status "Startup items: $(@($script:startupItems).Count) ($en enabled)"
+}
+
+(& $ctl "btnTriage").Add_Click({
+    Set-Status "Running slowness triage..."
+    $o = & $ctl "optimizeOut"; $o.Text = "SLOWNESS TRIAGE  -  $env:COMPUTERNAME  -  $(Get-Date -Format 'yyyy-MM-dd HH:mm')`r`n`r`n"
+    foreach ($c in (Get-SlownessTriage)) {
+        $o.AppendText(("  [{0,-4}] {1,-24} {2}`r`n" -f $c.Result, $c.Check, $c.Detail))
+    }
+    $o.AppendText("`r`nTip: WARN/FAIL rows are your remediation list. Use Quick Optimize, Startup Manager, or a reboot.`r`n")
+    Add-Log "Optimize" "Ran slowness triage"
+    Set-Status "Triage complete"
+})
+
+(& $ctl "btnQuickOpt").Add_Click({
+    if ([System.Windows.MessageBox]::Show("Quick Optimize clears temp, Windows Update cache, thumbnails, prefetch, empties the Recycle Bin and flushes DNS. Caches only - no user files. Continue?","Quick Optimize","YesNo","Warning") -ne "Yes") { return }
+    Set-Status "Optimizing..."
+    $o = & $ctl "optimizeOut"; $o.Text = "QUICK OPTIMIZE  -  $(Get-Date -Format 'HH:mm:ss')`r`n`r`n"
+    $results = @()
+    $results += Remove-WithCount -Path $env:TEMP -Label "User Temp"
+    $results += Remove-WithCount -Path "C:\Windows\Temp" -Label "Windows Temp"
+    $tp = "$env:LOCALAPPDATA\Microsoft\Windows\Explorer"
+    $bf = Get-ChildItem $tp -Filter "thumbcache_*.db" -ErrorAction SilentlyContinue
+    $sz = [math]::Round(($bf | Measure-Object Length -Sum).Sum/1MB,1); $del=0;$sk=0
+    foreach ($f in $bf) { try { Remove-Item $f.FullName -Force -ErrorAction Stop; $del++ } catch { $sk++ } }
+    $results += [PSCustomObject]@{ Label="Thumbnail Cache"; Deleted=$del; Skipped=$sk; FreedMB=$sz; Note="" }
+    $results += Remove-WithCount -Path "C:\Windows\Prefetch" -Label "Prefetch"
+    Stop-Service wuauserv -Force -ErrorAction SilentlyContinue
+    $results += Remove-WithCount -Path "C:\Windows\SoftwareDistribution\Download" -Label "WU Cache"
+    Start-Service wuauserv -ErrorAction SilentlyContinue
+    Clear-RecycleBin -Force -ErrorAction SilentlyContinue
+    ipconfig /flushdns | Out-Null
+    foreach ($r in $results) {
+        $script:CLEANUP_STATS.Add($r)
+        if ($r.Note) { $o.AppendText(("  {0,-18}: {1}`r`n" -f $r.Label, $r.Note)) }
+        else { $o.AppendText(("  {0,-18}: {1} files, {2} MB freed`r`n" -f $r.Label, $r.Deleted, $r.FreedMB)) }
+    }
+    $o.AppendText("  Recycle Bin       : emptied`r`n")
+    $o.AppendText("  DNS cache         : flushed`r`n")
+    $totMB = [math]::Round(($results | Measure-Object FreedMB -Sum).Sum,1)
+    $o.AppendText("  ----------------------------------------`r`n")
+    $o.AppendText(("  TOTAL FREED: {0} MB`r`n" -f $totMB))
+    Add-Log "Optimize" "Quick optimize freed $totMB MB"
+    Set-Status "Quick Optimize complete: $totMB MB freed"
+})
+
+(& $ctl "btnStartupLoad").Add_Click({ Load-StartupItems })
+
+(& $ctl "btnStartupDisable").Add_Click({
+    $sel = @((& $ctl "startupGrid").SelectedItems)
+    if (-not $sel.Count) { Set-Status "Select startup item(s) first"; return }
+    if ([System.Windows.MessageBox]::Show("Disable $($sel.Count) startup item(s)? They won't auto-launch at next logon (reversible).","Disable startup","YesNo","Warning") -ne "Yes") { return }
+    foreach ($it in $sel) {
+        try { Set-StartupItemState $it $false; Add-Log "Optimize" "Disabled startup: $($it.Name)" }
+        catch { [System.Windows.MessageBox]::Show("Could not change '$($it.Name)' ($($it._Hive) needs admin):`r`n$($_.Exception.Message)","Startup","OK","Warning") | Out-Null }
+    }
+    Load-StartupItems
+})
+
+(& $ctl "btnStartupEnable").Add_Click({
+    $sel = @((& $ctl "startupGrid").SelectedItems)
+    if (-not $sel.Count) { Set-Status "Select startup item(s) first"; return }
+    foreach ($it in $sel) {
+        try { Set-StartupItemState $it $true; Add-Log "Optimize" "Enabled startup: $($it.Name)" }
+        catch { [System.Windows.MessageBox]::Show("Could not change '$($it.Name)' ($($it._Hive) needs admin):`r`n$($_.Exception.Message)","Startup","OK","Warning") | Out-Null }
+    }
+    Load-StartupItems
+})
 
 # ------ wire: report ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 

@@ -6,6 +6,19 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Linux]`.
 
+## [v3.4] - 2026-06-05
+
+### Added
+- `[Enterprise GUI]` New **Optimize** tab for slow-laptop tickets:
+  - **Slowness Triage** - read-only one-click checklist (RAM pressure, free disk, uptime,
+    pending reboot, enabled startup-app count, disk health, reclaimable temp/cache, top RAM app)
+    with OK / WARN / FAIL tags. Ticket-friendly.
+  - **Startup Manager** - lists all auto-start entries (Run keys + Startup folders) with their
+    enabled/disabled state; Disable/Enable selected via the reversible StartupApproved flag
+    (same mechanism Task Manager uses). HKLM entries need admin.
+  - **Quick Optimize** - one-click safe cleanup (user/Windows temp, thumbnails, prefetch,
+    WU cache, recycle bin) + flush DNS; reports MB freed and feeds the report's cleanup summary.
+
 ## [v3.3] - 2026-06-04
 
 ### Changed
