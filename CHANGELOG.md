@@ -6,6 +6,16 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Linux]`.
 
+## [v3.4.1] - 2026-06-05
+
+### Changed
+- `[Enterprise GUI]` Internal refactor / compression (no behaviour change):
+  - Removed the `Add-Log` no-op (session tracking was dropped in v3.1) and all 33 call sites.
+  - Data-drove the 7 System Repair handlers into a table + loop (`GetNewClosure`).
+  - Factored the duplicated thumbnail-cache cleanup into `Remove-ThumbnailCache`, shared by the
+    Cleanup tab and Quick Optimize.
+  - Net 1323 -> 1290 lines; parse-clean; verified in the running GUI.
+
 ## [v3.4] - 2026-06-05
 
 ### Added
