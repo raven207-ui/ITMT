@@ -6,6 +6,19 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Linux]`.
 
+## [v4.1] - 2026-06-05  (UI redesign, Phase 2)
+
+### Changed
+- `[Enterprise GUI]` Phase 2: info-style outputs converted to key-value cards with pill badges.
+  - New helpers: `New-KvCard`, `Add-KvRow`, `New-Pill`, `Show-KvCards` (white cards, 0.5px row
+    dividers, muted keys left / values right, threshold-coloured pills).
+  - **System Health**: Battery and Capacity, Hardware now render as KV cards (charge/health pills).
+  - **Device & Compliance**: Enrollment & Identity (Azure AD / Domain / Enterprise joined pills),
+    Windows Update (failures pill + failure/hotfix rows), Pending Reboot (status pill + triggers).
+  - Tabular data (services, logs, print queue, software, GPU, processes, disk health, problem
+    devices, crashes, BitLocker, startup) kept in restyled DataGrids per the agreed scope.
+  - Command/stream output (network, repair, cleanup, triage, report) left as terminal panes.
+
 ## [v4.0] - 2026-06-05  (UI redesign, Phase 1)
 
 ### Changed

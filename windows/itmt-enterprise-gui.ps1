@@ -660,6 +660,9 @@ function Build-ReportData ($ticket, $notes) {
             <TextBox x:Name="healthOut" FontFamily="Consolas" FontSize="12" IsReadOnly="True"
                      VerticalScrollBarVisibility="Auto" Background="#0B0F19" Foreground="#E0E7FF" Padding="10"/>
             <DataGrid x:Name="healthGrid" Visibility="Collapsed"/>
+            <ScrollViewer x:Name="healthKvScroll" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+              <StackPanel x:Name="healthKv"/>
+            </ScrollViewer>
           </Grid>
         </Grid>
 
@@ -676,6 +679,9 @@ function Build-ReportData ($ticket, $notes) {
             <TextBox x:Name="deviceOut" FontFamily="Consolas" FontSize="12" IsReadOnly="True"
                      VerticalScrollBarVisibility="Auto" Background="#0B0F19" Foreground="#E0E7FF" Padding="10"/>
             <DataGrid x:Name="deviceGrid" Visibility="Collapsed"/>
+            <ScrollViewer x:Name="deviceKvScroll" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+              <StackPanel x:Name="deviceKv"/>
+            </ScrollViewer>
           </Grid>
         </Grid>
 
@@ -945,6 +951,66 @@ function Refresh-Dashboard {
     Set-Status "Ready"
 }
 
+# ------ key-value cards + pills (info panels) ----------------------------------
+
+function New-Pill ($text, $level) {
+    $map = @{
+        ok   = @('#E7F4EE','#2D9D78'); warn = @('#FBF3E2','#B7791F')
+        crit = @('#FBE9E7','#C0392B'); mut  = @('#EEF0F3','#6B7280')
+    }
+    $c = if ($map.ContainsKey("$level")) { $map["$level"] } else { $map['mut'] }
+    $b = New-Object System.Windows.Controls.Border
+    $b.Background = $c[0]; $b.CornerRadius = 9; $b.Padding = "10,2,10,3"; $b.HorizontalAlignment = "Right"
+    $tb = New-Object System.Windows.Controls.TextBlock
+    $tb.Text = "$text"; $tb.Foreground = $c[1]; $tb.FontSize = 12; $tb.FontFamily = "Segoe UI"
+    $b.Child = $tb; $b
+}
+
+function New-KvCard ($title) {
+    $card = New-Object System.Windows.Controls.Border
+    $card.Background = "#FFFFFF"; $card.BorderBrush = "#E6E8EC"; $card.BorderThickness = 1
+    $card.CornerRadius = 12; $card.Padding = "18,6,18,10"; $card.Margin = "0,0,0,14"
+    $sp = New-Object System.Windows.Controls.StackPanel
+    if ($title) {
+        $h = New-Object System.Windows.Controls.TextBlock
+        $h.Text = "$title"; $h.FontSize = 13; $h.FontWeight = "Medium"; $h.Foreground = "#1F2937"
+        $h.FontFamily = "Segoe UI"; $h.Margin = "0,8,0,4"
+        $sp.Children.Add($h) | Out-Null
+    }
+    $card.Child = $sp
+    [PSCustomObject]@{ Card = $card; Stack = $sp }
+}
+
+# Add a key/value row; if $level given the value renders as a coloured pill.
+function Add-KvRow ($stack, $key, $value, $level) {
+    $wrap = New-Object System.Windows.Controls.Border
+    $wrap.BorderBrush = "#ECEEF1"; $wrap.BorderThickness = "0,0,0,0.5"; $wrap.Padding = "0,9,0,9"
+    $row = New-Object System.Windows.Controls.DockPanel; $row.LastChildFill = $true
+    $k = New-Object System.Windows.Controls.TextBlock
+    $k.Text = "$key"; $k.Foreground = "#6B7280"; $k.FontSize = 13; $k.FontFamily = "Segoe UI"; $k.VerticalAlignment = "Center"
+    [System.Windows.Controls.DockPanel]::SetDock($k, "Left")
+    $row.Children.Add($k) | Out-Null
+    if ($level) {
+        $row.Children.Add((New-Pill $value $level)) | Out-Null
+    } else {
+        $v = New-Object System.Windows.Controls.TextBlock
+        $v.Text = "$value"; $v.Foreground = "#1F2937"; $v.FontSize = 13; $v.FontFamily = "Segoe UI"
+        $v.HorizontalAlignment = "Right"; $v.TextAlignment = "Right"; $v.TextWrapping = "Wrap"
+        $row.Children.Add($v) | Out-Null
+    }
+    $wrap.Child = $row
+    $stack.Children.Add($wrap) | Out-Null
+}
+
+# Render a set of KV cards into a page's KV host (hides that page's text/grid).
+function Show-KvCards ($scrollName, $hostName, $textName, $gridName, $cards) {
+    (& $ctl $textName).Visibility = "Collapsed"
+    (& $ctl $gridName).Visibility = "Collapsed"
+    $h = & $ctl $hostName; $h.Children.Clear()
+    foreach ($c in $cards) { $h.Children.Add($c) | Out-Null }
+    (& $ctl $scrollName).Visibility = "Visible"
+}
+
 # Async runner for long ops (keeps UI responsive)
 function Invoke-LongOp {
     param([string]$Command, $OutBox, [string]$Label)
@@ -1036,39 +1102,53 @@ function Invoke-LongOp {
 # ------ wire: health ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
 function Show-HealthText ($text) {
-    (& $ctl "healthGrid").Visibility = "Collapsed"
+    (& $ctl "healthGrid").Visibility = "Collapsed"; (& $ctl "healthKvScroll").Visibility = "Collapsed"
     $b = & $ctl "healthOut"; $b.Visibility = "Visible"; $b.Text = $text
 }
 function Show-HealthGrid ($data) {
-    (& $ctl "healthOut").Visibility = "Collapsed"
+    (& $ctl "healthOut").Visibility = "Collapsed"; (& $ctl "healthKvScroll").Visibility = "Collapsed"
     $g = & $ctl "healthGrid"; $g.Visibility = "Visible"; $g.ItemsSource = @($data)
 }
+function Show-HealthKv ($cards) { Show-KvCards "healthKvScroll" "healthKv" "healthOut" "healthGrid" $cards }
 
 (& $ctl "btnBattery").Add_Click({
     $b = Get-BatteryInfo
     if (-not $b) { Show-HealthText "No battery detected (desktop or VM)."; return }
-    $sb = New-Object System.Text.StringBuilder
-    [void]$sb.AppendLine("BATTERY STATUS")
-    [void]$sb.AppendLine("  Charge : $($b.Charge)%")
-    [void]$sb.AppendLine("  Status : $($b.Status)")
+    $chLvl = Get-MetricLevel $b.Charge 'batCharge'
+    $st = New-KvCard "Battery Status"
+    Add-KvRow $st.Stack "Charge" "$($b.Charge)%" $chLvl
+    Add-KvRow $st.Stack "Status" $b.Status $null
+    $cards = @($st.Card)
     if ($b.DesignMwh) {
-        [void]$sb.AppendLine("")
-        [void]$sb.AppendLine("CAPACITY")
-        [void]$sb.AppendLine(("  Design capacity  : {0} mWh ({1} Wh)" -f $b.DesignMwh, [math]::Round($b.DesignMwh/1000,1)))
-        [void]$sb.AppendLine(("  Full charge cap. : {0} mWh ({1} Wh)" -f $b.FullMwh, [math]::Round($b.FullMwh/1000,1)))
-        [void]$sb.AppendLine(("  Battery health   : {0}%  (wear {1}%)" -f $b.Health, $b.Wear))
-        if ($b.Cycle)        { [void]$sb.AppendLine("  Cycle count      : $($b.Cycle)") }
-        if ($b.Manufacturer) { [void]$sb.AppendLine("  Manufacturer     : $($b.Manufacturer)") }
+        $hLvl = Get-MetricLevel $b.Health 'batHealth'
+        $cap = New-KvCard "Capacity"
+        Add-KvRow $cap.Stack "Design capacity"      ("{0} mWh ({1} Wh)" -f $b.DesignMwh, [math]::Round($b.DesignMwh/1000,1)) $null
+        Add-KvRow $cap.Stack "Full charge capacity" ("{0} mWh ({1} Wh)" -f $b.FullMwh, [math]::Round($b.FullMwh/1000,1)) $null
+        Add-KvRow $cap.Stack "Health" "$($b.Health)% (wear $($b.Wear)%)" $hLvl
+        if ($b.Cycle)        { Add-KvRow $cap.Stack "Cycle count"  $b.Cycle $null }
+        if ($b.Manufacturer) { Add-KvRow $cap.Stack "Manufacturer" $b.Manufacturer $null }
+        $cards += $cap.Card
     } else {
-        [void]$sb.AppendLine("")
-        [void]$sb.AppendLine("  Capacity data unavailable - relaunch as Administrator for powercfg data.")
+        $cap = New-KvCard "Capacity"
+        Add-KvRow $cap.Stack "Capacity data" "unavailable - run as Administrator" 'mut'
+        $cards += $cap.Card
     }
-    Show-HealthText $sb.ToString()
+    Show-HealthKv $cards
 })
 (& $ctl "btnHardware").Add_Click({
     $s = Get-SystemSummary
-    $t = "HARDWARE`r`n  Hostname : $($s.Hostname)`r`n  Model    : $($s.Model)`r`n  OS       : $($s.OS)`r`n  BIOS     : $($s.BIOS)`r`n  CPU      : $($s.CPU)`r`n  Cores    : $($s.Cores)`r`n  RAM      : $($s.RamTotal) GB`r`n  Domain   : $($s.Domain)`r`n  Uptime   : $($s.Uptime)"
-    Show-HealthText $t
+    $c = New-KvCard "Hardware"
+    Add-KvRow $c.Stack "Hostname"         $s.Hostname $null
+    Add-KvRow $c.Stack "Model"            $s.Model    $null
+    Add-KvRow $c.Stack "Operating system" $s.OS       $null
+    Add-KvRow $c.Stack "BIOS"             $s.BIOS     $null
+    Add-KvRow $c.Stack "CPU"              $s.CPU      $null
+    Add-KvRow $c.Stack "Cores"            $s.Cores    $null
+    Add-KvRow $c.Stack "RAM"              "$($s.RamTotal) GB" $null
+    Add-KvRow $c.Stack "Domain"           $s.Domain   $null
+    Add-KvRow $c.Stack "Uptime"           $s.Uptime   $null
+    Add-KvRow $c.Stack "Admin rights"     $(if($s.IsAdmin){"Yes"}else{"No"}) $(if($s.IsAdmin){'ok'}else{'mut'})
+    Show-HealthKv @($c.Card)
 })
 (& $ctl "btnGpu").Add_Click({
     $g = Get-CimInstance Win32_VideoController | Select-Object Name,
@@ -1111,29 +1191,27 @@ function Show-HealthGrid ($data) {
 # ------ wire: device and compliance -----------------------------------------------------------
 
 function Show-DeviceText ($text) {
-    (& $ctl "deviceGrid").Visibility = "Collapsed"
+    (& $ctl "deviceGrid").Visibility = "Collapsed"; (& $ctl "deviceKvScroll").Visibility = "Collapsed"
     $b = & $ctl "deviceOut"; $b.Visibility = "Visible"; $b.Text = $text
 }
 function Show-DeviceGrid ($data) {
-    (& $ctl "deviceOut").Visibility = "Collapsed"
+    (& $ctl "deviceOut").Visibility = "Collapsed"; (& $ctl "deviceKvScroll").Visibility = "Collapsed"
     $g = & $ctl "deviceGrid"; $g.Visibility = "Visible"; $g.ItemsSource = @($data)
 }
+function Show-DeviceKv ($cards) { Show-KvCards "deviceKvScroll" "deviceKv" "deviceOut" "deviceGrid" $cards }
 
 (& $ctl "btnEnroll").Add_Click({
     Set-Status "Reading dsregcmd /status..."
     $e = Get-EnrollmentInfo
-    $sb = New-Object System.Text.StringBuilder
-    [void]$sb.AppendLine("DEVICE IDENTITY  (dsregcmd /status)")
-    [void]$sb.AppendLine("  Azure AD joined   : $($e.AzureAdJoined)")
-    [void]$sb.AppendLine("  Domain joined     : $($e.DomainJoined)")
-    [void]$sb.AppendLine("  Enterprise joined : $($e.EnterpriseJoined)")
-    [void]$sb.AppendLine("")
-    if ($e.TenantName) { [void]$sb.AppendLine("  Tenant name : $($e.TenantName)") }
-    if ($e.TenantId)   { [void]$sb.AppendLine("  Tenant ID   : $($e.TenantId)") }
-    if ($e.MDM)        { [void]$sb.AppendLine("  MDM         : $($e.MDM)") }
-    if ($e.DeviceId)   { [void]$sb.AppendLine("  Device ID   : $($e.DeviceId)") }
-    if ($e.DeviceAuthStatus) { [void]$sb.AppendLine("  Device auth : $($e.DeviceAuthStatus)") }
-    Show-DeviceText $sb.ToString()
+    $c = New-KvCard "Device Identity"
+    Add-KvRow $c.Stack "Azure AD joined"   $e.AzureAdJoined    $(if("$($e.AzureAdJoined)" -eq 'YES'){'ok'}else{'mut'})
+    Add-KvRow $c.Stack "Domain joined"     $e.DomainJoined     $(if("$($e.DomainJoined)" -eq 'YES'){'ok'}else{'mut'})
+    Add-KvRow $c.Stack "Enterprise joined" $e.EnterpriseJoined $(if("$($e.EnterpriseJoined)" -eq 'YES'){'ok'}else{'mut'})
+    if ($e.TenantName)       { Add-KvRow $c.Stack "Tenant name" $e.TenantName $null }
+    if ($e.MDM)              { Add-KvRow $c.Stack "MDM"         $e.MDM        $null }
+    if ($e.DeviceId)         { Add-KvRow $c.Stack "Device ID"   $e.DeviceId   $null }
+    if ($e.DeviceAuthStatus) { Add-KvRow $c.Stack "Device auth" $e.DeviceAuthStatus $null }
+    Show-DeviceKv @($c.Card)
     Set-Status "Ready"
 })
 (& $ctl "btnBitlocker").Add_Click({
@@ -1144,28 +1222,31 @@ function Show-DeviceGrid ($data) {
 (& $ctl "btnWinUpdate").Add_Click({
     Set-Status "Reading update status..."
     $u = Get-UpdateInfo
-    $sb = New-Object System.Text.StringBuilder
-    [void]$sb.AppendLine("WINDOWS UPDATE STATUS")
-    [void]$sb.AppendLine("  Last successful search  : $($u.LastSearch)")
-    [void]$sb.AppendLine("  Last successful install : $($u.LastInstall)")
-    [void]$sb.AppendLine("")
+    $sum = New-KvCard "Windows Update"
+    Add-KvRow $sum.Stack "Last successful search"  $u.LastSearch  $null
+    Add-KvRow $sum.Stack "Last successful install" $u.LastInstall $null
+    Add-KvRow $sum.Stack "Recent failures (event 20)" $u.Failures.Count $(if($u.Failures.Count){'warn'}else{'ok'})
+    $cards = @($sum.Card)
     if ($u.Failures.Count) {
-        [void]$sb.AppendLine("  RECENT FAILURES (event 20):")
-        foreach ($f in $u.Failures) { [void]$sb.AppendLine("   - $($f.TimeCreated)  $($f.Detail)") }
-        [void]$sb.AppendLine("")
-    } else {
-        [void]$sb.AppendLine("  No recent update failures.")
-        [void]$sb.AppendLine("")
+        $fc = New-KvCard "Recent Failures"
+        foreach ($f in ($u.Failures | Select-Object -First 6)) { Add-KvRow $fc.Stack "$($f.TimeCreated)" $f.Detail $null }
+        $cards += $fc.Card
     }
-    [void]$sb.AppendLine("  RECENT HOTFIXES:")
-    foreach ($hf in $u.Hotfixes) { [void]$sb.AppendLine(("   {0,-12} {1,-22} {2}" -f $hf.HotFixID, $hf.Description, $hf.InstalledOn)) }
-    Show-DeviceText $sb.ToString()
+    if ($u.Hotfixes) {
+        $hc = New-KvCard "Recent Hotfixes"
+        foreach ($hf in ($u.Hotfixes | Select-Object -First 10)) { Add-KvRow $hc.Stack "$($hf.HotFixID)" "$($hf.Description)  $($hf.InstalledOn)" $null }
+        $cards += $hc.Card
+    }
+    Show-DeviceKv $cards
     Set-Status "Ready"
 })
 (& $ctl "btnPendReboot").Add_Click({
     $p = Get-PendingReboot
-    if ($p.Pending) { Show-DeviceText ("REBOOT PENDING - YES`r`n`r`nTriggered by:`r`n  - " + ($p.Reasons -join "`r`n  - ")) }
-    else { Show-DeviceText "REBOOT PENDING - No`r`n`r`nNo CBS, Windows Update, file-rename, or rename-pending flags set." }
+    $c = New-KvCard "Pending Reboot"
+    Add-KvRow $c.Stack "Reboot pending" $(if($p.Pending){"YES"}else{"No"}) $(if($p.Pending){'crit'}else{'ok'})
+    if ($p.Pending) { foreach ($r in $p.Reasons) { Add-KvRow $c.Stack "Trigger" $r 'warn' } }
+    else { Add-KvRow $c.Stack "Flags" "no CBS / WU / file-rename / rename flags set" $null }
+    Show-DeviceKv @($c.Card)
 })
 
 # ------ wire: services ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
