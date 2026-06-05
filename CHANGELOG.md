@@ -6,6 +6,25 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Linux]`.
 
+## [v4.0] - 2026-06-05  (UI redesign, Phase 1)
+
+### Changed
+- `[Enterprise GUI]` Modern UI redesign - Phase 1 (chrome). No backend/data/feature changes.
+  - **Centralized design tokens**: named brush resources (sidebar, accent, card, text, status) +
+    a `$THEME` hashtable and `Get-MetricLevel`/`Get-LevelColor` helpers for spec thresholds
+    (RAM <70/70-89/>=90, disk <80/80-94/>=95, battery health >80/50-80/<50, charge >50/20-50/<20).
+  - **Dark sidebar** (#0F1117) with Segoe MDL2 icon + label nav items (icons via XML entities to
+    keep the source ASCII), uppercase section labels (DIAGNOSTICS/MANAGE/MAINTAIN/REPORT),
+    active item highlighted with a blue (#4F8EF7) left accent + tinted background, and a footer
+    showing hostname + green online dot.
+  - **Per-page top bar**: page title left, Refresh (context-aware) + Export Report on the right.
+  - **Stat cards** rebuilt: muted uppercase label, large value, subtitle, thin threshold-coloured
+    progress bar; flat, 12px radius.
+  - **Report** flattened (no gradient), accent + thresholds + font weights aligned to the tokens.
+  - Typography normalised toward 400/500 weights; flat surfaces (no shadows/glow).
+- Preserved: all navigation/routing, every x:Name + handler, data collection, and features.
+  Detail-page bodies (text panes / grids) unchanged - slated for Phase 2 (KV rows + pills).
+
 ## [v3.5] - 2026-06-05
 
 ### Added

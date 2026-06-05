@@ -35,13 +35,13 @@ function New-ItmtHtmlReport ($D) {
     $now  = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
     $ver  = $D.Version
 
-    # KPI classes
-    $ramCls = if ($s.RamPct -gt 85) {'crit'} elseif ($s.RamPct -gt 70) {'warn'} else {'ok'}
+    # KPI classes (thresholds per spec)
+    $ramCls = if ($s.RamPct -ge 90) {'crit'} elseif ($s.RamPct -ge 70) {'warn'} else {'ok'}
     $dC     = $disk | Where-Object Drive -eq 'C' | Select-Object -First 1
     $dCUsed = if ($dC) { $dC.'Used%' } else { 0 }
-    $dCls   = if ($dCUsed -gt 85) {'crit'} elseif ($dCUsed -gt 70) {'warn'} else {'ok'}
+    $dCls   = if ($dCUsed -ge 95) {'crit'} elseif ($dCUsed -ge 80) {'warn'} else {'ok'}
     $bH     = if ($bat -and $bat.Health) { $bat.Health } else { $null }
-    $bCls   = if ($null -eq $bH) {'mut'} elseif ($bH -lt 50) {'crit'} elseif ($bH -lt 80) {'warn'} else {'ok'}
+    $bCls   = if ($null -eq $bH) {'mut'} elseif ($bH -lt 50) {'crit'} elseif ($bH -le 80) {'warn'} else {'ok'}
     $bVal   = if ($bH) { "$bH%" } else { "N/A" }
     $bBar   = if ($bH) { $bH } else { 0 }
 
@@ -64,7 +64,7 @@ function New-ItmtHtmlReport ($D) {
 
     # Disk bars (per drive)
     $diskBars = ($disk | ForEach-Object {
-        $cls = if ($_.'Used%' -gt 85) {'crit'} elseif ($_.'Used%' -gt 70) {'warn'} else {'ok'}
+        $cls = if ($_.'Used%' -ge 95) {'crit'} elseif ($_.'Used%' -ge 80) {'warn'} else {'ok'}
         "<div class='drow'><div class='dtop'><span><b>$($_.Drive):</b></span><span class='txt-$cls'>$($_.'Used%')% &middot; $($_.'Free(GB)') GB free of $($_.'Total(GB)') GB</span></div>$(_bar $_.'Used%' $cls)</div>"
     }) -join "`n"
 
@@ -141,37 +141,37 @@ function New-ItmtHtmlReport ($D) {
 <!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>
 <title>ITMT Report - $($s.Hostname)</title>
 <style>
-:root{--bg:#0e1016;--panel:#171a23;--line:#262b3a;--txt:#e6e9ef;--muted:#9aa3b5;--accent:#5b9dff;
+:root{--bg:#0e1016;--panel:#171a23;--line:#262b3a;--txt:#e6e9ef;--muted:#9aa3b5;--accent:#4f8ef7;
 --ok:#3fb978;--warn:#e0a83a;--crit:#e0564f;--barbg:#0b0d13}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--txt);font-family:'Segoe UI',Arial,sans-serif;font-size:14px;line-height:1.45}
 .wrap{max-width:1000px;margin:0 auto;padding:30px}
-.hdr{background:linear-gradient(135deg,#1c2233,#11131b);border:1px solid var(--line);border-radius:16px;padding:24px 28px;margin-bottom:22px}
-.hdr h1{margin:0;font-size:22px;font-weight:600;letter-spacing:.2px}
+.hdr{background:#11131b;border:1px solid var(--line);border-radius:12px;padding:24px 28px;margin-bottom:22px}
+.hdr h1{margin:0;font-size:22px;font-weight:500;letter-spacing:.2px}
 .hdr h1 b{color:var(--accent)}
 .hdr .meta{color:var(--muted);font-size:13px;margin-top:10px;display:flex;gap:20px;flex-wrap:wrap}
-.hdr .meta b{color:#c4ccda;font-weight:600}
+.hdr .meta b{color:#c4ccda;font-weight:500}
 .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:22px}
 .kpi{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
 .kpi .lbl{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em}
-.kpi .val{font-size:26px;font-weight:700;margin:4px 0 10px}
+.kpi .val{font-size:26px;font-weight:500;margin:4px 0 10px}
 .kpi .sub{color:var(--muted);font-size:12px;margin-top:8px}
 .bar{height:8px;background:var(--barbg);border-radius:6px;overflow:hidden}
 .bar>span{display:block;height:100%;border-radius:6px}
 .ok{background:var(--ok)}.warn{background:var(--warn)}.crit{background:var(--crit)}.mut{background:#39414f}
 .txt-ok{color:var(--ok)}.txt-warn{color:var(--warn)}.txt-crit{color:var(--crit)}.txt-mut{color:var(--muted)}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 22px;margin-bottom:18px}
-.card h2{margin:0 0 14px;font-size:14px;font-weight:600;display:flex;align-items:center;gap:9px;text-transform:uppercase;letter-spacing:.04em;color:#cfd6e4}
+.card h2{margin:0 0 14px;font-size:14px;font-weight:500;display:flex;align-items:center;gap:9px;text-transform:uppercase;letter-spacing:.04em;color:#cfd6e4}
 .card h2:before{content:'';width:4px;height:15px;background:var(--accent);border-radius:3px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
 table{width:100%;border-collapse:collapse;font-size:13px}
 th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
-th{color:var(--muted);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+th{color:var(--muted);font-weight:500;font-size:11px;text-transform:uppercase;letter-spacing:.04em}
 tr:last-child td{border-bottom:none}
-.total td{font-weight:700;border-top:2px solid #313748;color:#fff}
+.total td{font-weight:500;border-top:2px solid #313748;color:#fff}
 .kv{display:flex;justify-content:space-between;gap:14px;padding:7px 0;border-bottom:1px solid var(--line)}
 .kv:last-child{border-bottom:none}.kv .k{color:var(--muted)}
-.pill{display:inline-block;padding:2px 11px;border-radius:999px;font-size:12px;font-weight:600;line-height:1.6}
+.pill{display:inline-block;padding:2px 11px;border-radius:999px;font-size:12px;font-weight:500;line-height:1.6}
 .pill.ok{background:rgba(63,185,120,.16);color:var(--ok)}
 .pill.warn{background:rgba(224,168,58,.16);color:var(--warn)}
 .pill.crit{background:rgba(224,86,79,.16);color:var(--crit)}

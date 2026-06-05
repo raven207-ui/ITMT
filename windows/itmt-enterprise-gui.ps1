@@ -7,8 +7,29 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
 # Shared renderers (report + ticket summary). Lives next to this script.
 . (Join-Path $PSScriptRoot "itmt-lib.ps1")
 
-$VERSION   = "3.5"
+$VERSION   = "4.0"
 $MODE      = "Enterprise GUI"
+
+# ------ design tokens (shared by GUI + report) --------------------------------
+# Metric thresholds: returns 'ok' | 'warn' | 'crit' for a value, per the spec.
+$script:THEME = @{
+    Accent   = '#4F8EF7'
+    Ok       = '#2D9D78'; Warn = '#C08A1E'; Crit = '#D45B53'; Muted = '#6B7280'
+    CardBg   = '#FFFFFF'; CardBorder = '#E6E8EC'; Divider = '#ECEEF1'
+    TextPrim = '#1F2937'; TextMute = '#6B7280'; ContentBg = '#F4F5F7'
+}
+function Get-MetricLevel ([double]$value, [string]$kind) {
+    switch ($kind) {
+        'ram'        { if ($value -ge 90) {'crit'} elseif ($value -ge 70) {'warn'} else {'ok'} }
+        'diskUsed'   { if ($value -ge 95) {'crit'} elseif ($value -ge 80) {'warn'} else {'ok'} }
+        'batHealth'  { if ($value -lt 50) {'crit'} elseif ($value -le 80) {'warn'} else {'ok'} }
+        'batCharge'  { if ($value -lt 20) {'crit'} elseif ($value -le 50) {'warn'} else {'ok'} }
+        default      { 'ok' }
+    }
+}
+function Get-LevelColor ([string]$level) {
+    switch ($level) { 'crit' {$script:THEME.Crit} 'warn' {$script:THEME.Warn} default {$script:THEME.Ok} }
+}
 
 # Cleanup results feed the HTML report; log grid cache backs the live filter.
 $script:CLEANUP_STATS = [System.Collections.Generic.List[object]]::new()
@@ -412,46 +433,80 @@ function Build-ReportData ($ticket, $notes) {
         Title="ITMT Enterprise" Height="700" Width="1040" MinHeight="560" MinWidth="900"
         WindowStartupLocation="CenterScreen" Background="#F3F4F6">
   <Window.Resources>
+    <!-- design tokens -->
+    <SolidColorBrush x:Key="SideBg"        Color="#0F1117"/>
+    <SolidColorBrush x:Key="SideText"      Color="#8B93A7"/>
+    <SolidColorBrush x:Key="SideTextOn"    Color="#E6ECF7"/>
+    <SolidColorBrush x:Key="SideHover"     Color="#161A22"/>
+    <SolidColorBrush x:Key="Accent"        Color="#4F8EF7"/>
+    <SolidColorBrush x:Key="AccentTint"    Color="#172238"/>
+    <SolidColorBrush x:Key="ContentBg"     Color="#F4F5F7"/>
+    <SolidColorBrush x:Key="CardBg"        Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="CardBorder"    Color="#E6E8EC"/>
+    <SolidColorBrush x:Key="Divider"       Color="#ECEEF1"/>
+    <SolidColorBrush x:Key="TextPrimary"   Color="#1F2937"/>
+    <SolidColorBrush x:Key="TextMuted"     Color="#6B7280"/>
+    <SolidColorBrush x:Key="StatusBg"      Color="#ECEEF1"/>
+    <SolidColorBrush x:Key="Ok"            Color="#2D9D78"/>
+    <SolidColorBrush x:Key="Warn"          Color="#C08A1E"/>
+    <SolidColorBrush x:Key="Crit"          Color="#D45B53"/>
+    <FontFamily x:Key="UiFont">Segoe UI</FontFamily>
+
+    <!-- sidebar nav: icon (Tag glyph) + label, inactive -->
     <Style x:Key="Nav" TargetType="Button">
-      <Setter Property="Height" Value="46"/>
-      <Setter Property="Foreground" Value="#CDD3E1"/>
+      <Setter Property="Height" Value="42"/>
+      <Setter Property="Foreground" Value="{StaticResource SideText}"/>
       <Setter Property="Background" Value="Transparent"/>
-      <Setter Property="BorderThickness" Value="0"/>
-      <Setter Property="HorizontalContentAlignment" Value="Left"/>
-      <Setter Property="Padding" Value="20,0,0,0"/>
-      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="b" Background="{TemplateBinding Background}" BorderThickness="3,0,0,0" BorderBrush="Transparent">
-              <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Left" Margin="{TemplateBinding Padding}"/>
+            <Border x:Name="b" Background="{TemplateBinding Background}" BorderThickness="3,0,0,0" BorderBrush="{TemplateBinding BorderBrush}">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="17,0,0,0">
+                <TextBlock Text="{TemplateBinding Tag}" FontFamily="Segoe MDL2 Assets" FontSize="15" Width="26"
+                           Foreground="{TemplateBinding Foreground}" VerticalAlignment="Center"/>
+                <ContentPresenter VerticalAlignment="Center"/>
+              </StackPanel>
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="b" Property="Background" Value="#2A2D43"/>
-              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{StaticResource SideHover}"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
       </Setter>
     </Style>
+    <Style x:Key="NavActive" TargetType="Button" BasedOn="{StaticResource Nav}">
+      <Setter Property="Foreground" Value="{StaticResource SideTextOn}"/>
+      <Setter Property="Background" Value="{StaticResource AccentTint}"/>
+      <Setter Property="BorderBrush" Value="{StaticResource Accent}"/>
+    </Style>
+    <Style x:Key="NavSection" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="#5A6172"/>
+      <Setter Property="FontSize" Value="10"/>
+      <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
+      <Setter Property="Margin" Value="20,16,0,6"/>
+    </Style>
+
+    <!-- action buttons -->
     <Style x:Key="Action" TargetType="Button">
-      <Setter Property="Background" Value="#0078D4"/>
+      <Setter Property="Background" Value="{StaticResource Accent}"/>
       <Setter Property="Foreground" Value="White"/>
-      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
+      <Setter Property="FontSize" Value="13"/>
       <Setter Property="Padding" Value="14,8,14,8"/>
       <Setter Property="Margin" Value="0,0,8,8"/>
-      <Setter Property="FontSize" Value="13"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="b" Background="{TemplateBinding Background}" CornerRadius="5" Padding="{TemplateBinding Padding}">
+            <Border x:Name="b" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#106EBE"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.88"/></Trigger>
               <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Background" Value="#9CA3AF"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -459,29 +514,32 @@ function Build-ReportData ($ticket, $notes) {
       </Setter>
     </Style>
     <Style x:Key="Danger" TargetType="Button" BasedOn="{StaticResource Action}">
-      <Setter Property="Background" Value="#C0392B"/>
+      <Setter Property="Background" Value="{StaticResource Crit}"/>
     </Style>
     <Style x:Key="Ghost" TargetType="Button" BasedOn="{StaticResource Action}">
-      <Setter Property="Background" Value="#4B5563"/>
+      <Setter Property="Background" Value="#5B6472"/>
     </Style>
     <Style x:Key="H1" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="20"/>
-      <Setter Property="FontWeight" Value="SemiBold"/>
-      <Setter Property="Foreground" Value="#1F2937"/>
+      <Setter Property="FontSize" Value="18"/>
+      <Setter Property="FontWeight" Value="Medium"/>
+      <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
+      <Setter Property="Foreground" Value="{StaticResource TextPrimary}"/>
       <Setter Property="Margin" Value="0,0,0,12"/>
     </Style>
     <Style TargetType="DataGrid">
-      <Setter Property="Background" Value="White"/>
-      <Setter Property="BorderBrush" Value="#E5E7EB"/>
-      <Setter Property="RowBackground" Value="White"/>
-      <Setter Property="AlternatingRowBackground" Value="#F9FAFB"/>
+      <Setter Property="Background" Value="{StaticResource CardBg}"/>
+      <Setter Property="BorderBrush" Value="{StaticResource CardBorder}"/>
+      <Setter Property="RowBackground" Value="{StaticResource CardBg}"/>
+      <Setter Property="AlternatingRowBackground" Value="#FAFBFC"/>
       <Setter Property="GridLinesVisibility" Value="Horizontal"/>
-      <Setter Property="HorizontalGridLinesBrush" Value="#F0F1F3"/>
+      <Setter Property="HorizontalGridLinesBrush" Value="{StaticResource Divider}"/>
       <Setter Property="IsReadOnly" Value="True"/>
       <Setter Property="AutoGenerateColumns" Value="True"/>
       <Setter Property="HeadersVisibility" Value="Column"/>
       <Setter Property="CanUserAddRows" Value="False"/>
       <Setter Property="FontSize" Value="12"/>
+      <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
+      <Setter Property="RowHeight" Value="26"/>
     </Style>
   </Window.Resources>
 
@@ -493,14 +551,14 @@ function Build-ReportData ($ticket, $notes) {
     </Grid.RowDefinitions>
 
     <!-- Header -->
-    <Border Grid.Row="0" Background="#181825" Padding="18,12">
+    <Border Grid.Row="0" Background="{StaticResource SideBg}" Padding="18,12">
       <Grid>
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-          <TextBlock Text="ITMT" FontSize="20" FontWeight="Bold" Foreground="#0078D4"/>
-          <TextBlock Text="Enterprise" FontSize="20" FontWeight="Light" Foreground="White" Margin="6,0,0,0"/>
+          <TextBlock Text="ITMT" FontSize="18" FontWeight="Medium" Foreground="{StaticResource Accent}"/>
+          <TextBlock Text="Enterprise" FontSize="18" FontWeight="Normal" Foreground="White" Margin="6,0,0,0"/>
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-          <TextBlock x:Name="hdrInfo" VerticalAlignment="Center" Foreground="#9CA3AF" FontSize="12"/>
+          <TextBlock x:Name="hdrInfo" VerticalAlignment="Center" Foreground="#8B93A7" FontSize="12"/>
           <Button x:Name="btnElevate" Content="Run as Admin" Style="{StaticResource Action}"
                   Margin="14,0,0,0" Visibility="Collapsed"/>
         </StackPanel>
@@ -510,45 +568,68 @@ function Build-ReportData ($ticket, $notes) {
     <!-- Body -->
     <Grid Grid.Row="1">
       <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="190"/>
+        <ColumnDefinition Width="208"/>
         <ColumnDefinition Width="*"/>
       </Grid.ColumnDefinitions>
 
       <!-- Sidebar -->
-      <Border Grid.Column="0" Background="#1E1E2E">
-        <StackPanel Margin="0,12,0,0">
-          <Button x:Name="navDashboard" Style="{StaticResource Nav}" Content="Dashboard"/>
-          <Button x:Name="navNetwork"   Style="{StaticResource Nav}" Content="Network"/>
-          <Button x:Name="navHealth"    Style="{StaticResource Nav}" Content="System Health"/>
-          <Button x:Name="navDevice"    Style="{StaticResource Nav}" Content="Device and Compliance"/>
-          <Button x:Name="navServices"  Style="{StaticResource Nav}" Content="Services"/>
-          <Button x:Name="navPrinters"  Style="{StaticResource Nav}" Content="Printers"/>
-          <Button x:Name="navLogs"      Style="{StaticResource Nav}" Content="Logs and Events"/>
-          <Button x:Name="navRepair"    Style="{StaticResource Nav}" Content="System Repair"/>
-          <Button x:Name="navCleanup"   Style="{StaticResource Nav}" Content="Disk Cleanup"/>
-          <Button x:Name="navOptimize"  Style="{StaticResource Nav}" Content="Optimize"/>
-          <Button x:Name="navReport"    Style="{StaticResource Nav}" Content="Report"/>
-        </StackPanel>
+      <Border Grid.Column="0" Background="{StaticResource SideBg}">
+        <Grid>
+          <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="0,8,0,0">
+              <Button x:Name="navDashboard" Style="{StaticResource Nav}" Content="Dashboard" Tag="&#xE80F;"/>
+              <TextBlock Style="{StaticResource NavSection}" Text="DIAGNOSTICS"/>
+              <Button x:Name="navNetwork"   Style="{StaticResource Nav}" Content="Network" Tag="&#xE701;"/>
+              <Button x:Name="navHealth"    Style="{StaticResource Nav}" Content="System Health" Tag="&#xE95E;"/>
+              <Button x:Name="navDevice"    Style="{StaticResource Nav}" Content="Device and Compliance" Tag="&#xE977;"/>
+              <TextBlock Style="{StaticResource NavSection}" Text="MANAGE"/>
+              <Button x:Name="navServices"  Style="{StaticResource Nav}" Content="Services" Tag="&#xE713;"/>
+              <Button x:Name="navPrinters"  Style="{StaticResource Nav}" Content="Printers" Tag="&#xE749;"/>
+              <Button x:Name="navLogs"      Style="{StaticResource Nav}" Content="Logs and Events" Tag="&#xE7C3;"/>
+              <TextBlock Style="{StaticResource NavSection}" Text="MAINTAIN"/>
+              <Button x:Name="navRepair"    Style="{StaticResource Nav}" Content="System Repair" Tag="&#xE90F;"/>
+              <Button x:Name="navCleanup"   Style="{StaticResource Nav}" Content="Disk Cleanup" Tag="&#xE74D;"/>
+              <Button x:Name="navOptimize"  Style="{StaticResource Nav}" Content="Optimize" Tag="&#xE945;"/>
+              <TextBlock Style="{StaticResource NavSection}" Text="REPORT"/>
+              <Button x:Name="navReport"    Style="{StaticResource Nav}" Content="Report" Tag="&#xE9F9;"/>
+            </StackPanel>
+          </ScrollViewer>
+          <Border Grid.Row="1" BorderBrush="#1B1F2A" BorderThickness="0,1,0,0" Padding="20,12">
+            <StackPanel Orientation="Horizontal">
+              <Ellipse Width="8" Height="8" Fill="{StaticResource Ok}" VerticalAlignment="Center"/>
+              <TextBlock x:Name="sideHost" Margin="9,0,0,0" Foreground="#8B93A7" FontSize="12" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Border>
+        </Grid>
       </Border>
 
       <!-- Content -->
-      <Grid Grid.Column="1" Margin="20">
+      <Grid Grid.Column="1" Background="{StaticResource ContentBg}">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+
+        <!-- Top bar -->
+        <Border Grid.Row="0" Padding="24,16,24,8">
+          <DockPanel>
+            <TextBlock x:Name="pageTitle" Text="Dashboard" DockPanel.Dock="Left" VerticalAlignment="Center"
+                       FontSize="18" FontWeight="Medium" Foreground="{StaticResource TextPrimary}"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+              <Button x:Name="btnTopRefresh" Style="{StaticResource Ghost}"  Content="Refresh" Margin="0,0,8,0"/>
+              <Button x:Name="btnTopExport"  Style="{StaticResource Action}" Content="Export Report" Margin="0"/>
+            </StackPanel>
+          </DockPanel>
+        </Border>
+
+        <Grid Grid.Row="1" Margin="24,4,24,16">
 
         <!-- Dashboard -->
         <Grid x:Name="pgDashboard">
-          <StackPanel>
-            <DockPanel LastChildFill="False">
-              <TextBlock Text="Dashboard" Style="{StaticResource H1}"/>
-              <Button x:Name="btnDashRefresh" Style="{StaticResource Ghost}" Content="Refresh" DockPanel.Dock="Right"/>
-            </DockPanel>
-            <WrapPanel x:Name="dashCards"/>
-          </StackPanel>
+          <WrapPanel x:Name="dashCards"/>
         </Grid>
 
         <!-- Network -->
         <Grid x:Name="pgNetwork" Visibility="Collapsed">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-          <TextBlock Grid.Row="0" Text="Network Diagnostics" Style="{StaticResource H1}"/>
           <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">
             <TextBlock Text="Target:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="#374151"/>
             <TextBox x:Name="netTarget" Width="220" Height="30" VerticalContentAlignment="Center" Text="8.8.8.8"/>
@@ -565,7 +646,6 @@ function Build-ReportData ($ticket, $notes) {
         <!-- Health -->
         <Grid x:Name="pgHealth" Visibility="Collapsed">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-          <TextBlock Grid.Row="0" Text="System Health" Style="{StaticResource H1}"/>
           <WrapPanel Grid.Row="1" Margin="0,0,0,10">
             <Button x:Name="btnBattery"   Style="{StaticResource Action}" Content="Battery and Capacity"/>
             <Button x:Name="btnHardware"  Style="{StaticResource Action}" Content="Hardware"/>
@@ -586,7 +666,6 @@ function Build-ReportData ($ticket, $notes) {
         <!-- Device and Compliance -->
         <Grid x:Name="pgDevice" Visibility="Collapsed">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-          <TextBlock Grid.Row="0" Text="Device and Compliance" Style="{StaticResource H1}"/>
           <WrapPanel Grid.Row="1" Margin="0,0,0,10">
             <Button x:Name="btnEnroll"     Style="{StaticResource Action}" Content="Enrollment and Identity"/>
             <Button x:Name="btnBitlocker"  Style="{StaticResource Action}" Content="BitLocker"/>
@@ -603,7 +682,6 @@ function Build-ReportData ($ticket, $notes) {
         <!-- Services -->
         <Grid x:Name="pgServices" Visibility="Collapsed">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-          <TextBlock Grid.Row="0" Text="Services" Style="{StaticResource H1}"/>
           <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">
             <TextBlock Text="Filter:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="#374151"/>
             <TextBox x:Name="svcFilter" Width="200" Height="30" VerticalContentAlignment="Center"/>
@@ -618,7 +696,6 @@ function Build-ReportData ($ticket, $notes) {
         <!-- Printers -->
         <Grid x:Name="pgPrinters" Visibility="Collapsed">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-          <TextBlock Grid.Row="0" Text="Printers" Style="{StaticResource H1}"/>
           <TextBlock Grid.Row="1" x:Name="printerSpool" Margin="0,0,0,10" FontSize="13" Foreground="#374151"/>
           <WrapPanel Grid.Row="2" Margin="0,0,0,10">
             <Button x:Name="btnPrintersLoad" Style="{StaticResource Action}" Content="Load Printers"/>
@@ -633,7 +710,6 @@ function Build-ReportData ($ticket, $notes) {
         <!-- Logs -->
         <Grid x:Name="pgLogs" Visibility="Collapsed">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-          <TextBlock Grid.Row="0" Text="Logs and Events" Style="{StaticResource H1}"/>
           <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">
             <ComboBox x:Name="logType" Width="220" Height="30" SelectedIndex="0" VerticalContentAlignment="Center">
               <ComboBoxItem Content="System errors (last 50)"/>
@@ -654,7 +730,6 @@ function Build-ReportData ($ticket, $notes) {
         <!-- Repair -->
         <Grid x:Name="pgRepair" Visibility="Collapsed">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-          <TextBlock Grid.Row="0" Text="System Repair" Style="{StaticResource H1}"/>
           <TextBlock Grid.Row="1" x:Name="repairAdminWarn" Margin="0,0,0,10" FontSize="12"/>
           <WrapPanel Grid.Row="2" Margin="0,0,0,10">
             <Button x:Name="btnSfc"        Style="{StaticResource Action}" Content="SFC /scannow"/>
@@ -672,7 +747,6 @@ function Build-ReportData ($ticket, $notes) {
         <!-- Cleanup -->
         <Grid x:Name="pgCleanup" Visibility="Collapsed">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-          <TextBlock Grid.Row="0" Text="Disk Cleanup and Temp Files" Style="{StaticResource H1}"/>
           <StackPanel Grid.Row="1" Margin="0,0,0,10">
             <CheckBox x:Name="ckUserTemp" Content="User temp (%TEMP%)" Margin="0,3" IsChecked="True"/>
             <CheckBox x:Name="ckWinTemp"  Content="Windows temp (C:\Windows\Temp)" Margin="0,3" IsChecked="True"/>
@@ -699,7 +773,6 @@ function Build-ReportData ($ticket, $notes) {
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
           </Grid.RowDefinitions>
-          <TextBlock Grid.Row="0" Text="Optimize" Style="{StaticResource H1}"/>
           <WrapPanel Grid.Row="1" Margin="0,0,0,10">
             <Button x:Name="btnTriage"   Style="{StaticResource Action}" Content="Run Slowness Triage"/>
             <Button x:Name="btnQuickOpt" Style="{StaticResource Danger}" Content="Quick Optimize (clean caches)"/>
@@ -726,7 +799,6 @@ function Build-ReportData ($ticket, $notes) {
         <!-- Report -->
         <Grid x:Name="pgReport" Visibility="Collapsed">
           <StackPanel>
-            <TextBlock Text="Report and Ticket" Style="{StaticResource H1}"/>
             <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
               <TextBlock Text="Ticket #:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="#374151"/>
               <TextBox x:Name="txtTicket" Width="180" Height="30" VerticalContentAlignment="Center"/>
@@ -746,15 +818,16 @@ function Build-ReportData ($ticket, $notes) {
           </StackPanel>
         </Grid>
 
+        </Grid>
       </Grid>
     </Grid>
 
     <!-- Status bar -->
-    <Border Grid.Row="2" Background="#E5E7EB" Padding="14,6">
+    <Border Grid.Row="2" Background="{StaticResource StatusBg}" Padding="16,6">
       <DockPanel>
-        <TextBlock x:Name="statusText" Text="Ready" Foreground="#374151" FontSize="12" VerticalAlignment="Center"/>
+        <TextBlock x:Name="statusText" Text="Ready" Foreground="{StaticResource TextMuted}" FontSize="12" VerticalAlignment="Center"/>
         <TextBlock x:Name="statusRight" DockPanel.Dock="Right" HorizontalAlignment="Right"
-                   Foreground="#6B7280" FontSize="12" VerticalAlignment="Center"/>
+                   Foreground="{StaticResource TextMuted}" FontSize="12" VerticalAlignment="Center"/>
       </DockPanel>
     </Border>
   </Grid>
@@ -777,25 +850,72 @@ $pages = @{
 
 function Set-Status ($text) { (& $ctl "statusText").Text = $text }
 
+$script:navMap = @{
+    Dashboard=(& $ctl "navDashboard"); Network=(& $ctl "navNetwork"); Health=(& $ctl "navHealth")
+    Device=(& $ctl "navDevice"); Services=(& $ctl "navServices"); Printers=(& $ctl "navPrinters")
+    Logs=(& $ctl "navLogs"); Repair=(& $ctl "navRepair"); Cleanup=(& $ctl "navCleanup")
+    Optimize=(& $ctl "navOptimize"); Report=(& $ctl "navReport")
+}
+$script:titleMap = @{
+    Dashboard='Dashboard'; Network='Network'; Health='System Health'; Device='Device and Compliance'
+    Services='Services'; Printers='Printers'; Logs='Logs and Events'; Repair='System Repair'
+    Cleanup='Disk Cleanup'; Optimize='Optimize'; Report='Report'
+}
+$script:currentPage = 'Dashboard'
+
 function Show-Page ($name) {
+    $script:currentPage = $name
     foreach ($k in $pages.Keys) {
         $pages[$k].Visibility = if ($k -eq $name) { "Visible" } else { "Collapsed" }
     }
+    foreach ($k in $script:navMap.Keys) {
+        $script:navMap[$k].Style = if ($k -eq $name) { $win.Resources["NavActive"] } else { $win.Resources["Nav"] }
+    }
+    (& $ctl "pageTitle").Text = $script:titleMap[$name]
 }
 
-function Add-StatCard ($title, $value, $accent) {
+# Stat card: muted uppercase label, large value, subtitle, threshold-coloured progress bar.
+function Add-StatCard ($title, $value, $subtitle, $pct, $level) {
     $border = New-Object System.Windows.Controls.Border
-    $border.Background = "White"
-    $border.BorderBrush = "#E5E7EB"; $border.BorderThickness = 1
-    $border.CornerRadius = 8; $border.Width = 220; $border.Height = 92
-    $border.Margin = "0,0,14,14"; $border.Padding = "16,12"
+    $border.Background = "#FFFFFF"; $border.BorderBrush = "#E6E8EC"; $border.BorderThickness = 1
+    $border.CornerRadius = 12; $border.Width = 234; $border.Height = 106
+    $border.Margin = "0,0,14,14"; $border.Padding = "16,13"
     $sp = New-Object System.Windows.Controls.StackPanel
+
     $t1 = New-Object System.Windows.Controls.TextBlock
-    $t1.Text = $title; $t1.FontSize = 12; $t1.Foreground = "#6B7280"
+    $t1.Text = ([string]$title).ToUpper(); $t1.FontSize = 10.5; $t1.Foreground = "#6B7280"; $t1.FontFamily = "Segoe UI"
+    $sp.Children.Add($t1) | Out-Null
+
     $t2 = New-Object System.Windows.Controls.TextBlock
-    $t2.Text = $value; $t2.FontSize = 18; $t2.FontWeight = "SemiBold"
-    $t2.Foreground = $accent; $t2.Margin = "0,6,0,0"; $t2.TextTrimming = "CharacterEllipsis"
-    $sp.Children.Add($t1) | Out-Null; $sp.Children.Add($t2) | Out-Null
+    $t2.Text = [string]$value; $t2.FontSize = 21; $t2.FontWeight = "Medium"; $t2.Foreground = "#1F2937"
+    $t2.Margin = "0,5,0,0"; $t2.TextTrimming = "CharacterEllipsis"
+    $sp.Children.Add($t2) | Out-Null
+
+    if ($subtitle) {
+        $t3 = New-Object System.Windows.Controls.TextBlock
+        $t3.Text = [string]$subtitle; $t3.FontSize = 11.5; $t3.Foreground = "#6B7280"; $t3.Margin = "0,2,0,0"
+        $t3.TextTrimming = "CharacterEllipsis"
+        $sp.Children.Add($t3) | Out-Null
+    }
+
+    if ($null -ne $pct) {
+        $p = [math]::Max(0, [math]::Min(100, [double]$pct))
+        $track = New-Object System.Windows.Controls.Border
+        $track.Background = "#EEF0F3"; $track.CornerRadius = 3; $track.Height = 5; $track.Margin = "0,11,0,0"
+        $grid = New-Object System.Windows.Controls.Grid
+        $c1 = New-Object System.Windows.Controls.ColumnDefinition
+        $c2 = New-Object System.Windows.Controls.ColumnDefinition
+        $c1.Width = New-Object System.Windows.GridLength($p,       ([System.Windows.GridUnitType]::Star))
+        $c2.Width = New-Object System.Windows.GridLength((100 - $p),([System.Windows.GridUnitType]::Star))
+        $grid.ColumnDefinitions.Add($c1); $grid.ColumnDefinitions.Add($c2)
+        $fill = New-Object System.Windows.Controls.Border
+        $fill.Background = (Get-LevelColor $level); $fill.CornerRadius = 3
+        [System.Windows.Controls.Grid]::SetColumn($fill, 0)
+        $grid.Children.Add($fill) | Out-Null
+        $track.Child = $grid
+        $sp.Children.Add($track) | Out-Null
+    }
+
     $border.Child = $sp
     (& $ctl "dashCards").Children.Add($border) | Out-Null
 }
@@ -806,20 +926,22 @@ function Refresh-Dashboard {
     $s = Get-SystemSummary
     $disk = Get-DiskInfo | Where-Object Drive -eq "C" | Select-Object -First 1
     $bat  = Get-BatteryInfo
-    $ramAccent  = if ($s.RamPct -gt 80) {"#C0392B"} elseif ($s.RamPct -gt 60) {"#B7791F"} else {"#2D9D78"}
-    $diskAccent = if ($disk -and $disk."Used%" -gt 85) {"#C0392B"} elseif ($disk -and $disk."Used%" -gt 70) {"#B7791F"} else {"#2D9D78"}
-    Add-StatCard "Hostname" $s.Hostname "#1F2937"
-    Add-StatCard "Operating System" $s.OS "#1F2937"
-    Add-StatCard "CPU" "$($s.Cores)" "#1F2937"
-    Add-StatCard "RAM Used" "$($s.RamUsed) / $($s.RamTotal) GB ($($s.RamPct)%)" $ramAccent
-    if ($disk) { Add-StatCard "Disk C:" "$($disk.'Free(GB)') GB free ($($disk.'Used%')% used)" $diskAccent }
-    if ($bat) {
-        $bv = if ($bat.Health) { "$($bat.Charge)%  -  health $($bat.Health)%" } else { "$($bat.Charge)%  -  $($bat.Status)" }
-        $ba = if ($bat.Health -and $bat.Health -lt 80) {"#B7791F"} elseif ($bat.Health -and $bat.Health -lt 50) {"#C0392B"} else {"#2D9D78"}
-        Add-StatCard "Battery" $bv $ba
+    Add-StatCard "Hostname"         $s.Hostname                       $s.Model  $null $null
+    Add-StatCard "Operating System" (($s.OS -split '\(')[0].Trim())   $s.BIOS   $null $null
+    Add-StatCard "CPU"              $s.Cores  (($s.CPU -replace '\(R\)|\(TM\)','').Trim()) $null $null
+    Add-StatCard "RAM Used"  "$($s.RamPct)%"  "$($s.RamUsed) / $($s.RamTotal) GB"  $s.RamPct (Get-MetricLevel $s.RamPct 'ram')
+    if ($disk) {
+        Add-StatCard "Disk C:" "$($disk.'Used%')%" "$($disk.'Free(GB)') GB free" $disk.'Used%' (Get-MetricLevel $disk.'Used%' 'diskUsed')
     }
-    Add-StatCard "Uptime" $s.Uptime "#1F2937"
-    Add-StatCard "Admin Rights" $(if ($s.IsAdmin){"Yes"}else{"No"}) $(if ($s.IsAdmin){"#2D9D78"}else{"#C0392B"})
+    if ($bat) {
+        if ($bat.Health) {
+            Add-StatCard "Battery Health" "$($bat.Health)%" "$($bat.Charge)% charge - $($bat.Status)" $bat.Health (Get-MetricLevel $bat.Health 'batHealth')
+        } else {
+            Add-StatCard "Battery" "$($bat.Charge)%" $bat.Status $bat.Charge (Get-MetricLevel $bat.Charge 'batCharge')
+        }
+    }
+    Add-StatCard "Uptime"       $s.Uptime  "since $($s.LastBoot)"  $null $null
+    Add-StatCard "Admin Rights" $(if ($s.IsAdmin){"Yes"}else{"No"})  ""  $null $null
     Set-Status "Ready"
 }
 
@@ -879,7 +1001,6 @@ function Invoke-LongOp {
 
 # ------ wire: dashboard ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
-(& $ctl "btnDashRefresh").Add_Click({ Refresh-Dashboard })
 
 # ------ wire: network ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
@@ -1369,9 +1490,31 @@ function Load-StartupItems {
     Set-Status "Comparison complete"
 })
 
+# ------ wire: top bar ---------------------------------------------------------------------------
+
+(& $ctl "btnTopRefresh").Add_Click({
+    switch ($script:currentPage) {
+        'Dashboard' { Refresh-Dashboard }
+        'Services'  { Load-Services }
+        'Printers'  { (& $ctl "printerGrid").ItemsSource = @(Get-Printers); Update-SpoolerStatus; Set-Status "Printers refreshed" }
+        'Optimize'  { Load-StartupItems }
+        default     { Set-Status "Nothing to refresh on this page" }
+    }
+})
+
+(& $ctl "btnTopExport").Add_Click({
+    $D = Build-ReportData (& $ctl "txtTicket").Text (& $ctl "txtNotes").Text
+    $html = New-ItmtHtmlReport $D
+    $path = "$env:USERPROFILE\Desktop\ITMT_Report_$(Get-Date -Format 'yyyyMMdd_HHmmss').html"
+    $html | Set-Content -Path $path -Encoding UTF8
+    Start-Process $path
+    Set-Status "Report exported to Desktop"
+})
+
 # ------ startup ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
 (& $ctl "hdrInfo").Text  = "$env:COMPUTERNAME  /  $env:USERNAME   -   v$VERSION"
+(& $ctl "sideHost").Text = $env:COMPUTERNAME
 (& $ctl "statusRight").Text = if (Test-IsAdmin) { "Administrator" } else { "Standard user" }
 # Show the elevate button only when not running as admin
 if (-not (Test-IsAdmin)) {
@@ -1397,6 +1540,7 @@ $win.Dispatcher.add_UnhandledException({
     $e.Handled = $true
 })
 
+Show-Page "Dashboard"
 Refresh-Dashboard
 
 $win.ShowDialog() | Out-Null
