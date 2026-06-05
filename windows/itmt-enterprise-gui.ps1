@@ -7,7 +7,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
 # Shared renderers (report + ticket summary). Lives next to this script.
 . (Join-Path $PSScriptRoot "itmt-lib.ps1")
 
-$VERSION   = "3.4"
+$VERSION   = "3.5"
 $MODE      = "Enterprise GUI"
 
 # Cleanup results feed the HTML report; log grid cache backs the live filter.
@@ -320,6 +320,43 @@ function Get-SlownessTriage {
     $r
 }
 
+# ---- Printers ----------------------------------------------------------------
+
+function Get-Printers {
+    $def = (Get-CimInstance Win32_Printer -ErrorAction SilentlyContinue | Where-Object { $_.Default } | Select-Object -First 1).Name
+    try {
+        Get-Printer -ErrorAction Stop | Select-Object `
+            @{N='Default';E={ if ($_.Name -eq $def) {'*'} else {''} }},
+            Name, @{N='Status';E={"$($_.PrinterStatus)"}}, @{N='Driver';E={$_.DriverName}},
+            @{N='Port';E={$_.PortName}}, @{N='Shared';E={$_.Shared}}
+    } catch {
+        Get-CimInstance Win32_Printer -ErrorAction SilentlyContinue | Select-Object `
+            @{N='Default';E={ if ($_.Default) {'*'} else {''} }},
+            Name, @{N='Status';E={"$($_.PrinterStatus)"}}, @{N='Driver';E={$_.DriverName}}, @{N='Port';E={$_.PortName}}
+    }
+}
+
+function Get-PrintQueue {
+    try {
+        @(Get-Printer -ErrorAction Stop | ForEach-Object { Get-PrintJob -PrinterName $_.Name -ErrorAction SilentlyContinue }) |
+            Select-Object @{N='Printer';E={$_.PrinterName}}, @{N='Document';E={$_.DocumentName}},
+                @{N='Owner';E={$_.UserName}}, @{N='Status';E={"$($_.JobStatus)"}},
+                @{N='Pages';E={$_.TotalPages}}, @{N='Submitted';E={$_.SubmittedTime}}
+    } catch { @() }
+}
+
+function Clear-PrintQueue {
+    $removed = 0
+    try {
+        Get-Printer -ErrorAction Stop | ForEach-Object {
+            Get-PrintJob -PrinterName $_.Name -ErrorAction SilentlyContinue | ForEach-Object {
+                try { Remove-PrintJob -InputObject $_ -ErrorAction Stop; $removed++ } catch {}
+            }
+        }
+    } catch {}
+    $removed
+}
+
 function Get-Snapshot {
     $os = Get-CimInstance Win32_OperatingSystem
     $c  = Get-PSDrive C -ErrorAction SilentlyContinue
@@ -485,6 +522,7 @@ function Build-ReportData ($ticket, $notes) {
           <Button x:Name="navHealth"    Style="{StaticResource Nav}" Content="System Health"/>
           <Button x:Name="navDevice"    Style="{StaticResource Nav}" Content="Device and Compliance"/>
           <Button x:Name="navServices"  Style="{StaticResource Nav}" Content="Services"/>
+          <Button x:Name="navPrinters"  Style="{StaticResource Nav}" Content="Printers"/>
           <Button x:Name="navLogs"      Style="{StaticResource Nav}" Content="Logs and Events"/>
           <Button x:Name="navRepair"    Style="{StaticResource Nav}" Content="System Repair"/>
           <Button x:Name="navCleanup"   Style="{StaticResource Nav}" Content="Disk Cleanup"/>
@@ -575,6 +613,21 @@ function Build-ReportData ($ticket, $notes) {
             <Button x:Name="btnSvcRestart" Style="{StaticResource Action}" Content="Restart"/>
           </StackPanel>
           <DataGrid Grid.Row="2" x:Name="svcGrid"/>
+        </Grid>
+
+        <!-- Printers -->
+        <Grid x:Name="pgPrinters" Visibility="Collapsed">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <TextBlock Grid.Row="0" Text="Printers" Style="{StaticResource H1}"/>
+          <TextBlock Grid.Row="1" x:Name="printerSpool" Margin="0,0,0,10" FontSize="13" Foreground="#374151"/>
+          <WrapPanel Grid.Row="2" Margin="0,0,0,10">
+            <Button x:Name="btnPrintersLoad" Style="{StaticResource Action}" Content="Load Printers"/>
+            <Button x:Name="btnPrintQueue"   Style="{StaticResource Action}" Content="Print Queue"/>
+            <Button x:Name="btnTestPage"     Style="{StaticResource Ghost}"  Content="Print Test Page"/>
+            <Button x:Name="btnRestartSpool" Style="{StaticResource Action}" Content="Restart Spooler"/>
+            <Button x:Name="btnClearJobs"    Style="{StaticResource Danger}" Content="Clear Stuck Jobs"/>
+          </WrapPanel>
+          <DataGrid Grid.Row="3" x:Name="printerGrid"/>
         </Grid>
 
         <!-- Logs -->
@@ -717,7 +770,7 @@ $pages = @{
     Dashboard = & $ctl "pgDashboard"; Network = & $ctl "pgNetwork"; Health = & $ctl "pgHealth"
     Device    = & $ctl "pgDevice";    Services = & $ctl "pgServices"; Logs  = & $ctl "pgLogs"
     Repair    = & $ctl "pgRepair";    Cleanup = & $ctl "pgCleanup";  Report = & $ctl "pgReport"
-    Optimize  = & $ctl "pgOptimize"
+    Optimize  = & $ctl "pgOptimize";  Printers = & $ctl "pgPrinters"
 }
 
 # ------ UI helpers ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -812,6 +865,7 @@ function Invoke-LongOp {
 (& $ctl "navHealth").Add_Click({ Show-Page "Health" })
 (& $ctl "navDevice").Add_Click({ Show-Page "Device" })
 (& $ctl "navServices").Add_Click({ Show-Page "Services" })
+(& $ctl "navPrinters").Add_Click({ Show-Page "Printers"; Update-SpoolerStatus })
 (& $ctl "navLogs").Add_Click({ Show-Page "Logs" })
 (& $ctl "navRepair").Add_Click({
     Show-Page "Repair"
@@ -1023,6 +1077,56 @@ function Selected-Service { $row = (& $ctl "svcGrid").SelectedItem; if ($row) { 
         try { Restart-Service -Name $n -Force -ErrorAction Stop; Set-Status "Restarted: $n"; Load-Services }
         catch { Set-Status "Error: $($_.Exception.Message)" }
     }
+})
+
+# ------ wire: printers ------------------------------------------------------------------------
+
+function Update-SpoolerStatus {
+    $svc = Get-Service Spooler -ErrorAction SilentlyContinue
+    $lbl = & $ctl "printerSpool"
+    if ($svc -and $svc.Status -eq 'Running') { $lbl.Text = "Print Spooler: Running"; $lbl.Foreground = "#2D9D78" }
+    elseif ($svc) { $lbl.Text = "Print Spooler: $($svc.Status)"; $lbl.Foreground = "#C0392B" }
+    else { $lbl.Text = "Print Spooler: not found"; $lbl.Foreground = "#C0392B" }
+}
+
+(& $ctl "btnPrintersLoad").Add_Click({
+    Set-Status "Loading printers..."
+    (& $ctl "printerGrid").ItemsSource = @(Get-Printers)
+    Update-SpoolerStatus
+    Set-Status "Printers loaded"
+})
+
+(& $ctl "btnPrintQueue").Add_Click({
+    Set-Status "Reading print queue..."
+    $jobs = @(Get-PrintQueue)
+    (& $ctl "printerGrid").ItemsSource = $jobs
+    Set-Status "Print queue: $($jobs.Count) job(s)"
+})
+
+(& $ctl "btnTestPage").Add_Click({
+    $row = (& $ctl "printerGrid").SelectedItem
+    if (-not $row -or -not $row.Name) { Set-Status "Select a printer first (Load Printers)"; return }
+    if ([System.Windows.MessageBox]::Show("Print a test page on '$($row.Name)'?","Test page","YesNo","Question") -ne "Yes") { return }
+    try {
+        $p = Get-CimInstance Win32_Printer -Filter "Name='$($row.Name -replace "'","''")'" -ErrorAction Stop
+        Invoke-CimMethod -InputObject $p -MethodName PrintTestPage | Out-Null
+        Set-Status "Test page sent to $($row.Name)"
+    } catch { [System.Windows.MessageBox]::Show("Could not print test page:`r`n$($_.Exception.Message)","Printers","OK","Warning") | Out-Null }
+})
+
+(& $ctl "btnRestartSpool").Add_Click({
+    if ([System.Windows.MessageBox]::Show("Restart the Print Spooler service? In-progress jobs will be cleared.","Restart spooler","YesNo","Warning") -ne "Yes") { return }
+    try {
+        Restart-Service Spooler -Force -ErrorAction Stop
+        Update-SpoolerStatus; Set-Status "Spooler restarted"
+    } catch { [System.Windows.MessageBox]::Show("Could not restart spooler (needs admin):`r`n$($_.Exception.Message)","Printers","OK","Warning") | Out-Null }
+})
+
+(& $ctl "btnClearJobs").Add_Click({
+    if ([System.Windows.MessageBox]::Show("Cancel all queued print jobs on this machine?","Clear jobs","YesNo","Warning") -ne "Yes") { return }
+    $n = Clear-PrintQueue
+    (& $ctl "printerGrid").ItemsSource = @(Get-PrintQueue)
+    Set-Status "Cleared $n print job(s)"
 })
 
 # ------ wire: logs ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -1284,6 +1388,14 @@ if (-not (Test-IsAdmin)) {
         }
     })
 }
+
+# Global safety net: surface unhandled handler errors instead of crashing the app.
+$win.Dispatcher.add_UnhandledException({
+    param($s, $e)
+    [System.Windows.MessageBox]::Show("Unexpected error:`r`n`r`n$($e.Exception.Message)","ITMT Error","OK","Error") | Out-Null
+    try { Set-Status "Error: $($e.Exception.Message)" } catch {}
+    $e.Handled = $true
+})
 
 Refresh-Dashboard
 

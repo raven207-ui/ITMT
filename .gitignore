@@ -4,6 +4,9 @@ ITMT_AuditLog_*.txt
 ITMT_*.csv
 *_batrpt.html
 
+# Build artifacts
+dist/
+
 # OS / editor cruft
 Thumbs.db
 desktop.ini

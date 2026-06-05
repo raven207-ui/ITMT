@@ -6,6 +6,19 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Linux]`.
 
+## [v3.5] - 2026-06-05
+
+### Added
+- `[Enterprise GUI]` New **Printers** tab: list printers + default, live spooler status,
+  view print queue, print test page, restart spooler, clear stuck jobs.
+- `[Enterprise GUI]` Global error handler (Dispatcher.UnhandledException) - unhandled errors in
+  any handler now show a message and update the status bar instead of crashing the app.
+- `tests/run-tests.ps1` - dependency-free test runner for the lib's pure functions
+  (report + ticket-summary rendering, encoders, full + minimal data paths). 27 assertions, all pass.
+- `tools/sign.ps1` - Authenticode-sign all scripts (existing cert or `-CreateSelfSigned` for testing).
+- `build/package.ps1` - produce a versioned `dist/ITMT-<ver>.zip` of the deployable files.
+- `DEPLOYMENT.md` - sign -> package -> push-via-Intune guide (trusted publisher, execution policy).
+
 ## [v3.4.1] - 2026-06-05
 
 ### Changed
