@@ -6,6 +6,21 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Linux]`.
 
+## [v4.2] - 2026-06-07  (dark/light themes)
+
+### Added
+- `[Enterprise GUI]` **Dark and light themes**, default dark, with a header toggle and a remembered
+  preference (`%APPDATA%\ITMT\theme.txt`).
+  - Content-zone tokens (ContentBg, CardBg, CardBorder, TextPrimary, TextMuted, Divider, StatusBg,
+    Grid*) are DynamicResource brushes swapped at runtime by `Apply-Theme`.
+  - `$THEMES` Dark/Light palettes; code-built cards/KV/pills read the active palette and re-render
+    on switch; DataGrids get a themed column-header style; checkboxes/labels tokenised.
+  - The nav rail + header stay dark in both themes (deliberate, common pattern).
+
+### Fixed
+- `Apply-Theme` stored a `Color` (not a `Brush`) in the resource dictionary, breaking every themed
+  `Background`/`Foreground`. Now uses `BrushConverter`.
+
 ## [v4.1] - 2026-06-05  (UI redesign, Phase 2)
 
 ### Changed

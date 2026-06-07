@@ -7,7 +7,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
 # Shared renderers (report + ticket summary). Lives next to this script.
 . (Join-Path $PSScriptRoot "itmt-lib.ps1")
 
-$VERSION   = "4.0"
+$VERSION   = "4.2"
 $MODE      = "Enterprise GUI"
 
 # ------ design tokens (shared by GUI + report) --------------------------------
@@ -29,6 +29,58 @@ function Get-MetricLevel ([double]$value, [string]$kind) {
 }
 function Get-LevelColor ([string]$level) {
     switch ($level) { 'crit' {$script:THEME.Crit} 'warn' {$script:THEME.Warn} default {$script:THEME.Ok} }
+}
+
+# ------ light/dark themes (content zone; nav rail stays dark in both) ----------
+$script:THEMES = @{
+    Dark = @{
+        ContentBg='#0E1016'; CardBg='#171A23'; CardBorder='#242938'; CardHeader='#1B1F2A'
+        TextPrimary='#E6E9EF'; TextMuted='#9AA3B5'; Divider='#242938'
+        StatusBg='#0B0D12'; GridBg='#171A23'; GridAltRow='#1B1F2A'; GridLine='#242938'; TrackBg='#0B0D13'
+        PillOkBg='#15291F'; PillOkFg='#4FD08B'; PillWarnBg='#2E2616'; PillWarnFg='#E6B450'
+        PillCritBg='#2E1A18'; PillCritFg='#E8746C'; PillMutBg='#20242E'; PillMutFg='#9AA3B5'
+    }
+    Light = @{
+        ContentBg='#F4F5F7'; CardBg='#FFFFFF'; CardBorder='#E6E8EC'; CardHeader='#FFFFFF'
+        TextPrimary='#1F2937'; TextMuted='#6B7280'; Divider='#ECEEF1'
+        StatusBg='#ECEEF1'; GridBg='#FFFFFF'; GridAltRow='#FAFBFC'; GridLine='#ECEEF1'; TrackBg='#EEF0F3'
+        PillOkBg='#E7F4EE'; PillOkFg='#2D9D78'; PillWarnBg='#FBF3E2'; PillWarnFg='#B7791F'
+        PillCritBg='#FBE9E7'; PillCritFg='#C0392B'; PillMutBg='#EEF0F3'; PillMutFg='#6B7280'
+    }
+}
+$script:T         = $script:THEMES.Dark
+$script:ThemeName = 'Dark'
+$script:ThemeFile = Join-Path $env:APPDATA 'ITMT\theme.txt'
+
+# Brushes that the XAML references via DynamicResource and we swap at runtime.
+$script:ThemeBrushKeys = 'ContentBg','CardBg','CardBorder','TextPrimary','TextMuted','Divider','StatusBg','GridBg','GridAltRow','GridLine'
+
+$script:BrushConv = New-Object System.Windows.Media.BrushConverter
+
+function Apply-Theme ($name) {
+    if (-not $script:THEMES.ContainsKey($name)) { $name = 'Dark' }
+    $script:ThemeName = $name
+    $script:T = $script:THEMES[$name]
+    foreach ($k in $script:ThemeBrushKeys) {
+        $win.Resources[$k] = $script:BrushConv.ConvertFromString($script:T[$k])
+    }
+    try {
+        $dir = Split-Path $script:ThemeFile
+        if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+        Set-Content -Path $script:ThemeFile -Value $name -ErrorAction SilentlyContinue
+    } catch {}
+    if ((& $ctl "btnTheme")) { (& $ctl "btnTheme").Content = if ($name -eq 'Dark') { 'Light' } else { 'Dark' } }
+    # re-render code-built content so cards/pills pick up the new palette
+    if ($script:currentPage -eq 'Dashboard') { Refresh-Dashboard }
+}
+
+function Get-PillColors ($level) {
+    switch ("$level") {
+        'ok'   { @($script:T.PillOkBg,   $script:T.PillOkFg) }
+        'warn' { @($script:T.PillWarnBg, $script:T.PillWarnFg) }
+        'crit' { @($script:T.PillCritBg, $script:T.PillCritFg) }
+        default { @($script:T.PillMutBg, $script:T.PillMutFg) }
+    }
 }
 
 # Cleanup results feed the HTML report; log grid cache backs the live filter.
@@ -431,7 +483,7 @@ function Build-ReportData ($ticket, $notes) {
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="ITMT Enterprise" Height="700" Width="1040" MinHeight="560" MinWidth="900"
-        WindowStartupLocation="CenterScreen" Background="#F3F4F6">
+        WindowStartupLocation="CenterScreen" Background="{DynamicResource ContentBg}">
   <Window.Resources>
     <!-- design tokens -->
     <SolidColorBrush x:Key="SideBg"        Color="#0F1117"/>
@@ -440,13 +492,18 @@ function Build-ReportData ($ticket, $notes) {
     <SolidColorBrush x:Key="SideHover"     Color="#161A22"/>
     <SolidColorBrush x:Key="Accent"        Color="#4F8EF7"/>
     <SolidColorBrush x:Key="AccentTint"    Color="#172238"/>
-    <SolidColorBrush x:Key="ContentBg"     Color="#F4F5F7"/>
-    <SolidColorBrush x:Key="CardBg"        Color="#FFFFFF"/>
-    <SolidColorBrush x:Key="CardBorder"    Color="#E6E8EC"/>
-    <SolidColorBrush x:Key="Divider"       Color="#ECEEF1"/>
-    <SolidColorBrush x:Key="TextPrimary"   Color="#1F2937"/>
-    <SolidColorBrush x:Key="TextMuted"     Color="#6B7280"/>
-    <SolidColorBrush x:Key="StatusBg"      Color="#ECEEF1"/>
+    <!-- content-zone tokens: dark defaults; Apply-Theme swaps these at runtime -->
+    <SolidColorBrush x:Key="ContentBg"     Color="#0E1016"/>
+    <SolidColorBrush x:Key="CardBg"        Color="#171A23"/>
+    <SolidColorBrush x:Key="CardBorder"    Color="#242938"/>
+    <SolidColorBrush x:Key="Divider"       Color="#242938"/>
+    <SolidColorBrush x:Key="TextPrimary"   Color="#E6E9EF"/>
+    <SolidColorBrush x:Key="TextMuted"     Color="#9AA3B5"/>
+    <SolidColorBrush x:Key="StatusBg"      Color="#0B0D12"/>
+    <SolidColorBrush x:Key="GridBg"        Color="#171A23"/>
+    <SolidColorBrush x:Key="GridAltRow"    Color="#1B1F2A"/>
+    <SolidColorBrush x:Key="GridLine"      Color="#242938"/>
+    <SolidColorBrush x:Key="Accent2"       Color="#4F8EF7"/>
     <SolidColorBrush x:Key="Ok"            Color="#2D9D78"/>
     <SolidColorBrush x:Key="Warn"          Color="#C08A1E"/>
     <SolidColorBrush x:Key="Crit"          Color="#D45B53"/>
@@ -523,16 +580,28 @@ function Build-ReportData ($ticket, $notes) {
       <Setter Property="FontSize" Value="18"/>
       <Setter Property="FontWeight" Value="Medium"/>
       <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
-      <Setter Property="Foreground" Value="{StaticResource TextPrimary}"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
       <Setter Property="Margin" Value="0,0,0,12"/>
     </Style>
+    <Style x:Key="GridHeader" TargetType="DataGridColumnHeader">
+      <Setter Property="Background" Value="{DynamicResource GridAltRow}"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextMuted}"/>
+      <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
+      <Setter Property="FontSize" Value="11"/>
+      <Setter Property="Padding" Value="10,6,10,6"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource GridLine}"/>
+      <Setter Property="BorderThickness" Value="0,0,0,1"/>
+      <Setter Property="HorizontalContentAlignment" Value="Left"/>
+    </Style>
     <Style TargetType="DataGrid">
-      <Setter Property="Background" Value="{StaticResource CardBg}"/>
-      <Setter Property="BorderBrush" Value="{StaticResource CardBorder}"/>
-      <Setter Property="RowBackground" Value="{StaticResource CardBg}"/>
-      <Setter Property="AlternatingRowBackground" Value="#FAFBFC"/>
+      <Setter Property="Background" Value="{DynamicResource GridBg}"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource CardBorder}"/>
+      <Setter Property="RowBackground" Value="{DynamicResource GridBg}"/>
+      <Setter Property="AlternatingRowBackground" Value="{DynamicResource GridAltRow}"/>
       <Setter Property="GridLinesVisibility" Value="Horizontal"/>
-      <Setter Property="HorizontalGridLinesBrush" Value="{StaticResource Divider}"/>
+      <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource GridLine}"/>
+      <Setter Property="ColumnHeaderStyle" Value="{StaticResource GridHeader}"/>
       <Setter Property="IsReadOnly" Value="True"/>
       <Setter Property="AutoGenerateColumns" Value="True"/>
       <Setter Property="HeadersVisibility" Value="Column"/>
@@ -540,6 +609,11 @@ function Build-ReportData ($ticket, $notes) {
       <Setter Property="FontSize" Value="12"/>
       <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
       <Setter Property="RowHeight" Value="26"/>
+    </Style>
+    <Style TargetType="CheckBox">
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+      <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
+      <Setter Property="FontSize" Value="13"/>
     </Style>
   </Window.Resources>
 
@@ -559,8 +633,9 @@ function Build-ReportData ($ticket, $notes) {
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
           <TextBlock x:Name="hdrInfo" VerticalAlignment="Center" Foreground="#8B93A7" FontSize="12"/>
+          <Button x:Name="btnTheme" Content="Light" Style="{StaticResource Ghost}" Margin="14,0,0,0"/>
           <Button x:Name="btnElevate" Content="Run as Admin" Style="{StaticResource Action}"
-                  Margin="14,0,0,0" Visibility="Collapsed"/>
+                  Margin="8,0,0,0" Visibility="Collapsed"/>
         </StackPanel>
       </Grid>
     </Border>
@@ -605,14 +680,14 @@ function Build-ReportData ($ticket, $notes) {
       </Border>
 
       <!-- Content -->
-      <Grid Grid.Column="1" Background="{StaticResource ContentBg}">
+      <Grid Grid.Column="1" Background="{DynamicResource ContentBg}">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
 
         <!-- Top bar -->
         <Border Grid.Row="0" Padding="24,16,24,8">
           <DockPanel>
             <TextBlock x:Name="pageTitle" Text="Dashboard" DockPanel.Dock="Left" VerticalAlignment="Center"
-                       FontSize="18" FontWeight="Medium" Foreground="{StaticResource TextPrimary}"/>
+                       FontSize="18" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}"/>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
               <Button x:Name="btnTopRefresh" Style="{StaticResource Ghost}"  Content="Refresh" Margin="0,0,8,0"/>
               <Button x:Name="btnTopExport"  Style="{StaticResource Action}" Content="Export Report" Margin="0"/>
@@ -631,7 +706,7 @@ function Build-ReportData ($ticket, $notes) {
         <Grid x:Name="pgNetwork" Visibility="Collapsed">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
           <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">
-            <TextBlock Text="Target:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="#374151"/>
+            <TextBlock Text="Target:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
             <TextBox x:Name="netTarget" Width="220" Height="30" VerticalContentAlignment="Center" Text="8.8.8.8"/>
             <Button x:Name="btnPing"  Style="{StaticResource Action}" Content="Ping" Margin="10,0,8,0"/>
             <Button x:Name="btnTrace" Style="{StaticResource Action}" Content="Traceroute"/>
@@ -689,7 +764,7 @@ function Build-ReportData ($ticket, $notes) {
         <Grid x:Name="pgServices" Visibility="Collapsed">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
           <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">
-            <TextBlock Text="Filter:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="#374151"/>
+            <TextBlock Text="Filter:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
             <TextBox x:Name="svcFilter" Width="200" Height="30" VerticalContentAlignment="Center"/>
             <Button x:Name="btnSvcRefresh" Style="{StaticResource Ghost}"  Content="Load" Margin="10,0,8,0"/>
             <Button x:Name="btnSvcStart"   Style="{StaticResource Action}" Content="Start"/>
@@ -702,7 +777,7 @@ function Build-ReportData ($ticket, $notes) {
         <!-- Printers -->
         <Grid x:Name="pgPrinters" Visibility="Collapsed">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-          <TextBlock Grid.Row="1" x:Name="printerSpool" Margin="0,0,0,10" FontSize="13" Foreground="#374151"/>
+          <TextBlock Grid.Row="1" x:Name="printerSpool" Margin="0,0,0,10" FontSize="13" Foreground="{DynamicResource TextPrimary}"/>
           <WrapPanel Grid.Row="2" Margin="0,0,0,10">
             <Button x:Name="btnPrintersLoad" Style="{StaticResource Action}" Content="Load Printers"/>
             <Button x:Name="btnPrintQueue"   Style="{StaticResource Action}" Content="Print Queue"/>
@@ -726,9 +801,9 @@ function Build-ReportData ($ticket, $notes) {
               <ComboBoxItem Content="Application crashes (1000)"/>
             </ComboBox>
             <Button x:Name="btnLogLoad" Style="{StaticResource Action}" Content="Load" Margin="10,0,16,0"/>
-            <TextBlock Text="Filter:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="#374151"/>
+            <TextBlock Text="Filter:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
             <TextBox x:Name="logFilter" Width="240" Height="30" VerticalContentAlignment="Center"/>
-            <TextBlock x:Name="logCount" VerticalAlignment="Center" Margin="12,0,0,0" Foreground="#6B7280" FontSize="12"/>
+            <TextBlock x:Name="logCount" VerticalAlignment="Center" Margin="12,0,0,0" Foreground="{DynamicResource TextMuted}" FontSize="12"/>
           </StackPanel>
           <DataGrid Grid.Row="2" x:Name="logGrid"/>
         </Grid>
@@ -787,7 +862,7 @@ function Build-ReportData ($ticket, $notes) {
                    VerticalScrollBarVisibility="Auto" Background="#0B0F19" Foreground="#D1FAE5" Padding="10" Margin="0,0,0,14"/>
           <DockPanel Grid.Row="3" Margin="0,0,0,8" LastChildFill="False">
             <TextBlock Text="Startup Manager" DockPanel.Dock="Left" VerticalAlignment="Center"
-                       Foreground="#1F2937" FontWeight="SemiBold" FontSize="15"/>
+                       Foreground="{DynamicResource TextPrimary}" FontWeight="SemiBold" FontSize="15"/>
             <Button x:Name="btnStartupEnable"  Style="{StaticResource Ghost}"  Content="Enable Selected"  DockPanel.Dock="Right"/>
             <Button x:Name="btnStartupDisable" Style="{StaticResource Action}" Content="Disable Selected" DockPanel.Dock="Right"/>
             <Button x:Name="btnStartupLoad"    Style="{StaticResource Ghost}"  Content="Load"             DockPanel.Dock="Right"/>
@@ -806,10 +881,10 @@ function Build-ReportData ($ticket, $notes) {
         <Grid x:Name="pgReport" Visibility="Collapsed">
           <StackPanel>
             <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-              <TextBlock Text="Ticket #:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="#374151"/>
+              <TextBlock Text="Ticket #:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
               <TextBox x:Name="txtTicket" Width="180" Height="30" VerticalContentAlignment="Center"/>
             </StackPanel>
-            <TextBlock Text="Notes (included in report and clipboard summary):" Foreground="#374151" Margin="0,0,0,4"/>
+            <TextBlock Text="Notes (included in report and clipboard summary):" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,4"/>
             <TextBox x:Name="txtNotes" Height="64" TextWrapping="Wrap" AcceptsReturn="True"
                      VerticalScrollBarVisibility="Auto" Margin="0,0,0,10"/>
             <WrapPanel Margin="0,0,0,10">
@@ -829,11 +904,11 @@ function Build-ReportData ($ticket, $notes) {
     </Grid>
 
     <!-- Status bar -->
-    <Border Grid.Row="2" Background="{StaticResource StatusBg}" Padding="16,6">
+    <Border Grid.Row="2" Background="{DynamicResource StatusBg}" Padding="16,6">
       <DockPanel>
-        <TextBlock x:Name="statusText" Text="Ready" Foreground="{StaticResource TextMuted}" FontSize="12" VerticalAlignment="Center"/>
+        <TextBlock x:Name="statusText" Text="Ready" Foreground="{DynamicResource TextMuted}" FontSize="12" VerticalAlignment="Center"/>
         <TextBlock x:Name="statusRight" DockPanel.Dock="Right" HorizontalAlignment="Right"
-                   Foreground="{StaticResource TextMuted}" FontSize="12" VerticalAlignment="Center"/>
+                   Foreground="{DynamicResource TextMuted}" FontSize="12" VerticalAlignment="Center"/>
       </DockPanel>
     </Border>
   </Grid>
@@ -883,23 +958,23 @@ function Show-Page ($name) {
 # Stat card: muted uppercase label, large value, subtitle, threshold-coloured progress bar.
 function Add-StatCard ($title, $value, $subtitle, $pct, $level) {
     $border = New-Object System.Windows.Controls.Border
-    $border.Background = "#FFFFFF"; $border.BorderBrush = "#E6E8EC"; $border.BorderThickness = 1
+    $border.Background = $script:T.CardBg; $border.BorderBrush = $script:T.CardBorder; $border.BorderThickness = 1
     $border.CornerRadius = 12; $border.Width = 234; $border.Height = 106
     $border.Margin = "0,0,14,14"; $border.Padding = "16,13"
     $sp = New-Object System.Windows.Controls.StackPanel
 
     $t1 = New-Object System.Windows.Controls.TextBlock
-    $t1.Text = ([string]$title).ToUpper(); $t1.FontSize = 10.5; $t1.Foreground = "#6B7280"; $t1.FontFamily = "Segoe UI"
+    $t1.Text = ([string]$title).ToUpper(); $t1.FontSize = 10.5; $t1.Foreground = $script:T.TextMuted; $t1.FontFamily = "Segoe UI"
     $sp.Children.Add($t1) | Out-Null
 
     $t2 = New-Object System.Windows.Controls.TextBlock
-    $t2.Text = [string]$value; $t2.FontSize = 21; $t2.FontWeight = "Medium"; $t2.Foreground = "#1F2937"
+    $t2.Text = [string]$value; $t2.FontSize = 21; $t2.FontWeight = "Medium"; $t2.Foreground = $script:T.TextPrimary
     $t2.Margin = "0,5,0,0"; $t2.TextTrimming = "CharacterEllipsis"
     $sp.Children.Add($t2) | Out-Null
 
     if ($subtitle) {
         $t3 = New-Object System.Windows.Controls.TextBlock
-        $t3.Text = [string]$subtitle; $t3.FontSize = 11.5; $t3.Foreground = "#6B7280"; $t3.Margin = "0,2,0,0"
+        $t3.Text = [string]$subtitle; $t3.FontSize = 11.5; $t3.Foreground = $script:T.TextMuted; $t3.Margin = "0,2,0,0"
         $t3.TextTrimming = "CharacterEllipsis"
         $sp.Children.Add($t3) | Out-Null
     }
@@ -907,7 +982,7 @@ function Add-StatCard ($title, $value, $subtitle, $pct, $level) {
     if ($null -ne $pct) {
         $p = [math]::Max(0, [math]::Min(100, [double]$pct))
         $track = New-Object System.Windows.Controls.Border
-        $track.Background = "#EEF0F3"; $track.CornerRadius = 3; $track.Height = 5; $track.Margin = "0,11,0,0"
+        $track.Background = $script:T.TrackBg; $track.CornerRadius = 3; $track.Height = 5; $track.Margin = "0,11,0,0"
         $grid = New-Object System.Windows.Controls.Grid
         $c1 = New-Object System.Windows.Controls.ColumnDefinition
         $c2 = New-Object System.Windows.Controls.ColumnDefinition
@@ -954,11 +1029,7 @@ function Refresh-Dashboard {
 # ------ key-value cards + pills (info panels) ----------------------------------
 
 function New-Pill ($text, $level) {
-    $map = @{
-        ok   = @('#E7F4EE','#2D9D78'); warn = @('#FBF3E2','#B7791F')
-        crit = @('#FBE9E7','#C0392B'); mut  = @('#EEF0F3','#6B7280')
-    }
-    $c = if ($map.ContainsKey("$level")) { $map["$level"] } else { $map['mut'] }
+    $c = Get-PillColors $level
     $b = New-Object System.Windows.Controls.Border
     $b.Background = $c[0]; $b.CornerRadius = 9; $b.Padding = "10,2,10,3"; $b.HorizontalAlignment = "Right"
     $tb = New-Object System.Windows.Controls.TextBlock
@@ -968,12 +1039,12 @@ function New-Pill ($text, $level) {
 
 function New-KvCard ($title) {
     $card = New-Object System.Windows.Controls.Border
-    $card.Background = "#FFFFFF"; $card.BorderBrush = "#E6E8EC"; $card.BorderThickness = 1
+    $card.Background = $script:T.CardBg; $card.BorderBrush = $script:T.CardBorder; $card.BorderThickness = 1
     $card.CornerRadius = 12; $card.Padding = "18,6,18,10"; $card.Margin = "0,0,0,14"
     $sp = New-Object System.Windows.Controls.StackPanel
     if ($title) {
         $h = New-Object System.Windows.Controls.TextBlock
-        $h.Text = "$title"; $h.FontSize = 13; $h.FontWeight = "Medium"; $h.Foreground = "#1F2937"
+        $h.Text = "$title"; $h.FontSize = 13; $h.FontWeight = "Medium"; $h.Foreground = $script:T.TextPrimary
         $h.FontFamily = "Segoe UI"; $h.Margin = "0,8,0,4"
         $sp.Children.Add($h) | Out-Null
     }
@@ -984,17 +1055,17 @@ function New-KvCard ($title) {
 # Add a key/value row; if $level given the value renders as a coloured pill.
 function Add-KvRow ($stack, $key, $value, $level) {
     $wrap = New-Object System.Windows.Controls.Border
-    $wrap.BorderBrush = "#ECEEF1"; $wrap.BorderThickness = "0,0,0,0.5"; $wrap.Padding = "0,9,0,9"
+    $wrap.BorderBrush = $script:T.Divider; $wrap.BorderThickness = "0,0,0,0.5"; $wrap.Padding = "0,9,0,9"
     $row = New-Object System.Windows.Controls.DockPanel; $row.LastChildFill = $true
     $k = New-Object System.Windows.Controls.TextBlock
-    $k.Text = "$key"; $k.Foreground = "#6B7280"; $k.FontSize = 13; $k.FontFamily = "Segoe UI"; $k.VerticalAlignment = "Center"
+    $k.Text = "$key"; $k.Foreground = $script:T.TextMuted; $k.FontSize = 13; $k.FontFamily = "Segoe UI"; $k.VerticalAlignment = "Center"
     [System.Windows.Controls.DockPanel]::SetDock($k, "Left")
     $row.Children.Add($k) | Out-Null
     if ($level) {
         $row.Children.Add((New-Pill $value $level)) | Out-Null
     } else {
         $v = New-Object System.Windows.Controls.TextBlock
-        $v.Text = "$value"; $v.Foreground = "#1F2937"; $v.FontSize = 13; $v.FontFamily = "Segoe UI"
+        $v.Text = "$value"; $v.Foreground = $script:T.TextPrimary; $v.FontSize = 13; $v.FontFamily = "Segoe UI"
         $v.HorizontalAlignment = "Right"; $v.TextAlignment = "Right"; $v.TextWrapping = "Wrap"
         $row.Children.Add($v) | Out-Null
     }
@@ -1622,6 +1693,16 @@ $win.Dispatcher.add_UnhandledException({
 })
 
 Show-Page "Dashboard"
+
+# Theme: load saved preference (default Dark), apply, and wire the toggle.
+$savedTheme = 'Dark'
+if (Test-Path $script:ThemeFile) {
+    $sv = (Get-Content $script:ThemeFile -Raw -ErrorAction SilentlyContinue)
+    if ($sv) { $sv = $sv.Trim(); if ($script:THEMES.ContainsKey($sv)) { $savedTheme = $sv } }
+}
+Apply-Theme $savedTheme
+(& $ctl "btnTheme").Add_Click({ Apply-Theme $(if ($script:ThemeName -eq 'Dark') { 'Light' } else { 'Dark' }) })
+
 Refresh-Dashboard
 
 $win.ShowDialog() | Out-Null
