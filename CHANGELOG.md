@@ -4,7 +4,35 @@ All notable changes to ITMT are recorded here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
 Because the editions version independently, entries are tagged with the affected build:
-`[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Linux]`.
+`[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
+
+## [Personal GUI v1.0] - 2026-06-08  (new WPF front-end for the Personal edition)
+
+### Added
+- `[Personal GUI]` New **WPF front-end** (`itmt-personal-gui.ps1`) built on the Enterprise GUI
+  foundation: same dark/light themes (default dark, remembered), icon nav rail, stat-card
+  dashboard, KV cards + pills, background-runspace long ops, "Run as Admin", live log filter,
+  global error handler, and the shared HTML report (now rendered as the **Personal** edition).
+  - `ITMT-Personal-GUI (Admin).bat` - one-click elevated launcher.
+- `[Personal GUI]` Home-user features the managed Enterprise build deliberately omits:
+  - **Browser-cache cleanup** - Chrome / Edge / Firefox (all profiles) added to Disk Cleanup
+    and Quick Optimize; Calculate Sizes now also reports browser caches + Downloads folder size.
+  - **Apps (debloat) page** - lists installed Microsoft Store / UWP apps (user-scope, frameworks
+    and non-removable system apps hidden) with a live filter and multi-select **Remove Selected**.
+  - **Network extras** - saved **WiFi passwords** (`netsh ... key=clear`), **public IP** lookup,
+    and a **speed test** (fast-cli with a graceful fallback message).
+  - **System Health extras** - **Power Plans** card (active + available) and **Env Vars** grid.
+  - **Quick fixes** on Optimize - **Restart Explorer** and **Flush DNS**.
+  - **Logs** - swapped the enterprise "failed logins" preset for **Logon / logoff history**.
+- The **Device & Compliance** page (dsregcmd / BitLocker / enrollment) is dropped - not relevant
+  to a personal machine.
+
+### Changed
+- `itmt-lib.ps1` - the shared report/summary now honour an optional `Edition` field (defaults to
+  `Enterprise`, so existing behaviour is unchanged). The Personal report titles/footer read
+  "Personal", and Azure-AD / domain rows are shown only when enrollment data exists; the
+  pending-reboot row renders under a neutral "Maintenance Status" heading for personal reports.
+  27/27 lib tests still pass.
 
 ## [v4.2] - 2026-06-07  (dark/light themes)
 
