@@ -321,8 +321,19 @@ function Get-PublicIP {
 }
 
 function Get-PowerPlans {
-    Get-CimInstance -Namespace root\cimv2\power -ClassName Win32_PowerPlan -ErrorAction SilentlyContinue |
-        Select-Object ElementName, IsActive, @{N='Guid';E={ ($_.InstanceID -split '\\')[-1].Trim('{}') }}
+    # Parse `powercfg /list` - reliable everywhere (Win32_PowerPlan is missing on some OEM images).
+    $out = @()
+    foreach ($line in (powercfg /list 2>$null)) {
+        $m = [regex]::Match($line, 'Power Scheme GUID:\s*([0-9a-fA-F-]+)\s*\((.*)\)\s*(\*)?\s*$')
+        if ($m.Success) {
+            $out += [PSCustomObject]@{
+                ElementName = $m.Groups[2].Value.Trim()
+                IsActive    = [bool]$m.Groups[3].Value
+                Guid        = $m.Groups[1].Value
+            }
+        }
+    }
+    $out
 }
 function Set-PowerPlanByGuid ($guid) { powercfg /setactive $guid 2>&1 | Out-Null }
 
