@@ -34,6 +34,12 @@ Because the editions version independently, entries are tagged with the affected
   pending-reboot row renders under a neutral "Maintenance Status" heading for personal reports.
   27/27 lib tests still pass.
 
+### Fixed
+- `[Personal GUI]` Power Plans card showed "unknown" on OEM images where `Win32_PowerPlan`
+  (`root\cimv2\power`) returns nothing (e.g. HP). Now parses `powercfg /list` with a greedy
+  paren match, so plan names containing parentheses ("HP Optimized (recommended)") and the
+  active `*` marker are detected correctly. Verified live in the running GUI.
+
 ## [v4.2] - 2026-06-07  (dark/light themes)
 
 ### Added
