@@ -6,6 +6,13 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [2026-06-08]  (Windows is now GUI-only)
+
+### Removed
+- `[Personal]` `[Enterprise]` Retired the Windows **console TUIs** (`itmt-personal.ps1` v2.1 and
+  `itmt-enterprise.ps1` v2.0). Both editions now ship solely as WPF GUIs. The Linux bash CLIs remain
+  the headless option (SSH / Server Core). README, CLAUDE.md and DEPLOYMENT.md updated to match.
+
 ## [Personal GUI v1.0] - 2026-06-08  (new WPF front-end for the Personal edition)
 
 ### Added

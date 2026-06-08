@@ -7,22 +7,20 @@ Two editions: **Personal** (full feature set) and **Enterprise** (curated, safe 
 
 | File | Edition | Interface |
 |---|---|---|
-| `windows/itmt-personal.ps1` | Personal | PowerShell console (arrow-key TUI) |
-| `windows/itmt-enterprise.ps1` | Enterprise | PowerShell console (arrow-key TUI) |
+| `windows/itmt-personal-gui.ps1` | Personal | WPF GUI |
 | `windows/itmt-enterprise-gui.ps1` | Enterprise | WPF GUI |
 | `linux/itmt-personal.sh` | Personal | Bash CLI |
 | `linux/itmt-enterprise.sh` | Enterprise | Bash CLI |
 
-`windows/ITMT-Enterprise-GUI (Admin).bat` launches the GUI elevated (UAC prompt).
+On Windows both editions are WPF GUIs (the console TUIs were retired in favour of the GUIs).
+`windows/ITMT-Personal-GUI (Admin).bat` and `windows/ITMT-Enterprise-GUI (Admin).bat` launch them
+elevated (UAC prompt).
 
 ## Quick start (Windows)
 
 ```powershell
-# Personal console
-powershell -ExecutionPolicy Bypass -File .\windows\itmt-personal.ps1
-
-# Enterprise console
-powershell -ExecutionPolicy Bypass -File .\windows\itmt-enterprise.ps1
+# Personal GUI
+powershell -ExecutionPolicy Bypass -File .\windows\itmt-personal-gui.ps1
 
 # Enterprise GUI
 powershell -ExecutionPolicy Bypass -File .\windows\itmt-enterprise-gui.ps1
@@ -45,16 +43,15 @@ chmod +x linux/itmt-personal.sh linux/itmt-enterprise.sh
   .NET on every Windows 10/11 machine. Nothing to deploy via Intune. (Personal's speed test needs Node.js/fast-cli.)
 - **Enterprise targets Autopilot/Intune-managed laptops** — no policy changes, no browser-cache cleanup, no
   startup/power-plan management (all managed centrally).
-- The console TUI is the headless fallback (works over SSH / Server Core); the GUI and `Out-GridView` need a
-  desktop session.
-- Generated reports and audit logs are written to the **Desktop**, never the repo.
+- The Windows GUIs need a desktop session (WPF). For headless boxes (SSH / Server Core) use the Linux bash CLIs.
+- Generated reports are written to the **Desktop**, never the repo.
 
 ## Editions at a glance
 
 - **Personal** — everything: full network diagnostics, system health (battery capacity, startup programs, power
   plans, env vars), process management (kill by PID, CSV export), log export/clear, disk cleanup incl. browser
   caches, speed test.
-- **Enterprise** — safe curated subset with confirmation gates on destructive ops; console build writes a session
-  audit log; GUI build produces an HTML system-snapshot report instead.
+- **Enterprise** — safe curated subset with confirmation gates on destructive ops; produces an HTML
+  system-snapshot report and ticket-ready summary.
 
 See the full three-way feature comparison in the project note (`Obsidian Vault/Projects/ITMT.md`).

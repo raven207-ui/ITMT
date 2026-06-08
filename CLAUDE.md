@@ -10,18 +10,22 @@ Two editions: **Personal** (full feature set) and **Enterprise** (curated safe s
 
 ```
 windows/
-  itmt-personal.ps1          Personal console TUI (v2.1)
-  itmt-enterprise.ps1        Enterprise console TUI (v2.0)
-  itmt-enterprise-gui.ps1    Enterprise WPF GUI (v3.3)
-  itmt-lib.ps1               Shared pure-renderer library (dot-sourced by GUI)
-  ITMT-Enterprise-GUI (Admin).bat   One-click elevated launcher
+  itmt-personal-gui.ps1      Personal WPF GUI (v1.0)
+  itmt-enterprise-gui.ps1    Enterprise WPF GUI (v4.2)
+  itmt-lib.ps1               Shared pure-renderer library (dot-sourced by both GUIs)
+  ITMT-Personal-GUI (Admin).bat     One-click elevated launcher (personal)
+  ITMT-Enterprise-GUI (Admin).bat   One-click elevated launcher (enterprise)
 linux/
   itmt-personal.sh           Linux personal CLI (v1.0)
   itmt-enterprise.sh         Linux enterprise CLI (v1.0)
 tools/
   preview-report.ps1         Headless report preview with sample data
   test-admin.ps1             Read-only elevated self-test of admin-sensitive paths
+tests/
+  run-tests.ps1              Dependency-free renderer test runner (27 assertions)
 ```
+
+On Windows both editions are WPF GUIs; the console TUIs were retired. For headless boxes use the Linux CLIs.
 
 Generated reports (`ITMT_Report_*.html`) and audit logs are written to the **Desktop** — never to the repo.
 
@@ -35,15 +39,13 @@ Generated reports (`ITMT_Report_*.html`) and audit logs are written to the **Des
 - Confirmation gates on ALL destructive operations
 - No speed test (needs Node.js/fast-cli — not allowed)
 
-### WPF GUI
+### WPF GUI (both editions)
 - Requires a desktop session — does not work over SSH or Server Core
 - Long operations (SFC, DISM, ping, traceroute) **must** run in background runspaces — the UI must never freeze
 - Use `$script:jobPs / $script:jobRs / $script:jobTimer` pattern (already established) for async ops
-
-### Console TUI
-- Arrow-key navigation (Up/Down/Enter/Esc) — no numbered menus
-- `Out-GridView` for list-heavy screens with multi-select; falls back to paged table when unavailable
-- Colour coding: Green = safe/read-only, Yellow = action, Red = destructive
+- Source stays **ASCII-only** (PS 5.1 mangles non-ASCII in here-strings); MDL2 icons via XML numeric entities
+- The Personal GUI shares the Enterprise chrome/themes/report; it drops Device & Compliance and adds
+  home-user features (app debloat, browser-cache cleanup, WiFi passwords, public IP, speed test, power plans)
 
 ## Architecture
 
@@ -62,6 +64,7 @@ $D schema:
   Ticket        — string
   Notes         — string
   Version       — string
+  Edition       — string ('Enterprise' default; 'Personal' hides AAD/BitLocker rows)
 ```
 
 The GUI dot-sources `itmt-lib.ps1` and assembles `$D` via `Build-ReportData` before calling `New-ItmtHtmlReport`.
@@ -98,9 +101,9 @@ Use `_enc` from `itmt-lib.ps1` for any user-visible strings in the report — ne
 
 ## Versioning
 
-Editions version independently. CHANGELOG entries are tagged: `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Linux]`
+Editions version independently. CHANGELOG entries are tagged: `[Personal GUI]` `[Enterprise GUI]` `[Linux]`
 
-Current versions: Personal console v2.1 · Enterprise console v2.0 · Enterprise GUI v3.3 · Linux v1.0
+Current versions: Personal GUI v1.0 · Enterprise GUI v4.2 · Linux v1.0
 
 ## What NOT to do
 
@@ -114,4 +117,4 @@ Current versions: Personal console v2.1 · Enterprise console v2.0 · Enterprise
 
 ## Linux backlog
 
-Linux scripts are at v1.0 (basic feature parity). Target: bring to v2.x with arrow-key TUI, battery capacity, disk SMART, and async output — mirroring the Windows console architecture.
+Linux scripts are at v1.0 (basic feature parity). Target: bring to v2.x with battery capacity, disk SMART, and async output. They remain the headless option now that the Windows console TUIs are retired.

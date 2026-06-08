@@ -83,7 +83,7 @@ Run on a pilot device, confirm the GUI opens and the admin-only paths work
 ## Notes
 
 - The GUI needs a **desktop session** (WPF). It is not for Server Core / SSH -
-  use the console editions there.
+  use the Linux bash CLIs on headless boxes.
 - No external dependencies: WPF ships with .NET on every Win10/11. Nothing else
   to deploy.
 - Generated reports/logs are written to the signed-in user's **Desktop**.
