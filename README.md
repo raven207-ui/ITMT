@@ -16,6 +16,13 @@ On Windows both editions are WPF GUIs (the console TUIs were retired in favour o
 `windows/ITMT-Personal-GUI (Admin).bat` and `windows/ITMT-Enterprise-GUI (Admin).bat` launch them
 elevated (UAC prompt).
 
+## Download
+
+Ready-to-run zips are on the [Releases page](https://github.com/raven207-ui/ITMT/releases):
+`ITMT-Personal-<ver>.zip` and `ITMT-Enterprise-<ver>.zip`. Each is self-contained (GUI script +
+shared lib + elevated launcher) — unzip anywhere and double-click the `(Admin).bat`, or run the
+`.ps1` directly. Rebuild the zips locally with `.\build\package.ps1`.
+
 ## Quick start (Windows)
 
 ```powershell

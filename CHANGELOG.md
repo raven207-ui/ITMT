@@ -6,7 +6,12 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
-## [2026-06-11]  (repo cleanup)
+## [2026-06-11]  (repo cleanup + downloadable packages)
+
+### Added
+- `build/package.ps1` now packages **both editions** as self-contained, ready-to-run zips
+  (`ITMT-<Edition>-<ver>.zip`: GUI script + itmt-lib.ps1 + elevated launcher + docs, flat layout).
+  Zips are published as GitHub Release assets; README gained a Download section.
 
 ### Removed
 - `commit-push.bat` - personal one-click stage/commit/push helper; superseded by the normal git
