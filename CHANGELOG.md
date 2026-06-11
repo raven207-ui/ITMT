@@ -6,6 +6,12 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [2026-06-11]  (repo cleanup)
+
+### Removed
+- `commit-push.bat` - personal one-click stage/commit/push helper; superseded by the normal git
+  workflow. No scripts or docs referenced it.
+
 ## [2026-06-08]  (Windows is now GUI-only)
 
 ### Removed
