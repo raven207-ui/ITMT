@@ -103,6 +103,15 @@ function Test-IsAdmin {
         [Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
+# Validate a user-supplied network target (ping/traceroute/DNS). Allows only the
+# characters a hostname, FQDN or IPv4/IPv6 literal can contain - no quotes, spaces
+# or shell metacharacters - so the value can never break out into the command.
+function Test-NetTarget ($t) {
+    if ([string]::IsNullOrWhiteSpace($t)) { return $false }
+    $t = $t.Trim()
+    ($t.Length -le 253) -and ($t -match '^[A-Za-z0-9._:\-]+$')
+}
+
 function Get-FolderSizeMB ($path) {
     if (-not (Test-Path $path)) { return 0 }
     [math]::Round((Get-ChildItem $path -Recurse -Force -ErrorAction SilentlyContinue |
@@ -1176,17 +1185,20 @@ function Invoke-LongOp {
 # ------ wire: network ---------------------------------------------------------
 
 (& $ctl "btnPing").Add_Click({
-    $t = (& $ctl "netTarget").Text; $o = & $ctl "netOut"
-    Invoke-LongOp -Command "ping -n 4 '$t'" -OutBox $o -Label "Ping $t"
+    $t = (& $ctl "netTarget").Text.Trim(); $o = & $ctl "netOut"
+    if (-not (Test-NetTarget $t)) { Set-Status "Invalid target - use a host name or IP (letters, digits, . : -)"; return }
+    Invoke-LongOp -Command "ping -n 4 $t" -OutBox $o -Label "Ping $t"
 })
 (& $ctl "btnTrace").Add_Click({
-    $t = (& $ctl "netTarget").Text; $o = & $ctl "netOut"
-    Invoke-LongOp -Command "tracert '$t'" -OutBox $o -Label "Traceroute $t"
+    $t = (& $ctl "netTarget").Text.Trim(); $o = & $ctl "netOut"
+    if (-not (Test-NetTarget $t)) { Set-Status "Invalid target - use a host name or IP (letters, digits, . : -)"; return }
+    Invoke-LongOp -Command "tracert $t" -OutBox $o -Label "Traceroute $t"
 })
 (& $ctl "btnDns").Add_Click({
-    $t = (& $ctl "netTarget").Text; $o = & $ctl "netOut"
+    $t = (& $ctl "netTarget").Text.Trim(); $o = & $ctl "netOut"
+    if (-not (Test-NetTarget $t)) { Set-Status "Invalid target - use a host name or IP (letters, digits, . : -)"; return }
     $o.AppendText("`r`n=== DNS Lookup $t ===`r`n")
-    try { (Resolve-DnsName $t -ErrorAction Stop | Out-String) | ForEach-Object { $o.AppendText($_) } }
+    try { (Resolve-DnsName -Name $t -ErrorAction Stop | Out-String) | ForEach-Object { $o.AppendText($_) } }
     catch { $o.AppendText("No result: $($_.Exception.Message)`r`n") }
     $o.ScrollToEnd()
 })

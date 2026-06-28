@@ -101,6 +101,15 @@ function Test-IsAdmin {
         [Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
+# Validate a user-supplied network target (ping/traceroute/DNS). Allows only the
+# characters a hostname, FQDN or IPv4/IPv6 literal can contain - no quotes, spaces
+# or shell metacharacters - so the value can never break out into the command.
+function Test-NetTarget ($t) {
+    if ([string]::IsNullOrWhiteSpace($t)) { return $false }
+    $t = $t.Trim()
+    ($t.Length -le 253) -and ($t -match '^[A-Za-z0-9._:\-]+$')
+}
+
 function Get-FolderSizeMB ($path) {
     if (-not (Test-Path $path)) { return 0 }
     [math]::Round((Get-ChildItem $path -Recurse -Force -ErrorAction SilentlyContinue |
@@ -249,7 +258,10 @@ function Get-BitLockerInfo {
             }
         }
     } catch {}
-    ,$out
+    # Return the array as-is. Callers wrap with @(...) where they need array
+    # semantics; using a unary-comma here wrapped an *empty* result in an extra
+    # layer, so a machine with no readable volumes counted as 1 in the summary.
+    $out
 }
 
 function Get-PendingReboot {
@@ -1142,17 +1154,20 @@ function Invoke-LongOp {
 # ------ wire: network ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
 (& $ctl "btnPing").Add_Click({
-    $t = (& $ctl "netTarget").Text; $o = & $ctl "netOut"
-    Invoke-LongOp -Command "ping -n 4 '$t'" -OutBox $o -Label "Ping $t"
+    $t = (& $ctl "netTarget").Text.Trim(); $o = & $ctl "netOut"
+    if (-not (Test-NetTarget $t)) { Set-Status "Invalid target - use a host name or IP (letters, digits, . : -)"; return }
+    Invoke-LongOp -Command "ping -n 4 $t" -OutBox $o -Label "Ping $t"
 })
 (& $ctl "btnTrace").Add_Click({
-    $t = (& $ctl "netTarget").Text; $o = & $ctl "netOut"
-    Invoke-LongOp -Command "tracert '$t'" -OutBox $o -Label "Traceroute $t"
+    $t = (& $ctl "netTarget").Text.Trim(); $o = & $ctl "netOut"
+    if (-not (Test-NetTarget $t)) { Set-Status "Invalid target - use a host name or IP (letters, digits, . : -)"; return }
+    Invoke-LongOp -Command "tracert $t" -OutBox $o -Label "Traceroute $t"
 })
 (& $ctl "btnDns").Add_Click({
-    $t = (& $ctl "netTarget").Text; $o = & $ctl "netOut"
+    $t = (& $ctl "netTarget").Text.Trim(); $o = & $ctl "netOut"
+    if (-not (Test-NetTarget $t)) { Set-Status "Invalid target - use a host name or IP (letters, digits, . : -)"; return }
     $o.AppendText("`r`n=== DNS Lookup $t ===`r`n")
-    try { (Resolve-DnsName $t -ErrorAction Stop | Out-String) | ForEach-Object { $o.AppendText($_) } }
+    try { (Resolve-DnsName -Name $t -ErrorAction Stop | Out-String) | ForEach-Object { $o.AppendText($_) } }
     catch { $o.AppendText("No result: $($_.Exception.Message)`r`n") }
     $o.ScrollToEnd()
 })
@@ -1583,20 +1598,32 @@ function Load-StartupItems {
 })
 
 (& $ctl "btnCollect").Add_Click({
+    $btn = & $ctl "btnCollect"
+    $btn.IsEnabled = $false   # guard against re-entrant clicks while collecting
     Set-Status "Collecting full diagnostics..."
-    (& $ctl "reportOut").Text = "Collecting full diagnostics (system, enrollment, BitLocker, updates, disk health, problem devices, crashes)...`r`n"
-    Collect-FullDiagnostics
-    $d = $script:DIAG
-    $o = & $ctl "reportOut"
-    $o.AppendText("Done at $($d.CollectedAt.ToString('HH:mm:ss')).`r`n`r`n")
-    $o.AppendText("  Azure AD joined : $($d.Enrollment.AzureAdJoined)`r`n")
-    $o.AppendText("  Reboot pending  : $(if($d.PendingReboot.Pending){'YES'}else{'No'})`r`n")
-    $o.AppendText("  BitLocker vols  : $($d.BitLocker.Count)`r`n")
-    $o.AppendText("  Update failures : $($d.Updates.Failures.Count)`r`n")
-    $o.AppendText("  Problem devices : $($d.ProblemDevices.Count)`r`n")
-    $o.AppendText("  Crash records   : $($d.Crashes.Count)`r`n`r`n")
-    $o.AppendText("Now click 'Generate HTML Report' for the full document, or 'Copy Summary' for a ticket paste.`r`n")
-    Set-Status "Diagnostics collected"
+    (& $ctl "reportOut").Text = "Collecting full diagnostics (system, enrollment, BitLocker, updates, disk health, problem devices, crashes)...`r`nThe window may pause for a few seconds while the event logs are read.`r`n"
+    # Defer the (synchronous, event-log-heavy) collection so the status text and
+    # disabled button paint first instead of the window appearing frozen.
+    $win.Dispatcher.BeginInvoke([System.Windows.Threading.DispatcherPriority]::Background, [action]{
+        try {
+            Collect-FullDiagnostics
+            $d = $script:DIAG
+            $o = & $ctl "reportOut"
+            $o.AppendText("Done at $($d.CollectedAt.ToString('HH:mm:ss')).`r`n`r`n")
+            $o.AppendText("  Azure AD joined : $($d.Enrollment.AzureAdJoined)`r`n")
+            $o.AppendText("  Reboot pending  : $(if($d.PendingReboot.Pending){'YES'}else{'No'})`r`n")
+            $o.AppendText("  BitLocker vols  : $($d.BitLocker.Count)`r`n")
+            $o.AppendText("  Update failures : $($d.Updates.Failures.Count)`r`n")
+            $o.AppendText("  Problem devices : $($d.ProblemDevices.Count)`r`n")
+            $o.AppendText("  Crash records   : $($d.Crashes.Count)`r`n`r`n")
+            $o.AppendText("Now click 'Generate HTML Report' for the full document, or 'Copy Summary' for a ticket paste.`r`n")
+            Set-Status "Diagnostics collected"
+        } catch {
+            Set-Status "Collect failed: $($_.Exception.Message)"
+        } finally {
+            $btn.IsEnabled = $true
+        }
+    }) | Out-Null
 })
 
 (& $ctl "btnCopySummary").Add_Click({

@@ -122,7 +122,7 @@ function New-ItmtHtmlReport ($D) {
         if ($diag.DiskHealth -and @($diag.DiskHealth).Count) {
             $dh = (@($diag.DiskHealth) | ForEach-Object {
                 $hc = if ("$($_.Health)" -eq "Healthy" -or "$($_.Health)" -eq "OK") {'ok'} else {'crit'}
-                "<tr><td>$($_.Disk)</td><td>$($_.Media)</td><td><span class='pill $hc'>$($_.Health)</span></td><td>$($_.'Size(GB)') GB</td></tr>" }) -join "`n"
+                "<tr><td>$(_enc $_.Disk)</td><td>$(_enc $_.Media)</td><td><span class='pill $hc'>$(_enc $_.Health)</span></td><td>$($_.'Size(GB)') GB</td></tr>" }) -join "`n"
             $diagBlock += "<div class='card'><h2>Disk Health (SMART)</h2><table><tr><th>Disk</th><th>Media</th><th>Health</th><th>Size</th></tr>$dh</table></div>"
         }
         if ($diag.ProblemDevices -and @($diag.ProblemDevices).Count) {
@@ -146,7 +146,7 @@ function New-ItmtHtmlReport ($D) {
 
     @"
 <!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>
-<title>ITMT Report - $($s.Hostname)</title>
+<title>ITMT Report - $(_enc $s.Hostname)</title>
 <style>
 :root{--bg:#0e1016;--panel:#171a23;--line:#262b3a;--txt:#e6e9ef;--muted:#9aa3b5;--accent:#4f8ef7;
 --ok:#3fb978;--warn:#e0a83a;--crit:#e0564f;--barbg:#0b0d13}
@@ -192,7 +192,7 @@ tr:last-child td{border-bottom:none}
 
 <div class='hdr'>
   <h1>ITMT <b>$ed</b> &middot; System Report</h1>
-  <div class='meta'><span>Host <b>$($s.Hostname)</b></span><span>User <b>$($s.User)</b></span><span>Model <b>$($s.Model)</b></span><span>Generated <b>$now</b></span></div>
+  <div class='meta'><span>Host <b>$(_enc $s.Hostname)</b></span><span>User <b>$(_enc $s.User)</b></span><span>Model <b>$(_enc $s.Model)</b></span><span>Generated <b>$now</b></span></div>
 </div>
 
 $kpis
@@ -201,11 +201,11 @@ $ticketBlock
 
 <div class='grid2'>
   <div class='card'><h2>System</h2>
-    <div class='kv'><span class='k'>Operating system</span><span>$($s.OS)</span></div>
-    <div class='kv'><span class='k'>BIOS</span><span>$($s.BIOS)</span></div>
-    <div class='kv'><span class='k'>CPU</span><span>$($s.CPU)</span></div>
-    <div class='kv'><span class='k'>Cores</span><span>$($s.Cores)</span></div>
-    <div class='kv'><span class='k'>Domain</span><span>$($s.Domain)</span></div>
+    <div class='kv'><span class='k'>Operating system</span><span>$(_enc $s.OS)</span></div>
+    <div class='kv'><span class='k'>BIOS</span><span>$(_enc $s.BIOS)</span></div>
+    <div class='kv'><span class='k'>CPU</span><span>$(_enc $s.CPU)</span></div>
+    <div class='kv'><span class='k'>Cores</span><span>$(_enc $s.Cores)</span></div>
+    <div class='kv'><span class='k'>Domain</span><span>$(_enc $s.Domain)</span></div>
     <div class='kv'><span class='k'>Admin rights</span><span>$(if($s.IsAdmin){"<span class='pill ok'>Yes</span>"}else{"<span class='pill mut'>No</span>"})</span></div>
   </div>
   <div class='card'><h2>Disk Space</h2>$diskBars</div>

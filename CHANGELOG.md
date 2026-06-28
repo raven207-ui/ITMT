@@ -6,6 +6,25 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [2026-06-29]  (security fixes)
+
+### Fixed
+- `[Enterprise GUI]` `[Personal GUI]` **Command injection** in Network ping / traceroute / DNS:
+  `netTarget` text was interpolated directly into the `Invoke-LongOp` command string and executed
+  via `AddScript`. PoC confirmed arbitrary PowerShell ran; elevated = RCE as admin.
+  Added `Test-NetTarget` validator (allows only `[A-Za-z0-9._:\-]`, ≤253 chars); ping/tracert
+  now receive the target as a bare validated token; `Resolve-DnsName -Name $t` (positional arg
+  with a leading `-` would have been parsed as a flag).
+- `[Enterprise GUI]` `[Personal GUI]` **HTML injection** in the shared report: `itmt-lib.ps1`
+  now wraps all WMI-sourced identity fields (hostname, user, model, OS, BIOS, CPU, domain, disk
+  names) in `_enc()` before interpolating into the HTML template.
+- `[Enterprise GUI]` `Get-BitLockerInfo` returned `,$out` (unary-comma wrap), causing the Collect
+  summary to print "BitLocker vols : 1" on machines with no readable volumes. Returns bare `$out`;
+  callers use `@(...)` where array semantics are needed.
+- `[Enterprise GUI]` **Collect Full Diagnostics** froze the UI (~6 s reading event logs): deferred
+  via `Dispatcher.BeginInvoke(Background)` with a button disabled/re-enabled guard against
+  re-entrant clicks.
+
 ## [2026-06-11]  (repo cleanup + downloadable packages)
 
 ### Added
