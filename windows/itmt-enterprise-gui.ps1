@@ -7,7 +7,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
 # Shared renderers (report + ticket summary). Lives next to this script.
 . (Join-Path $PSScriptRoot "itmt-lib.ps1")
 
-$VERSION   = "4.2"
+$VERSION   = "4.3"
 $MODE      = "Enterprise GUI"
 
 # ------ design tokens (shared by GUI + report) --------------------------------
@@ -742,6 +742,9 @@ function Build-ReportData ($ticket, $notes) {
             <Button x:Name="btnCrashHist"  Style="{StaticResource Action}" Content="Crash History"/>
             <Button x:Name="btnTopProc"   Style="{StaticResource Ghost}"  Content="Top Processes"/>
             <Button x:Name="btnSoftware"  Style="{StaticResource Ghost}"  Content="Installed Software"/>
+            <TextBlock Text="Filter:" VerticalAlignment="Center" Margin="14,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
+            <TextBox x:Name="healthFilter" Width="200" Height="30" VerticalContentAlignment="Center"
+                     ToolTip="Filters the rows of the list views (software, processes, GPU, disk, devices, crashes)."/>
           </WrapPanel>
           <Grid Grid.Row="2">
             <TextBox x:Name="healthOut" FontFamily="Consolas" FontSize="12" IsReadOnly="True"
@@ -875,6 +878,8 @@ function Build-ReportData ($ticket, $notes) {
           <DockPanel Grid.Row="3" Margin="0,0,0,8" LastChildFill="False">
             <TextBlock Text="Startup Manager" DockPanel.Dock="Left" VerticalAlignment="Center"
                        Foreground="{DynamicResource TextPrimary}" FontWeight="SemiBold" FontSize="15"/>
+            <TextBox x:Name="startupFilter" DockPanel.Dock="Left" Width="180" Height="28" Margin="14,0,0,0"
+                     VerticalContentAlignment="Center" ToolTip="Filter startup entries by name, location or command."/>
             <Button x:Name="btnStartupEnable"  Style="{StaticResource Ghost}"  Content="Enable Selected"  DockPanel.Dock="Right"/>
             <Button x:Name="btnStartupDisable" Style="{StaticResource Action}" Content="Disable Selected" DockPanel.Dock="Right"/>
             <Button x:Name="btnStartupLoad"    Style="{StaticResource Ghost}"  Content="Load"             DockPanel.Dock="Right"/>
@@ -937,6 +942,39 @@ $pages = @{
     Device    = & $ctl "pgDevice";    Services = & $ctl "pgServices"; Logs  = & $ctl "pgLogs"
     Repair    = & $ctl "pgRepair";    Cleanup = & $ctl "pgCleanup";  Report = & $ctl "pgReport"
     Optimize  = & $ctl "pgOptimize";  Printers = & $ctl "pgPrinters"
+}
+
+# ------ grid detail: full-text hover tooltips + hidden helper columns ----------------------------------------------------------------------------------------------------------------------------------------------
+# Grid cells are single-line for scannability, so long/multi-line values get
+# clipped. Enable-GridDetail gives every row a wrapped tooltip with the full
+# text of all its fields (plus the original multi-line message via a hidden
+# "_Full" property), and keeps any "_"-prefixed helper columns out of the grid.
+function Enable-GridDetail ($grid) {
+    $grid.add_AutoGeneratingColumn({ param($s,$e)
+        if ($e.PropertyName -like '_*') { $e.Cancel = $true }
+    })
+    $grid.add_LoadingRow({ param($s,$e)
+        try {
+            $it = $e.Row.Item
+            if (-not $it) { return }
+            $full  = $it.PSObject.Properties['_Full']
+            $lines = @()
+            foreach ($p in $it.PSObject.Properties) {
+                if ($p.Name -like '_*') { continue }
+                if ($full -and $p.Name -in @('Message','Info','Detail')) { continue }  # shown in full below
+                $lines += ("{0}: {1}" -f $p.Name, $p.Value)
+            }
+            $text = $lines -join "`r`n"
+            if ($full -and $full.Value) { $text = ($text + "`r`n`r`n" + [string]$full.Value).Trim() }
+            if ([string]::IsNullOrWhiteSpace($text)) { $e.Row.ToolTip = $null; return }
+            $tb = New-Object System.Windows.Controls.TextBlock
+            $tb.Text = $text; $tb.TextWrapping = 'Wrap'; $tb.MaxWidth = 620
+            $e.Row.ToolTip = $tb
+        } catch {}
+    })
+}
+foreach ($gn in 'healthGrid','deviceGrid','svcGrid','printerGrid','logGrid','startupGrid') {
+    $g = & $ctl $gn; if ($g) { Enable-GridDetail $g }
 }
 
 # ------ UI helpers ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -1193,7 +1231,23 @@ function Show-HealthText ($text) {
 }
 function Show-HealthGrid ($data) {
     (& $ctl "healthOut").Visibility = "Collapsed"; (& $ctl "healthKvScroll").Visibility = "Collapsed"
-    $g = & $ctl "healthGrid"; $g.Visibility = "Visible"; $g.ItemsSource = @($data)
+    (& $ctl "healthGrid").Visibility = "Visible"
+    $script:healthData = @($data)
+    Apply-HealthFilter
+}
+# Live filter over whatever list view is currently shown in the health grid.
+function Apply-HealthFilter {
+    $grid = & $ctl "healthGrid"
+    if ($grid.Visibility -ne 'Visible') { return }
+    $f = (& $ctl "healthFilter").Text
+    if ([string]::IsNullOrWhiteSpace($f)) {
+        $grid.ItemsSource = @($script:healthData)
+    } else {
+        $grid.ItemsSource = @($script:healthData | Where-Object {
+            $o = $_
+            @($o.PSObject.Properties | Where-Object { $_.Name -notlike '_*' -and $_.Value -and $_.Value.ToString() -like "*$f*" }).Count -gt 0
+        })
+    }
 }
 function Show-HealthKv ($cards) { Show-KvCards "healthKvScroll" "healthKv" "healthOut" "healthGrid" $cards }
 
@@ -1273,6 +1327,7 @@ function Show-HealthKv ($cards) { Show-KvCards "healthKvScroll" "healthKv" "heal
     else { Show-HealthGrid $c }
     Set-Status "Ready"
 })
+(& $ctl "healthFilter").Add_TextChanged({ Apply-HealthFilter })
 
 # ------ wire: device and compliance -----------------------------------------------------------
 
@@ -1438,15 +1493,15 @@ function Apply-LogFilter {
     $idx = (& $ctl "logType").SelectedIndex
     Set-Status "Loading logs..."
     $data = switch ($idx) {
-        0 { Get-EventLog -LogName System -EntryType Error -Newest 50 | Select-Object TimeGenerated, Source, EventID, Message }
-        1 { Get-EventLog -LogName Application -EntryType Error -Newest 50 | Select-Object TimeGenerated, Source, EventID, Message }
-        2 { Get-EventLog -LogName System -EntryType Warning -Newest 30 | Select-Object TimeGenerated, Source, EventID, Message }
+        0 { Get-EventLog -LogName System -EntryType Error -Newest 50 | Select-Object TimeGenerated, Source, EventID, @{N='Message';E={($_.Message -replace '\s+',' ').Trim()}}, @{N='_Full';E={$_.Message}} }
+        1 { Get-EventLog -LogName Application -EntryType Error -Newest 50 | Select-Object TimeGenerated, Source, EventID, @{N='Message';E={($_.Message -replace '\s+',' ').Trim()}}, @{N='_Full';E={$_.Message}} }
+        2 { Get-EventLog -LogName System -EntryType Warning -Newest 30 | Select-Object TimeGenerated, Source, EventID, @{N='Message';E={($_.Message -replace '\s+',' ').Trim()}}, @{N='_Full';E={$_.Message}} }
         3 { Get-WinEvent -FilterHashtable @{LogName="Security";Id=4625} -MaxEvents 50 -ErrorAction SilentlyContinue |
-              Select-Object TimeCreated, @{N="Info";E={$_.Message.Substring(0,[Math]::Min(200,$_.Message.Length))}} }
+              Select-Object TimeCreated, @{N="Info";E={$m=($_.Message -replace '\s+',' ').Trim(); $m.Substring(0,[Math]::Min(200,$m.Length))}}, @{N='_Full';E={$_.Message}} }
         4 { Get-WinEvent -FilterHashtable @{LogName="System";Id=@(41,1001)} -MaxEvents 20 -ErrorAction SilentlyContinue |
-              Select-Object TimeCreated, Id, ProviderName, @{N="Message";E={$_.Message.Substring(0,[Math]::Min(200,$_.Message.Length))}} }
+              Select-Object TimeCreated, Id, ProviderName, @{N="Message";E={$m=($_.Message -replace '\s+',' ').Trim(); $m.Substring(0,[Math]::Min(200,$m.Length))}}, @{N='_Full';E={$_.Message}} }
         5 { Get-WinEvent -FilterHashtable @{LogName="Application";Id=1000} -MaxEvents 30 -ErrorAction SilentlyContinue |
-              Select-Object TimeCreated, @{N="Application";E={$_.Properties[0].Value}}, @{N="Module";E={$_.Properties[3].Value}} }
+              Select-Object TimeCreated, @{N="Application";E={$_.Properties[0].Value}}, @{N="Module";E={$_.Properties[3].Value}}, @{N='_Full';E={$_.Message}} }
     }
     $script:logData = @($data)
     Apply-LogFilter
@@ -1518,10 +1573,23 @@ foreach ($op in $repairOps) {
 
 function Load-StartupItems {
     $script:startupItems = @(Get-StartupItems)
-    (& $ctl "startupGrid").ItemsSource = $script:startupItems
+    Apply-StartupFilter
     $en = @($script:startupItems | Where-Object Status -eq 'Enabled').Count
     Set-Status "Startup items: $(@($script:startupItems).Count) ($en enabled)"
 }
+function Apply-StartupFilter {
+    $grid = & $ctl "startupGrid"
+    $f = (& $ctl "startupFilter").Text
+    if ([string]::IsNullOrWhiteSpace($f)) {
+        $grid.ItemsSource = @($script:startupItems)
+    } else {
+        $grid.ItemsSource = @($script:startupItems | Where-Object {
+            $o = $_
+            @($o.PSObject.Properties | Where-Object { $_.Name -notlike '_*' -and $_.Value -and $_.Value.ToString() -like "*$f*" }).Count -gt 0
+        })
+    }
+}
+(& $ctl "startupFilter").Add_TextChanged({ Apply-StartupFilter })
 
 (& $ctl "btnTriage").Add_Click({
     Set-Status "Running slowness triage..."

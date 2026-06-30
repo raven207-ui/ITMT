@@ -6,6 +6,24 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Enterprise GUI v4.3 / Personal GUI v1.1] - 2026-06-30  (log readability + grid tooltips + filters)
+
+### Fixed
+- `[Enterprise GUI]` `[Personal GUI]` **Logs & Events** multi-line event messages rendered garbled in
+  the single-line grid rows. Messages are now collapsed to a clean single line for the column
+  (`-replace '\s+',' '`, consistent with the Updates/Crashes paths), and the read is null-safe -
+  the old `$_.Message.Substring()` threw on events with no message.
+
+### Added
+- `[Enterprise GUI]` `[Personal GUI]` **Full-text hover tooltips on every grid.** Each row shows a
+  wrapped tooltip listing all its fields; log rows additionally carry the **original multi-line event
+  message** (hidden `_Full` field) so the complete text is readable on hover while the column stays
+  single-line. New reusable `Enable-GridDetail` helper also keeps `_`-prefixed helper columns out of
+  the auto-generated grids.
+- `[Enterprise GUI]` `[Personal GUI]` **Live filter on the System Health list views** (Installed
+  Software, Top Processes, GPU, Disk Health, Problem Devices, Crashes; plus Env Vars on Personal) and
+  on the **Startup Manager** grid. Services, Apps and Logs already had filters.
+
 ## [2026-06-29]  (security fixes)
 
 ### Fixed
