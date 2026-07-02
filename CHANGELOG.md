@@ -6,6 +6,30 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Enterprise GUI v4.5] - 2026-07-03  (robustness + review cleanups)
+
+### Fixed
+- `[Enterprise GUI]` **Global Stop** - the cancel button used to live only on the Network tab, so a
+  long `DISM`/`SFC` started from System Repair couldn't be stopped without leaving the tab. Added a
+  **Stop Task** button to the top bar (shown from any tab while a task runs); both stop affordances
+  are driven by one `Set-JobRunning` helper.
+- `[Enterprise GUI]` **Resilient system reads** - `Get-SystemSummary` now guards each CIM call, so a
+  broken WMI repository degrades to "unavailable" per field instead of throwing and breaking the
+  dashboard / report / Collect.
+- `[Enterprise GUI]` **Friendly failure if `itmt-lib.ps1` is missing** - a clear message box + clean
+  exit instead of a raw PowerShell error (common with a half-extracted package).
+
+### Changed
+- `[Enterprise GUI]` `[lib]` Refactor (no behaviour change): pure helpers `Get-MetricLevel`,
+  `Test-NetTarget` and new `ConvertTo-PingCount` moved into `itmt-lib.ps1` so they are unit-tested;
+  the ping handler now uses `ConvertTo-PingCount`. Health/Device pane-swappers collapsed onto a
+  single `Show-InfoPane` core (removes ~20 lines of duplicated visibility toggling).
+
+### Tests
+- `tests/run-tests.ps1` grew from 27 to **51 assertions** - added coverage for `Get-MetricLevel`
+  thresholds, `Test-NetTarget` (accepts IPv4/FQDN/IPv6; rejects metachars, spaces, sub-expressions,
+  over-long input), and `ConvertTo-PingCount` (bounds + injection payloads).
+
 ## [Enterprise GUI v4.4] - 2026-07-02  (network tab power-ups + long-op cancel)
 
 ### Added

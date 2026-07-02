@@ -4,28 +4,27 @@
 
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml | Out-Null
 
-# Shared renderers (report + ticket summary). Lives next to this script.
-. (Join-Path $PSScriptRoot "itmt-lib.ps1")
+# Shared renderers + pure helpers. Lives next to this script; fail clearly if absent.
+$libPath = Join-Path $PSScriptRoot "itmt-lib.ps1"
+if (-not (Test-Path $libPath)) {
+    [System.Windows.MessageBox]::Show(
+        "Required file not found:`r`n$libPath`r`n`r`nITMT needs itmt-lib.ps1 next to this script. Re-extract the full package and try again.",
+        "ITMT - missing file", "OK", "Error") | Out-Null
+    exit 1
+}
+. $libPath
 
-$VERSION   = "4.4"
+$VERSION   = "4.5"
 $MODE      = "Enterprise GUI"
 
 # ------ design tokens (shared by GUI + report) --------------------------------
-# Metric thresholds: returns 'ok' | 'warn' | 'crit' for a value, per the spec.
+# Get-MetricLevel (threshold classifier) now lives in itmt-lib.ps1 so it can be
+# unit-tested; it is available here because the lib is dot-sourced above.
 $script:THEME = @{
     Accent   = '#4F8EF7'
     Ok       = '#2D9D78'; Warn = '#C08A1E'; Crit = '#D45B53'; Muted = '#6B7280'
     CardBg   = '#FFFFFF'; CardBorder = '#E6E8EC'; Divider = '#ECEEF1'
     TextPrim = '#1F2937'; TextMute = '#6B7280'; ContentBg = '#F4F5F7'
-}
-function Get-MetricLevel ([double]$value, [string]$kind) {
-    switch ($kind) {
-        'ram'        { if ($value -ge 90) {'crit'} elseif ($value -ge 70) {'warn'} else {'ok'} }
-        'diskUsed'   { if ($value -ge 95) {'crit'} elseif ($value -ge 80) {'warn'} else {'ok'} }
-        'batHealth'  { if ($value -lt 50) {'crit'} elseif ($value -le 80) {'warn'} else {'ok'} }
-        'batCharge'  { if ($value -lt 20) {'crit'} elseif ($value -le 50) {'warn'} else {'ok'} }
-        default      { 'ok' }
-    }
 }
 function Get-LevelColor ([string]$level) {
     switch ($level) { 'crit' {$script:THEME.Crit} 'warn' {$script:THEME.Warn} default {$script:THEME.Ok} }
@@ -101,14 +100,8 @@ function Test-IsAdmin {
         [Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
-# Validate a user-supplied network target (ping/traceroute/DNS). Allows only the
-# characters a hostname, FQDN or IPv4/IPv6 literal can contain - no quotes, spaces
-# or shell metacharacters - so the value can never break out into the command.
-function Test-NetTarget ($t) {
-    if ([string]::IsNullOrWhiteSpace($t)) { return $false }
-    $t = $t.Trim()
-    ($t.Length -le 253) -and ($t -match '^[A-Za-z0-9._:\-]+$')
-}
+# Test-NetTarget (network-target validator) and ConvertTo-PingCount now live in
+# itmt-lib.ps1 (dot-sourced above) so they can be unit-tested.
 
 function Get-FolderSizeMB ($path) {
     if (-not (Test-Path $path)) { return 0 }
@@ -142,28 +135,36 @@ function Remove-ThumbnailCache {
 }
 
 function Get-SystemSummary {
-    $cs   = Get-CimInstance Win32_ComputerSystem
-    $os   = Get-CimInstance Win32_OperatingSystem
-    $cpu  = Get-CimInstance Win32_Processor | Select-Object -First 1
-    $bios = Get-CimInstance Win32_BIOS
-    $totalRam = [math]::Round($os.TotalVisibleMemorySize / 1MB, 1)
-    $freeRam  = [math]::Round($os.FreePhysicalMemory / 1MB, 1)
-    $usedRam  = [math]::Round($totalRam - $freeRam, 1)
-    $ramPct   = [math]::Round(($usedRam / $totalRam) * 100, 0)
-    $uptime   = (Get-Date) - $os.LastBootUpTime
+    # Each CIM read is guarded so a broken WMI repository degrades to "unavailable"
+    # per field instead of throwing and taking down the dashboard / report / collect.
+    $cs   = try { Get-CimInstance Win32_ComputerSystem -ErrorAction Stop } catch { $null }
+    $os   = try { Get-CimInstance Win32_OperatingSystem -ErrorAction Stop } catch { $null }
+    $cpu  = try { Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1 } catch { $null }
+    $bios = try { Get-CimInstance Win32_BIOS -ErrorAction Stop } catch { $null }
+    if ($os) {
+        $totalRam  = [math]::Round($os.TotalVisibleMemorySize / 1MB, 1)
+        $freeRam   = [math]::Round($os.FreePhysicalMemory / 1MB, 1)
+        $usedRam   = [math]::Round($totalRam - $freeRam, 1)
+        $ramPct    = if ($totalRam -gt 0) { [math]::Round(($usedRam / $totalRam) * 100, 0) } else { 0 }
+        $uptime    = (Get-Date) - $os.LastBootUpTime
+        $uptimeStr = "$($uptime.Days)d $($uptime.Hours)h $($uptime.Minutes)m"
+        $lastBoot  = $os.LastBootUpTime
+    } else {
+        $totalRam = 0; $usedRam = 0; $ramPct = 0; $uptimeStr = 'unavailable'; $lastBoot = $null
+    }
     [PSCustomObject]@{
-        Hostname  = $cs.Name
-        Model     = "$($cs.Manufacturer) $($cs.Model)"
-        OS        = "$($os.Caption) ($($os.Version))"
-        BIOS      = "$($bios.Manufacturer) v$($bios.SMBIOSBIOSVersion)"
-        Domain    = $cs.Domain
-        CPU       = $cpu.Name
-        Cores     = "$($cpu.NumberOfCores)C / $($cpu.NumberOfLogicalProcessors)T"
+        Hostname  = if ($cs)   { $cs.Name } else { $env:COMPUTERNAME }
+        Model     = if ($cs)   { "$($cs.Manufacturer) $($cs.Model)" } else { 'unavailable' }
+        OS        = if ($os)   { "$($os.Caption) ($($os.Version))" } else { 'unavailable' }
+        BIOS      = if ($bios) { "$($bios.Manufacturer) v$($bios.SMBIOSBIOSVersion)" } else { 'unavailable' }
+        Domain    = if ($cs)   { $cs.Domain } else { 'unavailable' }
+        CPU       = if ($cpu)  { $cpu.Name } else { 'unavailable' }
+        Cores     = if ($cpu)  { "$($cpu.NumberOfCores)C / $($cpu.NumberOfLogicalProcessors)T" } else { 'n/a' }
         RamTotal  = $totalRam
         RamUsed   = $usedRam
         RamPct    = $ramPct
-        Uptime    = "$($uptime.Days)d $($uptime.Hours)h $($uptime.Minutes)m"
-        LastBoot  = $os.LastBootUpTime
+        Uptime    = $uptimeStr
+        LastBoot  = $lastBoot
         User      = $env:USERNAME
         IsAdmin   = (Test-IsAdmin)
     }
@@ -701,6 +702,8 @@ function Build-ReportData ($ticket, $notes) {
             <TextBlock x:Name="pageTitle" Text="Dashboard" DockPanel.Dock="Left" VerticalAlignment="Center"
                        FontSize="18" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}"/>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+              <Button x:Name="btnTopStop"    Style="{StaticResource Danger}" Content="Stop Task" Margin="0,0,8,0" Visibility="Collapsed"
+                      ToolTip="Cancel the running background task (SFC/DISM/ping, etc.)."/>
               <Button x:Name="btnTopRefresh" Style="{StaticResource Ghost}"  Content="Refresh" Margin="0,0,8,0"/>
               <Button x:Name="btnTopExport"  Style="{StaticResource Action}" Content="Export Report" Margin="0"/>
             </StackPanel>
@@ -1133,13 +1136,26 @@ function Add-KvRow ($stack, $key, $value, $level) {
     $stack.Children.Add($wrap) | Out-Null
 }
 
+# Show exactly one of a page's three info panes (text / grid / kv), collapsing
+# the others. Relies on the naming convention <prefix>Out / <prefix>Grid /
+# <prefix>KvScroll / <prefix>Kv shared by the Health and Device pages.
+function Show-InfoPane ($prefix, $mode) {
+    (& $ctl "${prefix}Out").Visibility      = if ($mode -eq 'Text') { 'Visible' } else { 'Collapsed' }
+    (& $ctl "${prefix}Grid").Visibility     = if ($mode -eq 'Grid') { 'Visible' } else { 'Collapsed' }
+    (& $ctl "${prefix}KvScroll").Visibility = if ($mode -eq 'Kv')   { 'Visible' } else { 'Collapsed' }
+}
 # Render a set of KV cards into a page's KV host (hides that page's text/grid).
-function Show-KvCards ($scrollName, $hostName, $textName, $gridName, $cards) {
-    (& $ctl $textName).Visibility = "Collapsed"
-    (& $ctl $gridName).Visibility = "Collapsed"
-    $h = & $ctl $hostName; $h.Children.Clear()
+function Show-KvCards ($prefix, $cards) {
+    Show-InfoPane $prefix 'Kv'
+    $h = & $ctl "${prefix}Kv"; $h.Children.Clear()
     foreach ($c in $cards) { $h.Children.Add($c) | Out-Null }
-    (& $ctl $scrollName).Visibility = "Visible"
+}
+
+# Toggle every Stop affordance at once: the Network tab's Stop button and the
+# top-bar Stop (visible from any tab, so a Repair SFC/DISM can also be cancelled).
+function Set-JobRunning ([bool]$running) {
+    $sb = & $ctl "btnStop";    if ($sb) { $sb.IsEnabled = $running }
+    $tb = & $ctl "btnTopStop"; if ($tb) { $tb.Visibility = if ($running) { 'Visible' } else { 'Collapsed' } }
 }
 
 # Async runner for long ops (keeps UI responsive)
@@ -1148,7 +1164,7 @@ function Invoke-LongOp {
     if ($script:jobPs) { Set-Status "A task is already running - press Stop first"; return }
     $OutBox.AppendText("`r`n=== $Label ===`r`n")
     Set-Status "Running: $Label ..."
-    if ((& $ctl "btnStop")) { (& $ctl "btnStop").IsEnabled = $true }
+    Set-JobRunning $true
     $rs = [runspacefactory]::CreateRunspace(); $rs.Open()
     $ps = [powershell]::Create(); $ps.Runspace = $rs
     $ps.AddScript($Command) | Out-Null
@@ -1172,7 +1188,7 @@ function Invoke-LongOp {
             $script:jobPs.Dispose(); $script:jobRs.Close()
             $script:jobPs = $null
             $script:jobBox.AppendText("=== $($script:jobLabel) complete ===`r`n`r`n")
-            if ((& $ctl "btnStop")) { (& $ctl "btnStop").IsEnabled = $false }
+            Set-JobRunning $false
             Set-Status "Ready"
         }
     })
@@ -1200,7 +1216,7 @@ function Stop-LongOp {
         $script:jobBox.ScrollToEnd()
     }
     $script:jobPs = $null
-    if ((& $ctl "btnStop")) { (& $ctl "btnStop").IsEnabled = $false }
+    Set-JobRunning $false
     Set-Status "Stopped"
 }
 
@@ -1243,15 +1259,8 @@ function Resolve-NetTarget {
         Invoke-LongOp -Command "ping -t $t" -OutBox $o -Label "Ping $t (continuous)"
         return
     }
-    $n = 4
-    $raw = (& $ctl "netCount").Text.Trim()
-    if ($raw) {
-        $parsed = 0
-        if (-not ([int]::TryParse($raw, [ref]$parsed)) -or $parsed -lt 1 -or $parsed -gt 10000) {
-            Set-Status "Count must be a whole number 1-10000"; return
-        }
-        $n = $parsed
-    }
+    $n = ConvertTo-PingCount (& $ctl "netCount").Text
+    if ($null -eq $n) { Set-Status "Count must be a whole number 1-10000"; return }
     Invoke-LongOp -Command "ping -n $n $t" -OutBox $o -Label "Ping $t (x$n)"
 })
 (& $ctl "btnTrace").Add_Click({
@@ -1267,6 +1276,7 @@ function Resolve-NetTarget {
     $o.ScrollToEnd()
 })
 (& $ctl "btnStop").Add_Click({ Stop-LongOp })
+(& $ctl "btnTopStop").Add_Click({ Stop-LongOp })
 (& $ctl "btnReliability").Add_Click({
     try { Start-Process perfmon.exe -ArgumentList '/rel'; Set-Status "Launched Reliability Monitor" }
     catch { Set-Status "Could not launch Reliability Monitor: $($_.Exception.Message)" }
@@ -1291,13 +1301,9 @@ function Resolve-NetTarget {
 
 # ------ wire: health ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
-function Show-HealthText ($text) {
-    (& $ctl "healthGrid").Visibility = "Collapsed"; (& $ctl "healthKvScroll").Visibility = "Collapsed"
-    $b = & $ctl "healthOut"; $b.Visibility = "Visible"; $b.Text = $text
-}
+function Show-HealthText ($text) { Show-InfoPane 'health' 'Text'; (& $ctl "healthOut").Text = $text }
 function Show-HealthGrid ($data) {
-    (& $ctl "healthOut").Visibility = "Collapsed"; (& $ctl "healthKvScroll").Visibility = "Collapsed"
-    (& $ctl "healthGrid").Visibility = "Visible"
+    Show-InfoPane 'health' 'Grid'
     $script:healthData = @($data)
     Apply-HealthFilter
 }
@@ -1315,7 +1321,7 @@ function Apply-HealthFilter {
         })
     }
 }
-function Show-HealthKv ($cards) { Show-KvCards "healthKvScroll" "healthKv" "healthOut" "healthGrid" $cards }
+function Show-HealthKv ($cards) { Show-KvCards 'health' $cards }
 
 (& $ctl "btnBattery").Add_Click({
     $b = Get-BatteryInfo
@@ -1397,15 +1403,9 @@ function Show-HealthKv ($cards) { Show-KvCards "healthKvScroll" "healthKv" "heal
 
 # ------ wire: device and compliance -----------------------------------------------------------
 
-function Show-DeviceText ($text) {
-    (& $ctl "deviceGrid").Visibility = "Collapsed"; (& $ctl "deviceKvScroll").Visibility = "Collapsed"
-    $b = & $ctl "deviceOut"; $b.Visibility = "Visible"; $b.Text = $text
-}
-function Show-DeviceGrid ($data) {
-    (& $ctl "deviceOut").Visibility = "Collapsed"; (& $ctl "deviceKvScroll").Visibility = "Collapsed"
-    $g = & $ctl "deviceGrid"; $g.Visibility = "Visible"; $g.ItemsSource = @($data)
-}
-function Show-DeviceKv ($cards) { Show-KvCards "deviceKvScroll" "deviceKv" "deviceOut" "deviceGrid" $cards }
+function Show-DeviceText ($text) { Show-InfoPane 'device' 'Text'; (& $ctl "deviceOut").Text = $text }
+function Show-DeviceGrid ($data) { Show-InfoPane 'device' 'Grid'; (& $ctl "deviceGrid").ItemsSource = @($data) }
+function Show-DeviceKv ($cards)  { Show-KvCards 'device' $cards }
 
 (& $ctl "btnEnroll").Add_Click({
     Set-Status "Reading dsregcmd /status..."

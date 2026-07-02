@@ -25,6 +25,39 @@ function _bar ($pct, $cls) {
     "<div class='bar'><span class='$cls' style='width:$pct%'></span></div>"
 }
 
+# ---- pure helpers (shared by the GUIs; unit-tested in tests/run-tests.ps1) ----
+
+# Threshold classifier: returns 'ok' | 'warn' | 'crit' for a metric value.
+function Get-MetricLevel ([double]$value, [string]$kind) {
+    switch ($kind) {
+        'ram'        { if ($value -ge 90) {'crit'} elseif ($value -ge 70) {'warn'} else {'ok'} }
+        'diskUsed'   { if ($value -ge 95) {'crit'} elseif ($value -ge 80) {'warn'} else {'ok'} }
+        'batHealth'  { if ($value -lt 50) {'crit'} elseif ($value -le 80) {'warn'} else {'ok'} }
+        'batCharge'  { if ($value -lt 20) {'crit'} elseif ($value -le 50) {'warn'} else {'ok'} }
+        default      { 'ok' }
+    }
+}
+
+# Validate a user-supplied network target (ping/traceroute/DNS). Allows only the
+# characters a hostname, FQDN or IPv4/IPv6 literal can contain - no quotes, spaces
+# or shell metacharacters - so the value can never break out of the command string.
+function Test-NetTarget ($t) {
+    if ([string]::IsNullOrWhiteSpace($t)) { return $false }
+    $t = $t.Trim()
+    ($t.Length -le 253) -and ($t -match '^[A-Za-z0-9._:\-]+$')
+}
+
+# Parse a ping-count text box into a 1-10000 integer. Empty -> default 4.
+# Returns $null for non-numeric / out-of-range input (caller shows an error) so
+# the ping command can only ever contain a validated integer, never free text.
+function ConvertTo-PingCount ($text) {
+    $raw = "$text".Trim()
+    if (-not $raw) { return 4 }
+    $n = 0
+    if ([int]::TryParse($raw, [ref]$n) -and $n -ge 1 -and $n -le 10000) { return $n }
+    $null
+}
+
 function New-ItmtHtmlReport ($D) {
     $s    = $D.System
     $disk = @($D.Disk)

@@ -65,6 +65,36 @@ Has $m 'N/A'            "battery KPI shows N/A when no battery"
 Assert (-not $m.Contains('Device and Management')) "no device card when no enrollment/reboot"
 Assert (-not $m.Contains('Cleanup Performed'))      "no cleanup card when nothing cleaned"
 
+Write-Host "`nGet-MetricLevel (thresholds)" -ForegroundColor Cyan
+Assert ((Get-MetricLevel 95 'ram')      -eq 'crit') "ram >=90 is crit"
+Assert ((Get-MetricLevel 75 'ram')      -eq 'warn') "ram 70-89 is warn"
+Assert ((Get-MetricLevel 40 'ram')      -eq 'ok')   "ram <70 is ok"
+Assert ((Get-MetricLevel 96 'diskUsed') -eq 'crit') "disk >=95 is crit"
+Assert ((Get-MetricLevel 45 'batHealth')-eq 'crit') "battery health <50 is crit"
+Assert ((Get-MetricLevel 90 'batHealth')-eq 'ok')   "battery health >80 is ok"
+
+Write-Host "`nTest-NetTarget (network input validation)" -ForegroundColor Cyan
+Assert (Test-NetTarget '8.8.8.8')                 "accepts an IPv4 literal"
+Assert (Test-NetTarget 'server-01.contoso.com')   "accepts an FQDN"
+Assert (Test-NetTarget 'fe80::1')                 "accepts an IPv6 literal"
+Assert (-not (Test-NetTarget ''))                 "rejects empty"
+Assert (-not (Test-NetTarget '   '))              "rejects whitespace"
+Assert (-not (Test-NetTarget "a; rm -rf /"))      "rejects a shell metachar payload"
+Assert (-not (Test-NetTarget '8.8.8.8 -t'))       "rejects a target with an embedded space/flag"
+Assert (-not (Test-NetTarget "host`$(calc)"))     "rejects a subexpression payload"
+Assert (-not (Test-NetTarget ('a'*254)))          "rejects over-long input (>253)"
+
+Write-Host "`nConvertTo-PingCount (ping -n validation)" -ForegroundColor Cyan
+Assert ((ConvertTo-PingCount '')     -eq 4)    "empty defaults to 4"
+Assert ((ConvertTo-PingCount '  ')   -eq 4)    "whitespace defaults to 4"
+Assert ((ConvertTo-PingCount '10')   -eq 10)   "parses a valid integer"
+Assert ((ConvertTo-PingCount '1')    -eq 1)    "accepts the lower bound"
+Assert ((ConvertTo-PingCount '10000')-eq 10000) "accepts the upper bound"
+Assert ($null -eq (ConvertTo-PingCount '0'))     "rejects 0"
+Assert ($null -eq (ConvertTo-PingCount '10001')) "rejects over 10000"
+Assert ($null -eq (ConvertTo-PingCount 'abc'))   "rejects non-numeric"
+Assert ($null -eq (ConvertTo-PingCount '4; ping evil')) "rejects an injection payload"
+
 Write-Host "`nNew-ItmtTicketSummary" -ForegroundColor Cyan
 $t = New-ItmtTicketSummary $full
 Has $t '## IT Support Summary' "summary has heading"
