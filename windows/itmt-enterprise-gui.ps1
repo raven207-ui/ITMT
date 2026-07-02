@@ -7,7 +7,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
 # Shared renderers (report + ticket summary). Lives next to this script.
 . (Join-Path $PSScriptRoot "itmt-lib.ps1")
 
-$VERSION   = "4.3"
+$VERSION   = "4.4"
 $MODE      = "Enterprise GUI"
 
 # ------ design tokens (shared by GUI + report) --------------------------------
@@ -717,15 +717,25 @@ function Build-ReportData ($ticket, $notes) {
         <!-- Network -->
         <Grid x:Name="pgNetwork" Visibility="Collapsed">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-          <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">
+          <WrapPanel Grid.Row="1" Margin="0,0,0,10">
             <TextBlock Text="Target:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
-            <TextBox x:Name="netTarget" Width="220" Height="30" VerticalContentAlignment="Center" Text="8.8.8.8"/>
-            <Button x:Name="btnPing"  Style="{StaticResource Action}" Content="Ping" Margin="10,0,8,0"/>
+            <TextBox x:Name="netTarget" Width="200" Height="30" VerticalContentAlignment="Center" Text="8.8.8.8" Margin="0,0,10,8"/>
+            <TextBlock Text="Count:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
+            <TextBox x:Name="netCount" Width="52" Height="30" VerticalContentAlignment="Center" Text="4" Margin="0,0,10,8"
+                     ToolTip="Number of echo requests (ping -n), 1-10000. Ignored when Continuous is on."/>
+            <CheckBox x:Name="netCont" Content="Continuous (-t)" VerticalAlignment="Center" Margin="0,0,14,8"
+                      ToolTip="Ping until you press Stop (ping -t)."/>
+            <Button x:Name="btnPing"  Style="{StaticResource Action}" Content="Ping"/>
             <Button x:Name="btnTrace" Style="{StaticResource Action}" Content="Traceroute"/>
             <Button x:Name="btnDns"   Style="{StaticResource Action}" Content="DNS Lookup"/>
+            <Button x:Name="btnStop"  Style="{StaticResource Danger}" Content="Stop" IsEnabled="False"
+                    ToolTip="Stop the running network task (e.g. a continuous ping)."/>
             <Button x:Name="btnAdapters" Style="{StaticResource Ghost}" Content="Adapters"/>
             <Button x:Name="btnFlush" Style="{StaticResource Ghost}" Content="Flush DNS"/>
-          </StackPanel>
+            <Button x:Name="btnReliability" Style="{StaticResource Ghost}" Content="Reliability Monitor"
+                    ToolTip="Open Windows Reliability Monitor (perfmon /rel)."/>
+            <Button x:Name="btnNetClear" Style="{StaticResource Ghost}" Content="Clear"/>
+          </WrapPanel>
           <TextBox Grid.Row="2" x:Name="netOut" FontFamily="Consolas" FontSize="12" IsReadOnly="True"
                    VerticalScrollBarVisibility="Auto" Background="#0B0F19" Foreground="#D1FAE5" Padding="10"/>
         </Grid>
@@ -1135,9 +1145,10 @@ function Show-KvCards ($scrollName, $hostName, $textName, $gridName, $cards) {
 # Async runner for long ops (keeps UI responsive)
 function Invoke-LongOp {
     param([string]$Command, $OutBox, [string]$Label)
-    if ($script:jobPs) { Set-Status "A task is already running..."; return }
+    if ($script:jobPs) { Set-Status "A task is already running - press Stop first"; return }
     $OutBox.AppendText("`r`n=== $Label ===`r`n")
     Set-Status "Running: $Label ..."
+    if ((& $ctl "btnStop")) { (& $ctl "btnStop").IsEnabled = $true }
     $rs = [runspacefactory]::CreateRunspace(); $rs.Open()
     $ps = [powershell]::Create(); $ps.Runspace = $rs
     $ps.AddScript($Command) | Out-Null
@@ -1161,10 +1172,36 @@ function Invoke-LongOp {
             $script:jobPs.Dispose(); $script:jobRs.Close()
             $script:jobPs = $null
             $script:jobBox.AppendText("=== $($script:jobLabel) complete ===`r`n`r`n")
+            if ((& $ctl "btnStop")) { (& $ctl "btnStop").IsEnabled = $false }
             Set-Status "Ready"
         }
     })
     $script:jobTimer = $t; $t.Start()
+}
+
+# Cancel the running long op (used by the Network Stop button; also lets a
+# continuous ping -t be ended). Flushes any buffered output, then tears down the
+# runspace and clears the single-job slot so the next task can start.
+function Stop-LongOp {
+    if (-not $script:jobPs) { Set-Status "Nothing to stop"; return }
+    try { if ($script:jobTimer) { $script:jobTimer.Stop() } } catch {}
+    try { $script:jobPs.Stop() } catch {}
+    try {
+        while ($script:jobIdx -lt $script:jobOut.Count) {
+            $line = $script:jobOut[$script:jobIdx]
+            if ($null -ne $line) { $script:jobBox.AppendText($line.ToString() + "`r`n") }
+            $script:jobIdx++
+        }
+    } catch {}
+    try { $script:jobPs.Dispose() } catch {}
+    try { $script:jobRs.Close() } catch {}
+    if ($script:jobBox) {
+        $script:jobBox.AppendText("=== $($script:jobLabel) stopped ===`r`n`r`n")
+        $script:jobBox.ScrollToEnd()
+    }
+    $script:jobPs = $null
+    if ((& $ctl "btnStop")) { (& $ctl "btnStop").IsEnabled = $false }
+    Set-Status "Stopped"
 }
 
 # ------ wire: navigation ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -1191,24 +1228,53 @@ function Invoke-LongOp {
 
 # ------ wire: network ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
+# Return the validated target, or $null (and set status) if the box is empty/bad.
+function Resolve-NetTarget {
+    $t = (& $ctl "netTarget").Text.Trim()
+    if (-not (Test-NetTarget $t)) { Set-Status "Invalid target - use a host name or IP (letters, digits, . : -)"; return $null }
+    $t
+}
+
 (& $ctl "btnPing").Add_Click({
-    $t = (& $ctl "netTarget").Text.Trim(); $o = & $ctl "netOut"
-    if (-not (Test-NetTarget $t)) { Set-Status "Invalid target - use a host name or IP (letters, digits, . : -)"; return }
-    Invoke-LongOp -Command "ping -n 4 $t" -OutBox $o -Label "Ping $t"
+    $t = Resolve-NetTarget; if (-not $t) { return }
+    $o = & $ctl "netOut"
+    if ((& $ctl "netCont").IsChecked) {
+        # Continuous ping runs until Stop is pressed (ping -t never self-terminates).
+        Invoke-LongOp -Command "ping -t $t" -OutBox $o -Label "Ping $t (continuous)"
+        return
+    }
+    $n = 4
+    $raw = (& $ctl "netCount").Text.Trim()
+    if ($raw) {
+        $parsed = 0
+        if (-not ([int]::TryParse($raw, [ref]$parsed)) -or $parsed -lt 1 -or $parsed -gt 10000) {
+            Set-Status "Count must be a whole number 1-10000"; return
+        }
+        $n = $parsed
+    }
+    Invoke-LongOp -Command "ping -n $n $t" -OutBox $o -Label "Ping $t (x$n)"
 })
 (& $ctl "btnTrace").Add_Click({
-    $t = (& $ctl "netTarget").Text.Trim(); $o = & $ctl "netOut"
-    if (-not (Test-NetTarget $t)) { Set-Status "Invalid target - use a host name or IP (letters, digits, . : -)"; return }
-    Invoke-LongOp -Command "tracert $t" -OutBox $o -Label "Traceroute $t"
+    $t = Resolve-NetTarget; if (-not $t) { return }
+    Invoke-LongOp -Command "tracert $t" -OutBox (& $ctl "netOut") -Label "Traceroute $t"
 })
 (& $ctl "btnDns").Add_Click({
-    $t = (& $ctl "netTarget").Text.Trim(); $o = & $ctl "netOut"
-    if (-not (Test-NetTarget $t)) { Set-Status "Invalid target - use a host name or IP (letters, digits, . : -)"; return }
+    $t = Resolve-NetTarget; if (-not $t) { return }
+    $o = & $ctl "netOut"
     $o.AppendText("`r`n=== DNS Lookup $t ===`r`n")
     try { (Resolve-DnsName -Name $t -ErrorAction Stop | Out-String) | ForEach-Object { $o.AppendText($_) } }
     catch { $o.AppendText("No result: $($_.Exception.Message)`r`n") }
     $o.ScrollToEnd()
 })
+(& $ctl "btnStop").Add_Click({ Stop-LongOp })
+(& $ctl "btnReliability").Add_Click({
+    try { Start-Process perfmon.exe -ArgumentList '/rel'; Set-Status "Launched Reliability Monitor" }
+    catch { Set-Status "Could not launch Reliability Monitor: $($_.Exception.Message)" }
+})
+(& $ctl "btnNetClear").Add_Click({ (& $ctl "netOut").Clear() })
+# Grey out the count box while Continuous is on (the count is ignored then).
+(& $ctl "netCont").Add_Checked({   (& $ctl "netCount").IsEnabled = $false })
+(& $ctl "netCont").Add_Unchecked({ (& $ctl "netCount").IsEnabled = $true })
 (& $ctl "btnAdapters").Add_Click({
     $o = & $ctl "netOut"
     $o.AppendText("`r`n=== Network Adapters ===`r`n")
@@ -1654,14 +1720,21 @@ function Apply-StartupFilter {
 # ------ wire: report ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
 
-(& $ctl "btnGenReport").Add_Click({
-    $D = Build-ReportData (& $ctl "txtTicket").Text (& $ctl "txtNotes").Text
+# Build, save (Desktop) and open the HTML report; returns the saved path.
+# Shared by the Report tab's Generate button and the top-bar Export button.
+function Export-Report {
+    $D    = Build-ReportData (& $ctl "txtTicket").Text (& $ctl "txtNotes").Text
     $html = New-ItmtHtmlReport $D
     $path = "$env:USERPROFILE\Desktop\ITMT_Report_$(Get-Date -Format 'yyyyMMdd_HHmmss').html"
     $html | Set-Content -Path $path -Encoding UTF8
+    Start-Process $path
+    $path
+}
+
+(& $ctl "btnGenReport").Add_Click({
+    $path  = Export-Report
     $extra = if ($script:DIAG) { " (with full diagnostics)" } else { "" }
     (& $ctl "reportOut").Text = "Report saved$extra to:`r`n$path`r`n`r`nOpening in browser..."
-    Start-Process $path
     Set-Status "Report generated"
 })
 
@@ -1750,11 +1823,7 @@ function Apply-StartupFilter {
 })
 
 (& $ctl "btnTopExport").Add_Click({
-    $D = Build-ReportData (& $ctl "txtTicket").Text (& $ctl "txtNotes").Text
-    $html = New-ItmtHtmlReport $D
-    $path = "$env:USERPROFILE\Desktop\ITMT_Report_$(Get-Date -Format 'yyyyMMdd_HHmmss').html"
-    $html | Set-Content -Path $path -Encoding UTF8
-    Start-Process $path
+    Export-Report | Out-Null
     Set-Status "Report exported to Desktop"
 })
 

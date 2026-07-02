@@ -6,6 +6,26 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Enterprise GUI v4.4] - 2026-07-02  (network tab power-ups + long-op cancel)
+
+### Added
+- `[Enterprise GUI]` **Network tab controls**: a **Count** box (`ping -n`, 1-10000, default 4),
+  a **Continuous (-t)** checkbox for a non-stop ping, a **Stop** button to cancel the running task,
+  a **Reliability Monitor** button (`perfmon /rel`), and a **Clear** button for the output pane.
+  The toolbar now wraps instead of overflowing on narrow windows.
+- `[Enterprise GUI]` **Cancellable long ops** - `Stop-LongOp` tears down the background runspace,
+  flushes buffered output and frees the single-job slot, so a continuous ping (or any hung task) can
+  be stopped. Stop is enabled only while a task runs.
+
+### Security
+- `[Enterprise GUI]` Ping arguments are built from a **validated integer** count and a fixed `-t`
+  flag (never free text); the target still passes `Test-NetTarget`. No new injection surface.
+
+### Changed
+- `[Enterprise GUI]` Refactor (no behaviour change): network target validation factored into
+  `Resolve-NetTarget`; report build/save/open factored into `Export-Report`, shared by the Report
+  tab's Generate button and the top-bar Export button (removes duplicated report code).
+
 ## [Enterprise GUI v4.3 / Personal GUI v1.1] - 2026-06-30  (log readability + grid tooltips + filters)
 
 ### Fixed
