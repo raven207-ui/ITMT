@@ -276,6 +276,12 @@
                     ToolTip="Reliability Monitor records (Win32_ReliabilityRecords)."/>
             <Button x:Name="btnTopProc"   Style="{StaticResource Ghost}"  Content="Top Processes"/>
             <Button x:Name="btnSoftware"  Style="{StaticResource Ghost}"  Content="Installed Software"/>
+            <Button x:Name="btnDisplays" Style="{StaticResource Ghost}" Content="Displays"
+                    ToolTip="Connected monitors (WmiMonitorID): make/model/serial/year."/>
+            <Button x:Name="btnAudio"    Style="{StaticResource Ghost}" Content="Audio"/>
+            <Button x:Name="btnCamera"   Style="{StaticResource Ghost}" Content="Camera"/>
+            <Button x:Name="btnUsb"      Style="{StaticResource Ghost}" Content="USB &amp; Dock"
+                    ToolTip="Present USB devices + best-effort dock detection."/>
             <TextBlock Text="Filter:" VerticalAlignment="Center" Margin="14,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
             <TextBox x:Name="healthFilter" Width="200" Height="30" VerticalContentAlignment="Center"
                      ToolTip="Filters the rows of the list views (software, processes, GPU, disk, devices, crashes)."/>

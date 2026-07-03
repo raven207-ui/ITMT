@@ -226,6 +226,24 @@ function Show-HealthKv ($cards) { Show-KvCards 'health' $cards }
     else { Show-HealthGrid $r }
     Write-ActionLog "Viewed reliability records"; Set-Status "Ready"
 })
+(& $ctl "btnDisplays").Add_Click({
+    $d = Get-DisplayInfo
+    if (-not $d) { Show-HealthText "No displays returned WmiMonitorID data (virtual/remote displays often don't report EDID)." }
+    else { Show-HealthGrid $d }
+    Write-ActionLog "Viewed displays"
+})
+(& $ctl "btnAudio").Add_Click({ Show-HealthGrid (Get-AudioDevices); Write-ActionLog "Viewed audio devices" })
+(& $ctl "btnCamera").Add_Click({
+    $c = Get-CameraInfo
+    if (-not $c) { Show-HealthText "No camera / imaging devices present." } else { Show-HealthGrid $c }
+    Write-ActionLog "Viewed camera devices"
+})
+(& $ctl "btnUsb").Add_Click({
+    Set-Status "Enumerating USB + dock..."
+    $txt = (Get-DockSummary) + "`r`n=== USB devices ===`r`n" + (Get-UsbDevices | Format-Table -AutoSize | Out-String)
+    Show-HealthText $txt
+    Write-ActionLog "Viewed USB + dock"; Set-Status "Ready"
+})
 (& $ctl "healthFilter").Add_TextChanged({ Apply-HealthFilter })
 
 # ------ wire: device and compliance -----------------------------------------------------------

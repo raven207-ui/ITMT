@@ -6,6 +6,23 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Enterprise GUI v4.10] - 2026-07-03  (peripherals - Iter 4)
+
+### Added (System Health; all inbox-only, standard-user)
+- `[Enterprise GUI]` **Displays** - connected monitors via `WmiMonitorID` (make/model/serial/year),
+  asset-friendly. Virtual/remote displays that don't report EDID are noted.
+- `[Enterprise GUI]` **Audio** - `Win32_SoundDevice` list. (Which is the *default* in/out device
+  needs the MMDevice COM API - not an inbox cmdlet - so this lists devices only.)
+- `[Enterprise GUI]` **Camera** - PnP Camera + Image class devices.
+- `[Enterprise GUI]` **USB & Dock** - present USB devices (name/class/status) plus a best-effort
+  **dock heuristic** (dock-named devices + a USB/DisplayLink NIC that's up). Tightened so internal
+  "GPIO Dock Mode Indicator" style drivers don't false-positive.
+
+### Verified
+- Data functions direct (1 display AUO, 2 audio, 2 cameras HP IR/HD, 10 USB); dock heuristic fixed
+  after a false positive on the HP GPIO indicator. Live: USB & Dock (dock "none detected" + full
+  device list). 4/4 parse-clean, 51/51 tests.
+
 ## [Enterprise GUI v4.9] - 2026-07-03  (system & identity depth - Iter 3)
 
 ### Added (all inbox-only, standard-user with graceful degrade)

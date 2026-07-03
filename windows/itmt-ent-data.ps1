@@ -157,6 +157,69 @@ function Get-MdmLastSync {
     } catch { $null }
 }
 
+# ------ peripherals (Iter 4) --------------------------------------------------
+
+# Decode a WmiMonitorID uint16[] (ASCII codes, 0-padded) into a string.
+function _WmiStr ($arr) {
+    if (-not $arr) { return '' }
+    (($arr | Where-Object { $_ -gt 0 } | ForEach-Object { [char]$_ }) -join '').Trim()
+}
+
+# Connected displays via WmiMonitorID (root\wmi; standard-user ok) - asset-friendly
+# (manufacturer / model / serial / year). Virtual/remote displays may not report EDID.
+function Get-DisplayInfo {
+    Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorID -ErrorAction SilentlyContinue | ForEach-Object {
+        [PSCustomObject]@{
+            Manufacturer = (_WmiStr $_.ManufacturerName)
+            Model        = (_WmiStr $_.UserFriendlyName)
+            Serial       = (_WmiStr $_.SerialNumberID)
+            Year         = $_.YearOfManufacture
+            Active       = $_.Active
+        }
+    }
+}
+
+# Audio devices (Win32_SoundDevice). The *default* in/out device needs the MMDevice
+# COM API (not an inbox cmdlet), so we list devices only.
+function Get-AudioDevices {
+    Get-CimInstance Win32_SoundDevice -ErrorAction SilentlyContinue |
+        Select-Object @{N='Name';E={$_.Name}}, @{N='Manufacturer';E={$_.Manufacturer}}, @{N='Status';E={$_.Status}}
+}
+
+# Camera / imaging devices (PnP Camera + Image classes).
+function Get-CameraInfo {
+    Get-PnpDevice -Class Camera, Image -PresentOnly -ErrorAction SilentlyContinue |
+        Where-Object { $_.FriendlyName } |
+        Select-Object @{N='Name';E={$_.FriendlyName}}, @{N='Class';E={$_.Class}}, @{N='Status';E={$_.Status}}, @{N='InstanceId';E={$_.InstanceId}}
+}
+
+# Present USB devices (PnP; standard-user ok).
+function Get-UsbDevices {
+    Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue |
+        Where-Object { $_.InstanceId -match '^USB' -and $_.FriendlyName } |
+        Select-Object @{N='Name';E={$_.FriendlyName}}, @{N='Class';E={$_.Class}}, @{N='Status';E={$_.Status}} |
+        Sort-Object Class, Name
+}
+
+# Best-effort dock detection: dock-named PnP devices + any USB/DisplayLink NIC that's up.
+function Get-DockSummary {
+    # Match real docks / USB NICs, but NOT internal "GPIO Dock Mode Indicator" style drivers.
+    $docks = @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object {
+        $_.FriendlyName -match 'Docking Station|DisplayLink|WD19|WD22|TB16|TB3|Thunderbolt.*Dock|USB-?C.*Dock|Dell.*Dock|HP.*Dock|Lenovo.*Dock|USB.*(Ethernet|LAN|GigE)' -and
+        $_.FriendlyName -notmatch 'GPIO|Indicator|Mode|Detach|Policy'
+    } | Select-Object -ExpandProperty FriendlyName -Unique)
+    $usbNic = @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.InterfaceDescription -match 'USB|DisplayLink|Dock' -and $_.Status -eq 'Up' } | Select-Object -ExpandProperty InterfaceDescription)
+    $sb = New-Object System.Text.StringBuilder
+    if ($docks.Count -or $usbNic.Count) {
+        [void]$sb.AppendLine("Dock: LIKELY CONNECTED")
+        foreach ($d in $docks)  { [void]$sb.AppendLine("  device : $d") }
+        foreach ($n in $usbNic) { [void]$sb.AppendLine("  USB NIC: $n") }
+    } else {
+        [void]$sb.AppendLine("Dock: none detected (no dock-named device or USB NIC up)")
+    }
+    $sb.ToString()
+}
+
 # ------ data helpers (shared by GUI + report) ---------------------------------------------------------------------------------------------------------------
 
 function Test-IsAdmin {
