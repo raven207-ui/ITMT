@@ -1,0 +1,693 @@
+# ITMT Enterprise - event wiring. Dot-sourced by itmt-enterprise-gui.ps1 AFTER the
+# window + $ctl exist. Also holds tab-local helpers (Resolve-NetTarget, Show-Health*/
+# Device*, Apply-*Filter, Load-*, Export-Report/HandoverBundle, Save-Native).
+
+# ------ wire: navigation ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+(& $ctl "navDashboard").Add_Click({ Show-Page "Dashboard"; Refresh-Dashboard })
+(& $ctl "navNetwork").Add_Click({ Show-Page "Network" })
+(& $ctl "navHealth").Add_Click({ Show-Page "Health" })
+(& $ctl "navDevice").Add_Click({ Show-Page "Device" })
+(& $ctl "navServices").Add_Click({ Show-Page "Services" })
+(& $ctl "navPrinters").Add_Click({ Show-Page "Printers"; Update-SpoolerStatus })
+(& $ctl "navLogs").Add_Click({ Show-Page "Logs" })
+(& $ctl "navRepair").Add_Click({
+    Show-Page "Repair"
+    $w = & $ctl "repairAdminWarn"
+    if (Test-IsAdmin) { $w.Text = "Running as Administrator - repair operations available."; $w.Foreground = "#2D9D78" }
+    else { $w.Text = "NOT running as Administrator - SFC/DISM and resets will fail. Relaunch elevated."; $w.Foreground = "#C0392B" }
+})
+(& $ctl "navCleanup").Add_Click({ Show-Page "Cleanup" })
+(& $ctl "navOptimize").Add_Click({ Show-Page "Optimize" })
+(& $ctl "navReport").Add_Click({ Show-Page "Report" })
+
+# ------ wire: dashboard ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+
+# ------ wire: network ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+# Return the validated target, or $null (and set status) if the box is empty/bad.
+function Resolve-NetTarget {
+    $t = (& $ctl "netTarget").Text.Trim()
+    if (-not (Test-NetTarget $t)) { Set-Status "Invalid target - use a host name or IP (letters, digits, . : -)"; return $null }
+    $t
+}
+
+(& $ctl "btnPing").Add_Click({
+    $t = Resolve-NetTarget; if (-not $t) { return }
+    $o = & $ctl "netOut"
+    if ((& $ctl "netCont").IsChecked) {
+        # Continuous ping runs until Stop is pressed (ping -t never self-terminates).
+        Invoke-LongOp -Command "ping -t $t" -OutBox $o -Label "Ping $t (continuous)"
+        return
+    }
+    $n = ConvertTo-PingCount (& $ctl "netCount").Text
+    if ($null -eq $n) { Set-Status "Count must be a whole number 1-10000"; return }
+    Invoke-LongOp -Command "ping -n $n $t" -OutBox $o -Label "Ping $t (x$n)"
+})
+(& $ctl "btnTrace").Add_Click({
+    $t = Resolve-NetTarget; if (-not $t) { return }
+    Invoke-LongOp -Command "tracert $t" -OutBox (& $ctl "netOut") -Label "Traceroute $t"
+})
+(& $ctl "btnDns").Add_Click({
+    $t = Resolve-NetTarget; if (-not $t) { return }
+    $o = & $ctl "netOut"
+    $o.AppendText("`r`n=== DNS Lookup $t ===`r`n")
+    try { (Resolve-DnsName -Name $t -ErrorAction Stop | Out-String) | ForEach-Object { $o.AppendText($_) } }
+    catch { $o.AppendText("No result: $($_.Exception.Message)`r`n") }
+    $o.ScrollToEnd()
+})
+(& $ctl "btnStop").Add_Click({ Stop-LongOp })
+(& $ctl "btnTopStop").Add_Click({ Stop-LongOp })
+(& $ctl "btnReliability").Add_Click({
+    try { Start-Process perfmon.exe -ArgumentList '/rel'; Set-Status "Launched Reliability Monitor" }
+    catch { Set-Status "Could not launch Reliability Monitor: $($_.Exception.Message)" }
+})
+(& $ctl "btnNetClear").Add_Click({ (& $ctl "netOut").Clear() })
+# Grey out the count box while Continuous is on (the count is ignored then).
+(& $ctl "netCont").Add_Checked({   (& $ctl "netCount").IsEnabled = $false })
+(& $ctl "netCont").Add_Unchecked({ (& $ctl "netCount").IsEnabled = $true })
+(& $ctl "btnAdapters").Add_Click({
+    $o = & $ctl "netOut"
+    $o.AppendText("`r`n=== Network Adapters ===`r`n")
+    $txt = Get-NetAdapter | Where-Object Status -eq Up |
+        Format-Table Name, InterfaceDescription, LinkSpeed, MacAddress -AutoSize | Out-String
+    $txt += Get-NetIPAddress | Where-Object AddressFamily -eq IPv4 |
+        Format-Table InterfaceAlias, IPAddress, PrefixLength -AutoSize | Out-String
+    $o.AppendText($txt); $o.ScrollToEnd()
+})
+(& $ctl "btnFlush").Add_Click({
+    $o = & $ctl "netOut"
+    $o.AppendText("`r`n=== Flush DNS ===`r`n"); $o.AppendText((ipconfig /flushdns | Out-String)); $o.ScrollToEnd()
+})
+
+# ------ wire: health ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+function Show-HealthText ($text) { Show-InfoPane 'health' 'Text'; (& $ctl "healthOut").Text = $text }
+function Show-HealthGrid ($data) {
+    Show-InfoPane 'health' 'Grid'
+    $script:healthData = @($data)
+    Apply-HealthFilter
+}
+# Live filter over whatever list view is currently shown in the health grid.
+function Apply-HealthFilter {
+    $grid = & $ctl "healthGrid"
+    if ($grid.Visibility -ne 'Visible') { return }
+    $f = (& $ctl "healthFilter").Text
+    if ([string]::IsNullOrWhiteSpace($f)) {
+        $grid.ItemsSource = @($script:healthData)
+    } else {
+        $grid.ItemsSource = @($script:healthData | Where-Object {
+            $o = $_
+            @($o.PSObject.Properties | Where-Object { $_.Name -notlike '_*' -and $_.Value -and $_.Value.ToString() -like "*$f*" }).Count -gt 0
+        })
+    }
+}
+function Show-HealthKv ($cards) { Show-KvCards 'health' $cards }
+
+(& $ctl "btnBattery").Add_Click({
+    $b = Get-BatteryInfo
+    if (-not $b) { Show-HealthText "No battery detected (desktop or VM)."; return }
+    $chLvl = Get-MetricLevel $b.Charge 'batCharge'
+    $st = New-KvCard "Battery Status"
+    Add-KvRow $st.Stack "Charge" "$($b.Charge)%" $chLvl
+    Add-KvRow $st.Stack "Status" $b.Status $null
+    $cards = @($st.Card)
+    if ($b.DesignMwh) {
+        $hLvl = Get-MetricLevel $b.Health 'batHealth'
+        $cap = New-KvCard "Capacity"
+        Add-KvRow $cap.Stack "Design capacity"      ("{0} mWh ({1} Wh)" -f $b.DesignMwh, [math]::Round($b.DesignMwh/1000,1)) $null
+        Add-KvRow $cap.Stack "Full charge capacity" ("{0} mWh ({1} Wh)" -f $b.FullMwh, [math]::Round($b.FullMwh/1000,1)) $null
+        Add-KvRow $cap.Stack "Health" "$($b.Health)% (wear $($b.Wear)%)" $hLvl
+        if ($b.Cycle)        { Add-KvRow $cap.Stack "Cycle count"  $b.Cycle $null }
+        if ($b.Manufacturer) { Add-KvRow $cap.Stack "Manufacturer" $b.Manufacturer $null }
+        $cards += $cap.Card
+    } else {
+        $cap = New-KvCard "Capacity"
+        Add-KvRow $cap.Stack "Capacity data" "unavailable - run as Administrator" 'mut'
+        $cards += $cap.Card
+    }
+    Show-HealthKv $cards
+})
+(& $ctl "btnHardware").Add_Click({
+    $s = Get-SystemSummary
+    $c = New-KvCard "Hardware"
+    Add-KvRow $c.Stack "Hostname"         $s.Hostname $null
+    Add-KvRow $c.Stack "Model"            $s.Model    $null
+    Add-KvRow $c.Stack "Operating system" $s.OS       $null
+    Add-KvRow $c.Stack "BIOS"             $s.BIOS     $null
+    Add-KvRow $c.Stack "CPU"              $s.CPU      $null
+    Add-KvRow $c.Stack "Cores"            $s.Cores    $null
+    Add-KvRow $c.Stack "RAM"              "$($s.RamTotal) GB" $null
+    Add-KvRow $c.Stack "Domain"           $s.Domain   $null
+    Add-KvRow $c.Stack "Uptime"           $s.Uptime   $null
+    Add-KvRow $c.Stack "Admin rights"     $(if($s.IsAdmin){"Yes"}else{"No"}) $(if($s.IsAdmin){'ok'}else{'mut'})
+    Show-HealthKv @($c.Card)
+})
+(& $ctl "btnGpu").Add_Click({
+    $g = Get-CimInstance Win32_VideoController | Select-Object Name,
+        @{N="VRAM(MB)";E={[math]::Round($_.AdapterRAM/1MB,0)}}, DriverVersion,
+        @{N="Resolution";E={"$($_.CurrentHorizontalResolution)x$($_.CurrentVerticalResolution)"}}
+    Show-HealthGrid $g
+})
+(& $ctl "btnTopProc").Add_Click({
+    $p = Get-Process | Sort-Object WorkingSet -Descending | Select-Object -First 25 |
+        Select-Object Id, ProcessName, @{N="RAM(MB)";E={[math]::Round($_.WorkingSet/1MB,1)}}, CPU
+    Show-HealthGrid $p
+})
+(& $ctl "btnSoftware").Add_Click({
+    $sw = @(
+        Get-ItemProperty "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*" -ErrorAction SilentlyContinue
+        Get-ItemProperty "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*" -ErrorAction SilentlyContinue
+    ) | Where-Object { $_.DisplayName } | Select-Object DisplayName, DisplayVersion, Publisher |
+        Sort-Object DisplayName -Unique
+    Show-HealthGrid $sw
+})
+(& $ctl "btnDiskHealth").Add_Click({
+    Set-Status "Reading disk health..."
+    $d = Get-DiskHealth
+    Show-HealthGrid $d
+    Set-Status "Ready"
+})
+(& $ctl "btnProblemDev").Add_Click({
+    $p = Get-ProblemDevices
+    if (-not $p) { Show-HealthText "No problem devices - all hardware reporting OK (ConfigManagerErrorCode 0)." }
+    else { Show-HealthGrid $p }
+})
+(& $ctl "btnCrashHist").Add_Click({
+    Set-Status "Reading crash history..."
+    $c = Get-CrashHistory
+    if (-not $c) { Show-HealthText "No bugchecks or unexpected shutdowns found in the System log." }
+    else { Show-HealthGrid $c }
+    Set-Status "Ready"
+})
+(& $ctl "healthFilter").Add_TextChanged({ Apply-HealthFilter })
+
+# ------ wire: device and compliance -----------------------------------------------------------
+
+function Show-DeviceText ($text) { Show-InfoPane 'device' 'Text'; (& $ctl "deviceOut").Text = $text }
+function Show-DeviceGrid ($data) { Show-InfoPane 'device' 'Grid'; (& $ctl "deviceGrid").ItemsSource = @($data) }
+function Show-DeviceKv ($cards)  { Show-KvCards 'device' $cards }
+
+(& $ctl "btnEnroll").Add_Click({
+    Set-Status "Reading dsregcmd /status..."
+    $e = Get-EnrollmentInfo
+    $c = New-KvCard "Device Identity"
+    Add-KvRow $c.Stack "Azure AD joined"   $e.AzureAdJoined    $(if("$($e.AzureAdJoined)" -eq 'YES'){'ok'}else{'mut'})
+    Add-KvRow $c.Stack "Domain joined"     $e.DomainJoined     $(if("$($e.DomainJoined)" -eq 'YES'){'ok'}else{'mut'})
+    Add-KvRow $c.Stack "Enterprise joined" $e.EnterpriseJoined $(if("$($e.EnterpriseJoined)" -eq 'YES'){'ok'}else{'mut'})
+    if ($e.TenantName)       { Add-KvRow $c.Stack "Tenant name" $e.TenantName $null }
+    if ($e.MDM)              { Add-KvRow $c.Stack "MDM"         $e.MDM        $null }
+    if ($e.DeviceId)         { Add-KvRow $c.Stack "Device ID"   $e.DeviceId   $null }
+    if ($e.DeviceAuthStatus) { Add-KvRow $c.Stack "Device auth" $e.DeviceAuthStatus $null }
+    Show-DeviceKv @($c.Card)
+    Set-Status "Ready"
+})
+(& $ctl "btnBitlocker").Add_Click({
+    $b = Get-BitLockerInfo
+    if (-not $b) { Show-DeviceText "BitLocker data unavailable - run as Administrator (Get-BitLockerVolume needs elevation)."; return }
+    Show-DeviceGrid $b
+})
+(& $ctl "btnWinUpdate").Add_Click({
+    Set-Status "Reading update status..."
+    $u = Get-UpdateInfo
+    $sum = New-KvCard "Windows Update"
+    Add-KvRow $sum.Stack "Last successful search"  $u.LastSearch  $null
+    Add-KvRow $sum.Stack "Last successful install" $u.LastInstall $null
+    Add-KvRow $sum.Stack "Recent failures (event 20)" $u.Failures.Count $(if($u.Failures.Count){'warn'}else{'ok'})
+    $cards = @($sum.Card)
+    if ($u.Failures.Count) {
+        $fc = New-KvCard "Recent Failures"
+        foreach ($f in ($u.Failures | Select-Object -First 6)) { Add-KvRow $fc.Stack "$($f.TimeCreated)" $f.Detail $null }
+        $cards += $fc.Card
+    }
+    if ($u.Hotfixes) {
+        $hc = New-KvCard "Recent Hotfixes"
+        foreach ($hf in ($u.Hotfixes | Select-Object -First 10)) { Add-KvRow $hc.Stack "$($hf.HotFixID)" "$($hf.Description)  $($hf.InstalledOn)" $null }
+        $cards += $hc.Card
+    }
+    Show-DeviceKv $cards
+    Set-Status "Ready"
+})
+(& $ctl "btnPendReboot").Add_Click({
+    $p = Get-PendingReboot
+    $c = New-KvCard "Pending Reboot"
+    Add-KvRow $c.Stack "Reboot pending" $(if($p.Pending){"YES"}else{"No"}) $(if($p.Pending){'crit'}else{'ok'})
+    if ($p.Pending) { foreach ($r in $p.Reasons) { Add-KvRow $c.Stack "Trigger" $r 'warn' } }
+    else { Add-KvRow $c.Stack "Flags" "no CBS / WU / file-rename / rename flags set" $null }
+    Show-DeviceKv @($c.Card)
+})
+
+# ------ wire: services ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+function Load-Services {
+    $f = (& $ctl "svcFilter").Text
+    $svcs = Get-Service | Sort-Object Status, Name
+    if ($f) { $svcs = $svcs | Where-Object { $_.Name -like "*$f*" -or $_.DisplayName -like "*$f*" } }
+    (& $ctl "svcGrid").ItemsSource = @($svcs | Select-Object Name, DisplayName, Status, StartType)
+    Set-Status "Loaded $(@($svcs).Count) services"
+}
+function Selected-Service { $row = (& $ctl "svcGrid").SelectedItem; if ($row) { $row.Name } else { $null } }
+
+(& $ctl "btnSvcRefresh").Add_Click({ Load-Services })
+(& $ctl "btnSvcStart").Add_Click({
+    $n = Selected-Service; if (-not $n) { Set-Status "Select a service first"; return }
+    try { Start-Service -Name $n -ErrorAction Stop; Write-ActionLog "Service start: $n"; Set-Status "Started: $n"; Load-Services }
+    catch { Set-Status "Error: $($_.Exception.Message)" }
+})
+(& $ctl "btnSvcStop").Add_Click({
+    $n = Selected-Service; if (-not $n) { Set-Status "Select a service first"; return }
+    if ([System.Windows.MessageBox]::Show("Stop service '$n'?","Confirm","YesNo","Warning") -eq "Yes") {
+        try { Stop-Service -Name $n -Force -ErrorAction Stop; Write-ActionLog "Service stop: $n"; Set-Status "Stopped: $n"; Load-Services }
+        catch { Set-Status "Error: $($_.Exception.Message)" }
+    }
+})
+(& $ctl "btnSvcRestart").Add_Click({
+    $n = Selected-Service; if (-not $n) { Set-Status "Select a service first"; return }
+    if ([System.Windows.MessageBox]::Show("Restart service '$n'?","Confirm","YesNo","Warning") -eq "Yes") {
+        try { Restart-Service -Name $n -Force -ErrorAction Stop; Write-ActionLog "Service restart: $n"; Set-Status "Restarted: $n"; Load-Services }
+        catch { Set-Status "Error: $($_.Exception.Message)" }
+    }
+})
+
+# ------ wire: printers ------------------------------------------------------------------------
+
+function Update-SpoolerStatus {
+    $svc = Get-Service Spooler -ErrorAction SilentlyContinue
+    $lbl = & $ctl "printerSpool"
+    if ($svc -and $svc.Status -eq 'Running') { $lbl.Text = "Print Spooler: Running"; $lbl.Foreground = "#2D9D78" }
+    elseif ($svc) { $lbl.Text = "Print Spooler: $($svc.Status)"; $lbl.Foreground = "#C0392B" }
+    else { $lbl.Text = "Print Spooler: not found"; $lbl.Foreground = "#C0392B" }
+}
+
+(& $ctl "btnPrintersLoad").Add_Click({
+    Set-Status "Loading printers..."
+    (& $ctl "printerGrid").ItemsSource = @(Get-Printers)
+    Update-SpoolerStatus
+    Set-Status "Printers loaded"
+})
+
+(& $ctl "btnPrintQueue").Add_Click({
+    Set-Status "Reading print queue..."
+    $jobs = @(Get-PrintQueue)
+    (& $ctl "printerGrid").ItemsSource = $jobs
+    Set-Status "Print queue: $($jobs.Count) job(s)"
+})
+
+(& $ctl "btnTestPage").Add_Click({
+    $row = (& $ctl "printerGrid").SelectedItem
+    if (-not $row -or -not $row.Name) { Set-Status "Select a printer first (Load Printers)"; return }
+    if ([System.Windows.MessageBox]::Show("Print a test page on '$($row.Name)'?","Test page","YesNo","Question") -ne "Yes") { return }
+    try {
+        $p = Get-CimInstance Win32_Printer -Filter "Name='$($row.Name -replace "'","''")'" -ErrorAction Stop
+        Invoke-CimMethod -InputObject $p -MethodName PrintTestPage | Out-Null
+        Set-Status "Test page sent to $($row.Name)"
+    } catch { [System.Windows.MessageBox]::Show("Could not print test page:`r`n$($_.Exception.Message)","Printers","OK","Warning") | Out-Null }
+})
+
+(& $ctl "btnRestartSpool").Add_Click({
+    if ([System.Windows.MessageBox]::Show("Restart the Print Spooler service? In-progress jobs will be cleared.","Restart spooler","YesNo","Warning") -ne "Yes") { return }
+    try {
+        Restart-Service Spooler -Force -ErrorAction Stop
+        Update-SpoolerStatus; Set-Status "Spooler restarted"
+    } catch { [System.Windows.MessageBox]::Show("Could not restart spooler (needs admin):`r`n$($_.Exception.Message)","Printers","OK","Warning") | Out-Null }
+})
+
+(& $ctl "btnClearJobs").Add_Click({
+    if ([System.Windows.MessageBox]::Show("Cancel all queued print jobs on this machine?","Clear jobs","YesNo","Warning") -ne "Yes") { return }
+    $n = Clear-PrintQueue
+    (& $ctl "printerGrid").ItemsSource = @(Get-PrintQueue)
+    Set-Status "Cleared $n print job(s)"
+})
+
+# ------ wire: logs ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+function Apply-LogFilter {
+    $f    = (& $ctl "logFilter").Text
+    $grid = & $ctl "logGrid"
+    if ([string]::IsNullOrWhiteSpace($f)) {
+        $grid.ItemsSource = @($script:logData)
+    } else {
+        $filtered = $script:logData | Where-Object {
+            $obj = $_
+            @($obj.PSObject.Properties | Where-Object { $_.Value -and $_.Value.ToString() -like "*$f*" }).Count -gt 0
+        }
+        $grid.ItemsSource = @($filtered)
+    }
+    (& $ctl "logCount").Text = "$(@($grid.ItemsSource).Count) / $(@($script:logData).Count) shown"
+}
+
+(& $ctl "btnLogLoad").Add_Click({
+    $idx = (& $ctl "logType").SelectedIndex
+    Set-Status "Loading logs..."
+    $data = switch ($idx) {
+        0 { Get-EventLog -LogName System -EntryType Error -Newest 50 | Select-Object TimeGenerated, Source, EventID, @{N='Message';E={($_.Message -replace '\s+',' ').Trim()}}, @{N='_Full';E={$_.Message}} }
+        1 { Get-EventLog -LogName Application -EntryType Error -Newest 50 | Select-Object TimeGenerated, Source, EventID, @{N='Message';E={($_.Message -replace '\s+',' ').Trim()}}, @{N='_Full';E={$_.Message}} }
+        2 { Get-EventLog -LogName System -EntryType Warning -Newest 30 | Select-Object TimeGenerated, Source, EventID, @{N='Message';E={($_.Message -replace '\s+',' ').Trim()}}, @{N='_Full';E={$_.Message}} }
+        3 { Get-WinEvent -FilterHashtable @{LogName="Security";Id=4625} -MaxEvents 50 -ErrorAction SilentlyContinue |
+              Select-Object TimeCreated, @{N="Info";E={$m=($_.Message -replace '\s+',' ').Trim(); $m.Substring(0,[Math]::Min(200,$m.Length))}}, @{N='_Full';E={$_.Message}} }
+        4 { Get-WinEvent -FilterHashtable @{LogName="System";Id=@(41,1001)} -MaxEvents 20 -ErrorAction SilentlyContinue |
+              Select-Object TimeCreated, Id, ProviderName, @{N="Message";E={$m=($_.Message -replace '\s+',' ').Trim(); $m.Substring(0,[Math]::Min(200,$m.Length))}}, @{N='_Full';E={$_.Message}} }
+        5 { Get-WinEvent -FilterHashtable @{LogName="Application";Id=1000} -MaxEvents 30 -ErrorAction SilentlyContinue |
+              Select-Object TimeCreated, @{N="Application";E={$_.Properties[0].Value}}, @{N="Module";E={$_.Properties[3].Value}}, @{N='_Full';E={$_.Message}} }
+    }
+    $script:logData = @($data)
+    Apply-LogFilter
+    Set-Status "Loaded $(@($script:logData).Count) entries"
+})
+
+(& $ctl "logFilter").Add_TextChanged({ Apply-LogFilter })
+
+# ------ wire: repair ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+# Data-driven: each repair op is a button + command + label + optional confirm prompt.
+$repairOps = @(
+    @{ Btn='btnSfc';        Cmd='sfc /scannow';                              Label='SFC /scannow';      Confirm=$null }
+    @{ Btn='btnDismCheck';  Cmd='DISM /Online /Cleanup-Image /CheckHealth';  Label='DISM CheckHealth';  Confirm=$null }
+    @{ Btn='btnDismScan';   Cmd='DISM /Online /Cleanup-Image /ScanHealth';   Label='DISM ScanHealth';   Confirm=$null }
+    @{ Btn='btnDismRestore';Cmd='DISM /Online /Cleanup-Image /RestoreHealth';Label='DISM RestoreHealth';Confirm='Run DISM /RestoreHealth? Takes 10-30 min and needs internet.' }
+    @{ Btn='btnTcpReset';   Cmd='netsh int ip reset';                        Label='Reset TCP/IP';      Confirm='Reset TCP/IP stack? Reboot recommended after.' }
+    @{ Btn='btnWinsock';    Cmd='netsh winsock reset';                       Label='Reset Winsock';     Confirm='Reset Winsock catalog? Reboot recommended after.' }
+    @{ Btn='btnLicense';    Cmd="cscript //Nologo `"$env:SystemRoot\System32\slmgr.vbs`" /xpr"; Label='License Status'; Confirm=$null }
+)
+foreach ($op in $repairOps) {
+    (& $ctl $op.Btn).Add_Click({
+        if ($op.Confirm -and [System.Windows.MessageBox]::Show($op.Confirm,"Confirm","YesNo","Warning") -ne "Yes") { return }
+        Invoke-LongOp -Command $op.Cmd -OutBox (& $ctl "repairOut") -Label $op.Label
+    }.GetNewClosure())
+}
+
+# ------ wire: cleanup ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+(& $ctl "btnCalcSizes").Add_Click({
+    $o = & $ctl "cleanOut"; $o.Text = "Calculating...`r`n"
+    $o.AppendText(("  User Temp        : {0} MB`r`n" -f (Get-FolderSizeMB $env:TEMP)))
+    $o.AppendText(("  Windows Temp     : {0} MB`r`n" -f (Get-FolderSizeMB "C:\Windows\Temp")))
+    $o.AppendText(("  WU Cache         : {0} MB`r`n" -f (Get-FolderSizeMB "C:\Windows\SoftwareDistribution\Download")))
+    $o.AppendText(("  Prefetch         : {0} MB`r`n" -f (Get-FolderSizeMB "C:\Windows\Prefetch")))
+})
+(& $ctl "btnClean").Add_Click({
+    if ([System.Windows.MessageBox]::Show("Delete the selected cache/temp files?","Confirm cleanup","YesNo","Warning") -ne "Yes") { return }
+    $o = & $ctl "cleanOut"; $o.AppendText("`r`n=== Cleanup ===`r`n")
+    $results = @()
+    if ((& $ctl "ckUserTemp").IsChecked) { $results += Remove-WithCount -Path $env:TEMP -Label "User Temp" }
+    if ((& $ctl "ckWinTemp").IsChecked)  { $results += Remove-WithCount -Path "C:\Windows\Temp" -Label "Windows Temp" }
+    if ((& $ctl "ckWuCache").IsChecked)  {
+        Stop-Service wuauserv -Force -ErrorAction SilentlyContinue
+        $results += Remove-WithCount -Path "C:\Windows\SoftwareDistribution\Download" -Label "WU Cache"
+        Start-Service wuauserv -ErrorAction SilentlyContinue
+    }
+    if ((& $ctl "ckThumbs").IsChecked)   { $results += Remove-ThumbnailCache }
+    if ((& $ctl "ckPrefetch").IsChecked) { $results += Remove-WithCount -Path "C:\Windows\Prefetch" -Label "Prefetch" }
+    if ((& $ctl "ckRecycle").IsChecked)  {
+        Clear-RecycleBin -Force -ErrorAction SilentlyContinue
+        $o.AppendText("  Recycle Bin emptied`r`n")
+    }
+    foreach ($r in $results) {
+        $script:CLEANUP_STATS.Add($r)
+        if ($r.Note) { $o.AppendText(("  {0,-18}: {1}`r`n" -f $r.Label, $r.Note)) }
+        else { $o.AppendText(("  {0,-18}: {1} files deleted, {2} skipped, {3} MB freed`r`n" -f $r.Label, $r.Deleted, $r.Skipped, $r.FreedMB)) }
+    }
+    $totDel = ($results | Measure-Object Deleted -Sum).Sum
+    $totMB  = [math]::Round(($results | Measure-Object FreedMB -Sum).Sum,1)
+    $o.AppendText("  ----------------------------------------`r`n")
+    $o.AppendText(("  TOTAL: {0} files deleted, {1} MB freed`r`n" -f $totDel, $totMB))
+    $o.ScrollToEnd()
+    Write-ActionLog "Disk cleanup: $totDel files deleted, $totMB MB freed"
+    Set-Status "Cleanup complete: $totMB MB freed"
+})
+(& $ctl "btnCleanmgr").Add_Click({ Start-Process cleanmgr })
+
+# ------ wire: optimize ------------------------------------------------------------------------
+
+function Load-StartupItems {
+    $script:startupItems = @(Get-StartupItems)
+    Apply-StartupFilter
+    $en = @($script:startupItems | Where-Object Status -eq 'Enabled').Count
+    Set-Status "Startup items: $(@($script:startupItems).Count) ($en enabled)"
+}
+function Apply-StartupFilter {
+    $grid = & $ctl "startupGrid"
+    $f = (& $ctl "startupFilter").Text
+    if ([string]::IsNullOrWhiteSpace($f)) {
+        $grid.ItemsSource = @($script:startupItems)
+    } else {
+        $grid.ItemsSource = @($script:startupItems | Where-Object {
+            $o = $_
+            @($o.PSObject.Properties | Where-Object { $_.Name -notlike '_*' -and $_.Value -and $_.Value.ToString() -like "*$f*" }).Count -gt 0
+        })
+    }
+}
+(& $ctl "startupFilter").Add_TextChanged({ Apply-StartupFilter })
+
+(& $ctl "btnTriage").Add_Click({
+    Set-Status "Running slowness triage..."
+    $o = & $ctl "optimizeOut"; $o.Text = "SLOWNESS TRIAGE  -  $env:COMPUTERNAME  -  $(Get-Date -Format 'yyyy-MM-dd HH:mm')`r`n`r`n"
+    foreach ($c in (Get-SlownessTriage)) {
+        $o.AppendText(("  [{0,-4}] {1,-24} {2}`r`n" -f $c.Result, $c.Check, $c.Detail))
+    }
+    $o.AppendText("`r`nTip: WARN/FAIL rows are your remediation list. Use Quick Optimize, Startup Manager, or a reboot.`r`n")
+    Set-Status "Triage complete"
+})
+
+(& $ctl "btnQuickOpt").Add_Click({
+    if ([System.Windows.MessageBox]::Show("Quick Optimize clears temp, Windows Update cache, thumbnails, prefetch, empties the Recycle Bin and flushes DNS. Caches only - no user files. Continue?","Quick Optimize","YesNo","Warning") -ne "Yes") { return }
+    Set-Status "Optimizing..."
+    $o = & $ctl "optimizeOut"; $o.Text = "QUICK OPTIMIZE  -  $(Get-Date -Format 'HH:mm:ss')`r`n`r`n"
+    $results = @()
+    $results += Remove-WithCount -Path $env:TEMP -Label "User Temp"
+    $results += Remove-WithCount -Path "C:\Windows\Temp" -Label "Windows Temp"
+    $results += Remove-ThumbnailCache
+    $results += Remove-WithCount -Path "C:\Windows\Prefetch" -Label "Prefetch"
+    Stop-Service wuauserv -Force -ErrorAction SilentlyContinue
+    $results += Remove-WithCount -Path "C:\Windows\SoftwareDistribution\Download" -Label "WU Cache"
+    Start-Service wuauserv -ErrorAction SilentlyContinue
+    Clear-RecycleBin -Force -ErrorAction SilentlyContinue
+    ipconfig /flushdns | Out-Null
+    foreach ($r in $results) {
+        $script:CLEANUP_STATS.Add($r)
+        if ($r.Note) { $o.AppendText(("  {0,-18}: {1}`r`n" -f $r.Label, $r.Note)) }
+        else { $o.AppendText(("  {0,-18}: {1} files, {2} MB freed`r`n" -f $r.Label, $r.Deleted, $r.FreedMB)) }
+    }
+    $o.AppendText("  Recycle Bin       : emptied`r`n")
+    $o.AppendText("  DNS cache         : flushed`r`n")
+    $totMB = [math]::Round(($results | Measure-Object FreedMB -Sum).Sum,1)
+    $o.AppendText("  ----------------------------------------`r`n")
+    $o.AppendText(("  TOTAL FREED: {0} MB`r`n" -f $totMB))
+    Set-Status "Quick Optimize complete: $totMB MB freed"
+})
+
+(& $ctl "btnStartupLoad").Add_Click({ Load-StartupItems })
+
+(& $ctl "btnStartupDisable").Add_Click({
+    $sel = @((& $ctl "startupGrid").SelectedItems)
+    if (-not $sel.Count) { Set-Status "Select startup item(s) first"; return }
+    if ([System.Windows.MessageBox]::Show("Disable $($sel.Count) startup item(s)? They won't auto-launch at next logon (reversible).","Disable startup","YesNo","Warning") -ne "Yes") { return }
+    foreach ($it in $sel) {
+        try { Set-StartupItemState $it $false }
+        catch { [System.Windows.MessageBox]::Show("Could not change '$($it.Name)' ($($it._Hive) needs admin):`r`n$($_.Exception.Message)","Startup","OK","Warning") | Out-Null }
+    }
+    Load-StartupItems
+})
+
+(& $ctl "btnStartupEnable").Add_Click({
+    $sel = @((& $ctl "startupGrid").SelectedItems)
+    if (-not $sel.Count) { Set-Status "Select startup item(s) first"; return }
+    foreach ($it in $sel) {
+        try { Set-StartupItemState $it $true }
+        catch { [System.Windows.MessageBox]::Show("Could not change '$($it.Name)' ($($it._Hive) needs admin):`r`n$($_.Exception.Message)","Startup","OK","Warning") | Out-Null }
+    }
+    Load-StartupItems
+})
+
+# ------ wire: report ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+
+# Build, save (Desktop) and open the HTML report; returns the saved path.
+# Shared by the Report tab's Generate button and the top-bar Export button.
+function Export-Report {
+    $D    = Build-ReportData (& $ctl "txtTicket").Text (& $ctl "txtNotes").Text
+    $html = New-ItmtHtmlReport $D
+    $path = "$env:USERPROFILE\Desktop\ITMT_Report_$(Get-Date -Format 'yyyyMMdd_HHmmss').html"
+    $html | Set-Content -Path $path -Encoding UTF8
+    Start-Process $path
+    Write-ActionLog "Generated HTML report: $path"
+    $path
+}
+
+# Run an inbox/native command, capturing stdout+stderr to a text file. Never throws
+# (an unavailable/blocked command is recorded in-file), so one bad capture can't
+# abort the bundle.
+function Save-Native ($path, [scriptblock]$cmd) {
+    try { (& $cmd 2>&1 | Out-String) | Set-Content -Path $path -Encoding UTF8 -ErrorAction Stop }
+    catch { "Command failed or unavailable: $($_.Exception.Message)" | Set-Content -Path $path -Encoding UTF8 -ErrorAction SilentlyContinue }
+}
+
+# Handover bundle: a timestamped diagnostics ZIP on the Desktop for ticket
+# attachment. Inbox only - System.IO.Compression (.NET) + inbox commands. The
+# report/summary (which need ITMT renderers) are built first, then the native
+# captures. Runs standard-user; anything needing admin is captured as-is (the
+# tool notes it) rather than failing. Returns the zip path.
+function Export-HandoverBundle ($ticket, $notes) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue | Out-Null
+    $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
+    $work  = Join-Path $env:TEMP "ITMT_Bundle_$stamp"
+    New-Item -ItemType Directory -Path $work -Force | Out-Null
+
+    $D = Build-ReportData $ticket $notes
+    (New-ItmtHtmlReport    $D) | Set-Content -Path (Join-Path $work 'report.html')  -Encoding UTF8
+    (New-ItmtTicketSummary $D) | Set-Content -Path (Join-Path $work 'summary.txt')  -Encoding UTF8
+
+    Save-Native (Join-Path $work 'dsregcmd.txt')        { dsregcmd /status }
+    Save-Native (Join-Path $work 'gpresult.txt')        { gpresult /r }
+    Save-Native (Join-Path $work 'ipconfig-all.txt')    { ipconfig /all }
+    Save-Native (Join-Path $work 'tcp-connections.txt') { netstat -ano }
+    Save-Native (Join-Path $work 'route.txt')           { route print }
+
+    foreach ($lg in 'System','Application') {
+        try {
+            Get-WinEvent -FilterHashtable @{LogName=$lg; Level=1,2} -MaxEvents 100 -ErrorAction Stop |
+                Select-Object TimeCreated, Id, ProviderName, LevelDisplayName, Message |
+                Format-List | Out-String |
+                Set-Content -Path (Join-Path $work "$($lg.ToLower())-errors.txt") -Encoding UTF8
+        } catch {}
+    }
+    if (Test-Path $script:LogFile) { Copy-Item $script:LogFile (Join-Path $work 'itmt-actions.log') -ErrorAction SilentlyContinue }
+
+    $zip = "$env:USERPROFILE\Desktop\ITMT_Bundle_$stamp.zip"
+    if (Test-Path $zip) { Remove-Item $zip -Force -ErrorAction SilentlyContinue }
+    [System.IO.Compression.ZipFile]::CreateFromDirectory($work, $zip)
+    Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
+    $zip
+}
+
+(& $ctl "btnGenReport").Add_Click({
+    $path  = Export-Report
+    $extra = if ($script:DIAG) { " (with full diagnostics)" } else { "" }
+    (& $ctl "reportOut").Text = "Report saved$extra to:`r`n$path`r`n`r`nOpening in browser..."
+    Set-Status "Report generated"
+})
+
+(& $ctl "btnCollect").Add_Click({
+    $btn = & $ctl "btnCollect"
+    $btn.IsEnabled = $false   # guard against re-entrant clicks while collecting
+    Set-Status "Collecting full diagnostics..."
+    (& $ctl "reportOut").Text = "Collecting full diagnostics (system, enrollment, BitLocker, updates, disk health, problem devices, crashes)...`r`nThe window may pause for a few seconds while the event logs are read.`r`n"
+    # Defer the (synchronous, event-log-heavy) collection so the status text and
+    # disabled button paint first instead of the window appearing frozen.
+    $win.Dispatcher.BeginInvoke([System.Windows.Threading.DispatcherPriority]::Background, [action]{
+        try {
+            Collect-FullDiagnostics
+            $d = $script:DIAG
+            $o = & $ctl "reportOut"
+            $o.AppendText("Done at $($d.CollectedAt.ToString('HH:mm:ss')).`r`n`r`n")
+            $o.AppendText("  Azure AD joined : $($d.Enrollment.AzureAdJoined)`r`n")
+            $o.AppendText("  Reboot pending  : $(if($d.PendingReboot.Pending){'YES'}else{'No'})`r`n")
+            $o.AppendText("  BitLocker vols  : $($d.BitLocker.Count)`r`n")
+            $o.AppendText("  Update failures : $($d.Updates.Failures.Count)`r`n")
+            $o.AppendText("  Problem devices : $($d.ProblemDevices.Count)`r`n")
+            $o.AppendText("  Crash records   : $($d.Crashes.Count)`r`n`r`n")
+            $o.AppendText("Now click 'Generate HTML Report' for the full document, or 'Copy Summary' for a ticket paste.`r`n")
+            Set-Status "Diagnostics collected"
+        } catch {
+            Set-Status "Collect failed: $($_.Exception.Message)"
+        } finally {
+            $btn.IsEnabled = $true
+        }
+    }) | Out-Null
+})
+
+(& $ctl "btnCopySummary").Add_Click({
+    $D = Build-ReportData (& $ctl "txtTicket").Text (& $ctl "txtNotes").Text
+    $summary = New-ItmtTicketSummary $D
+    try { [System.Windows.Clipboard]::SetText($summary) }
+    catch { Set-Clipboard -Value $summary }
+    (& $ctl "reportOut").Text = "Copied to clipboard - paste into your ticket:`r`n`r`n$summary"
+    Set-Status "Summary copied to clipboard"
+})
+
+(& $ctl "btnBundle").Add_Click({
+    $btn = & $ctl "btnBundle"; $btn.IsEnabled = $false
+    $ticket = (& $ctl "txtTicket").Text; $notes = (& $ctl "txtNotes").Text
+    Set-Status "Building handover bundle..."
+    (& $ctl "reportOut").Text = "Building handover bundle (report, dsregcmd, gpresult, ipconfig, connections, recent errors, action log)...`r`nThis can take ~10-20s while gpresult / dsregcmd run.`r`n"
+    # Deferred off the click (like Collect) so the status paints and the window
+    # stays responsive while the native captures run. True off-thread is Iter 5.
+    $win.Dispatcher.BeginInvoke([System.Windows.Threading.DispatcherPriority]::Background, [action]{
+        try {
+            $zip = Export-HandoverBundle $ticket $notes
+            (& $ctl "reportOut").AppendText("`r`nBundle saved to:`r`n$zip`r`n")
+            Write-ActionLog "Exported handover bundle: $zip"
+            Start-Process explorer.exe "/select,`"$zip`""
+            Set-Status "Handover bundle ready"
+        } catch {
+            Set-Status "Bundle failed: $($_.Exception.Message)"
+            (& $ctl "reportOut").AppendText("`r`nFailed: $($_.Exception.Message)`r`n")
+        } finally { $btn.IsEnabled = $true }
+    }) | Out-Null
+})
+
+(& $ctl "btnOpenLog").Add_Click({
+    if (Test-Path $script:LogFile) { Start-Process notepad.exe $script:LogFile }
+    else { Set-Status "No action log yet - created on first action ($script:LogFile)" }
+})
+(& $ctl "btnQuickAssist").Add_Click({
+    try { Start-Process quickassist.exe; Write-ActionLog "Launched Quick Assist"; Set-Status "Launched Quick Assist" }
+    catch { Set-Status "Quick Assist not available (add via Optional Features): $($_.Exception.Message)" }
+})
+(& $ctl "btnMsra").Add_Click({
+    try { Start-Process msra.exe; Write-ActionLog "Launched Remote Assistance (msra)"; Set-Status "Launched Remote Assistance" }
+    catch { Set-Status "msra not available: $($_.Exception.Message)" }
+})
+
+(& $ctl "btnBaseline").Add_Click({
+    Set-Status "Capturing baseline..."
+    $script:SNAP_A = Get-Snapshot
+    $a = $script:SNAP_A
+    (& $ctl "reportOut").Text = "Baseline captured at $($a.Time.ToString('HH:mm:ss')):`r`n" +
+        "  Free C: $($a.FreeC_GB) GB`r`n  Free RAM: $($a.FreeRAM_GB) GB`r`n" +
+        "  Processes: $($a.ProcCount)  Running services: $($a.SvcRunning)`r`n" +
+        "  Reboot pending: $($a.PendingReboot)  User temp: $($a.UserTempMB) MB`r`n`r`n" +
+        "Now perform your fixes, then click 'Compare Now'."
+    Set-Status "Baseline captured"
+})
+
+(& $ctl "btnCompare").Add_Click({
+    if (-not $script:SNAP_A) { (& $ctl "reportOut").Text = "Capture a baseline first."; return }
+    $a = $script:SNAP_A; $b = Get-Snapshot
+    $fmt = {
+        param($label, $va, $vb, $unit, $goodUp)
+        $delta = [math]::Round($vb - $va, 2)
+        $arrow = if ($delta -gt 0) { "+" } else { "" }
+        "  {0,-22}: {1} -> {2} {3}  ({4}{5})" -f $label, $va, $vb, $unit, $arrow, $delta
+    }
+    $o = & $ctl "reportOut"
+    $o.Text  = "BEFORE / AFTER  ($($a.Time.ToString('HH:mm:ss')) -> $($b.Time.ToString('HH:mm:ss')))`r`n`r`n"
+    $o.AppendText((& $fmt "Free disk C:" $a.FreeC_GB $b.FreeC_GB "GB") + "`r`n")
+    $o.AppendText((& $fmt "Free RAM" $a.FreeRAM_GB $b.FreeRAM_GB "GB") + "`r`n")
+    $o.AppendText((& $fmt "Process count" $a.ProcCount $b.ProcCount "") + "`r`n")
+    $o.AppendText((& $fmt "Running services" $a.SvcRunning $b.SvcRunning "") + "`r`n")
+    $o.AppendText((& $fmt "User temp" $a.UserTempMB $b.UserTempMB "MB") + "`r`n")
+    $o.AppendText("  Reboot pending        : $($a.PendingReboot) -> $($b.PendingReboot)`r`n")
+    $freed = [math]::Round($b.FreeC_GB - $a.FreeC_GB, 2)
+    if ($freed -gt 0) { $o.AppendText("`r`nDisk freed: $freed GB`r`n") }
+    Set-Status "Comparison complete"
+})
+
+# ------ wire: top bar ---------------------------------------------------------------------------
+
+(& $ctl "btnTopRefresh").Add_Click({
+    switch ($script:currentPage) {
+        'Dashboard' { Refresh-Dashboard }
+        'Services'  { Load-Services }
+        'Printers'  { (& $ctl "printerGrid").ItemsSource = @(Get-Printers); Update-SpoolerStatus; Set-Status "Printers refreshed" }
+        'Optimize'  { Load-StartupItems }
+        default     { Set-Status "Nothing to refresh on this page" }
+    }
+})
+
+(& $ctl "btnTopExport").Add_Click({
+    Export-Report | Out-Null
+    Set-Status "Report exported to Desktop"
+})
+

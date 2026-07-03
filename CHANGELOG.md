@@ -6,6 +6,24 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Enterprise GUI v4.7] - 2026-07-03  (modularized into dot-sourced files)
+
+### Changed
+- `[Enterprise GUI]` **Split the ~1990-line monolith into focused, dot-sourced modules** (no
+  behaviour change) for readability and to make adding tools easy:
+  - `itmt-enterprise-gui.ps1` — thin **entry**: bootstrap, theme/UI/async core, window build, startup.
+  - `itmt-ent-data.ps1` — **data gathering** (WMI/CIM/registry/native reads; no UI).
+  - `itmt-ent-xaml.ps1` — the **window definition** (`$xaml`).
+  - `itmt-ent-handlers.ps1` — **event wiring** + tab-local helpers (loaded after the window/`$ctl`).
+  - Entry dot-sources the modules in order with a friendly guard if any is missing.
+- `build/package.ps1` now bundles all `itmt-ent-*.ps1` modules into the Enterprise zip (flat layout,
+  as the launcher expects). `tools/sign.ps1` already signs every `.ps1`, so the signed/AllSigned
+  deployment story is unchanged — just more files, all shipped and signed together.
+
+### Verified
+- Parse-clean (all 4 files) · 51/51 tests · GUI loads and cross-module paths work (Dashboard,
+  System Health grid) · **packaged flat-layout copy launches** (deployment integrity).
+
 ## [Enterprise GUI v4.6] - 2026-07-03  (ticket documentation: action log + handover bundle)
 
 ### Added

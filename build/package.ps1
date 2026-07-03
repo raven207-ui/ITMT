@@ -36,6 +36,12 @@ foreach ($ed in $editions) {
     Copy-Item (Join-Path $root "windows\ITMT-$ed-GUI (Admin).bat") $stage
     Copy-Item (Join-Path $root 'README.md'), (Join-Path $root 'CHANGELOG.md') $stage
 
+    # Enterprise GUI is split into dot-sourced modules (itmt-ent-*.ps1) - bundle them all.
+    if ($ed -eq 'Enterprise') {
+        Get-ChildItem (Join-Path $root 'windows') -Filter 'itmt-ent-*.ps1' |
+            ForEach-Object { Copy-Item $_.FullName $stage }
+    }
+
     Compress-Archive -Path "$stage\*" -DestinationPath $zip
     $kb = [math]::Round((Get-Item $zip).Length / 1KB, 1)
     Write-Host "Packaged ITMT $ed v$ver -> $zip ($kb KB)" -ForegroundColor Green

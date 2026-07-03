@@ -198,6 +198,10 @@
 - **Iter 5 (architectural, gated on approval):** the off-thread reads refactor (§a1) + per-action
   elevation gate + printer timeout folded in.
 
-**Blocking question for you:** Iter 5 (async refactor of the core read layer) is the one
-architectural change. Everything in Iter 1–4 is additive and safe to proceed on now. Confirm
-whether to include the async refactor in this program or keep it as a separate, later pass.
+**Maintainability foundation — ✅ SHIPPED v4.7:** the ~1990-line monolith was split into
+dot-sourced modules (`itmt-ent-data.ps1` / `itmt-ent-xaml.ps1` / `itmt-ent-handlers.ps1` + thin
+entry). Behaviour-preserving; verified live + packaged-copy launch. This makes Iters 2–4 clean to add
+(read → data module, control → xaml module, wiring → handlers module).
+
+**Iter 5 (async refactor of the core read layer)** remains the one architectural change still to do;
+it can now land cleanly inside `itmt-ent-data.ps1` / the async engine.

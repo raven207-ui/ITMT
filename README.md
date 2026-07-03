@@ -128,6 +128,21 @@ Also assume a **restricted execution policy**.
 - No network egress required at runtime (except `DISM /RestoreHealth`, which pulls repair payload from
   Windows Update / the side-by-side store — expected, not a bundled dependency).
 
+### Source layout (v4.7 — modular)
+The Enterprise GUI is split into dot-sourced modules (all must ship together — the
+package/signing tooling handles this):
+
+| File | Role |
+|---|---|
+| `itmt-enterprise-gui.ps1` | entry: bootstrap, theme/UI/async core, window build, startup |
+| `itmt-ent-data.ps1` | data gathering (WMI/CIM/registry/native reads; no UI) |
+| `itmt-ent-xaml.ps1` | the WPF window definition (`$xaml`) |
+| `itmt-ent-handlers.ps1` | event wiring + tab-local helpers (loaded after the window) |
+| `itmt-lib.ps1` | shared pure renderers + helpers (also used by `tests/run-tests.ps1`) |
+
+To add a tool: put the read in `itmt-ent-data.ps1`, add the control to `itmt-ent-xaml.ps1`,
+wire it in `itmt-ent-handlers.ps1`.
+
 ### Known limitations
 - Several object-returning reads still run on the UI thread (battery fallback, printers, Collect,
   calc-sizes) and can briefly pause the window; async streaming is used for ping/SFC/DISM. A full
