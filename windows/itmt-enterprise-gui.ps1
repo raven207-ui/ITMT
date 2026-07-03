@@ -14,7 +14,7 @@ if (-not (Test-Path $libPath)) {
 }
 . $libPath
 
-$VERSION   = "4.5"
+$VERSION   = "4.6"
 $MODE      = "Enterprise GUI"
 
 # ------ design tokens (shared by GUI + report) --------------------------------
@@ -92,6 +92,21 @@ $script:startupItems  = @()     # Optimize tab: startup manager cache
 # Async job state
 $script:jobPs = $null; $script:jobRs = $null; $script:jobOut = $null
 $script:jobIdx = 0; $script:jobTimer = $null; $script:jobLabel = ""; $script:jobBox = $null; $script:jobHandle = $null
+
+# ------ action log (ticket documentation) -------------------------------------
+# Every state-changing action is appended to a local per-user file. The path is
+# surfaced in the app (status-bar tooltip + Report tab "Open Action Log"). No
+# admin needed; %LOCALAPPDATA% is always writable by the running user.
+$script:LogFile = Join-Path $env:LOCALAPPDATA 'ITMT\itmt-actions.log'
+function Write-ActionLog ($message) {
+    try {
+        $dir = Split-Path $script:LogFile
+        if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+        $elev = if (Test-IsAdmin) { 'admin' } else { 'user' }
+        Add-Content -Path $script:LogFile -Encoding UTF8 -ErrorAction SilentlyContinue -Value (
+            "{0}  [{1}/{2}]  {3}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $env:USERNAME, $elev, $message)
+    } catch {}
+}
 
 # ------ data helpers (shared by GUI + report) ---------------------------------------------------------------------------------------------------------------
 
@@ -920,9 +935,14 @@ function Build-ReportData ($ticket, $notes) {
             <WrapPanel Margin="0,0,0,10">
               <Button x:Name="btnCollect"     Style="{StaticResource Action}" Content="Collect Full Diagnostics"/>
               <Button x:Name="btnGenReport"   Style="{StaticResource Action}" Content="Generate HTML Report"/>
+              <Button x:Name="btnBundle"      Style="{StaticResource Action}" Content="Export Handover Bundle (ZIP)"
+                      ToolTip="One ZIP on the Desktop: report + dsregcmd + gpresult + ipconfig + connections + recent errors + action log, for the ticket."/>
               <Button x:Name="btnCopySummary" Style="{StaticResource Action}" Content="Copy Summary to Clipboard"/>
               <Button x:Name="btnBaseline"    Style="{StaticResource Ghost}"  Content="Capture Baseline"/>
               <Button x:Name="btnCompare"     Style="{StaticResource Ghost}"  Content="Compare Now"/>
+              <Button x:Name="btnOpenLog"     Style="{StaticResource Ghost}"  Content="Open Action Log"/>
+              <Button x:Name="btnQuickAssist" Style="{StaticResource Ghost}"  Content="Quick Assist"/>
+              <Button x:Name="btnMsra"        Style="{StaticResource Ghost}"  Content="Remote Assistance"/>
             </WrapPanel>
             <TextBox x:Name="reportOut" Height="280" FontFamily="Consolas" FontSize="12" IsReadOnly="True"
                      VerticalScrollBarVisibility="Auto" Background="#0B0F19" Foreground="#E0E7FF" Padding="10"/>
@@ -1164,6 +1184,7 @@ function Invoke-LongOp {
     if ($script:jobPs) { Set-Status "A task is already running - press Stop first"; return }
     $OutBox.AppendText("`r`n=== $Label ===`r`n")
     Set-Status "Running: $Label ..."
+    Write-ActionLog "Started: $Label"
     Set-JobRunning $true
     $rs = [runspacefactory]::CreateRunspace(); $rs.Open()
     $ps = [powershell]::Create(); $ps.Runspace = $rs
@@ -1217,6 +1238,7 @@ function Stop-LongOp {
     }
     $script:jobPs = $null
     Set-JobRunning $false
+    Write-ActionLog "Stopped: $($script:jobLabel)"
     Set-Status "Stopped"
 }
 
@@ -1470,20 +1492,20 @@ function Selected-Service { $row = (& $ctl "svcGrid").SelectedItem; if ($row) { 
 (& $ctl "btnSvcRefresh").Add_Click({ Load-Services })
 (& $ctl "btnSvcStart").Add_Click({
     $n = Selected-Service; if (-not $n) { Set-Status "Select a service first"; return }
-    try { Start-Service -Name $n -ErrorAction Stop; Set-Status "Started: $n"; Load-Services }
+    try { Start-Service -Name $n -ErrorAction Stop; Write-ActionLog "Service start: $n"; Set-Status "Started: $n"; Load-Services }
     catch { Set-Status "Error: $($_.Exception.Message)" }
 })
 (& $ctl "btnSvcStop").Add_Click({
     $n = Selected-Service; if (-not $n) { Set-Status "Select a service first"; return }
     if ([System.Windows.MessageBox]::Show("Stop service '$n'?","Confirm","YesNo","Warning") -eq "Yes") {
-        try { Stop-Service -Name $n -Force -ErrorAction Stop; Set-Status "Stopped: $n"; Load-Services }
+        try { Stop-Service -Name $n -Force -ErrorAction Stop; Write-ActionLog "Service stop: $n"; Set-Status "Stopped: $n"; Load-Services }
         catch { Set-Status "Error: $($_.Exception.Message)" }
     }
 })
 (& $ctl "btnSvcRestart").Add_Click({
     $n = Selected-Service; if (-not $n) { Set-Status "Select a service first"; return }
     if ([System.Windows.MessageBox]::Show("Restart service '$n'?","Confirm","YesNo","Warning") -eq "Yes") {
-        try { Restart-Service -Name $n -Force -ErrorAction Stop; Set-Status "Restarted: $n"; Load-Services }
+        try { Restart-Service -Name $n -Force -ErrorAction Stop; Write-ActionLog "Service restart: $n"; Set-Status "Restarted: $n"; Load-Services }
         catch { Set-Status "Error: $($_.Exception.Message)" }
     }
 })
@@ -1631,6 +1653,7 @@ foreach ($op in $repairOps) {
     $o.AppendText("  ----------------------------------------`r`n")
     $o.AppendText(("  TOTAL: {0} files deleted, {1} MB freed`r`n" -f $totDel, $totMB))
     $o.ScrollToEnd()
+    Write-ActionLog "Disk cleanup: $totDel files deleted, $totMB MB freed"
     Set-Status "Cleanup complete: $totMB MB freed"
 })
 (& $ctl "btnCleanmgr").Add_Click({ Start-Process cleanmgr })
@@ -1728,7 +1751,54 @@ function Export-Report {
     $path = "$env:USERPROFILE\Desktop\ITMT_Report_$(Get-Date -Format 'yyyyMMdd_HHmmss').html"
     $html | Set-Content -Path $path -Encoding UTF8
     Start-Process $path
+    Write-ActionLog "Generated HTML report: $path"
     $path
+}
+
+# Run an inbox/native command, capturing stdout+stderr to a text file. Never throws
+# (an unavailable/blocked command is recorded in-file), so one bad capture can't
+# abort the bundle.
+function Save-Native ($path, [scriptblock]$cmd) {
+    try { (& $cmd 2>&1 | Out-String) | Set-Content -Path $path -Encoding UTF8 -ErrorAction Stop }
+    catch { "Command failed or unavailable: $($_.Exception.Message)" | Set-Content -Path $path -Encoding UTF8 -ErrorAction SilentlyContinue }
+}
+
+# Handover bundle: a timestamped diagnostics ZIP on the Desktop for ticket
+# attachment. Inbox only - System.IO.Compression (.NET) + inbox commands. The
+# report/summary (which need ITMT renderers) are built first, then the native
+# captures. Runs standard-user; anything needing admin is captured as-is (the
+# tool notes it) rather than failing. Returns the zip path.
+function Export-HandoverBundle ($ticket, $notes) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue | Out-Null
+    $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
+    $work  = Join-Path $env:TEMP "ITMT_Bundle_$stamp"
+    New-Item -ItemType Directory -Path $work -Force | Out-Null
+
+    $D = Build-ReportData $ticket $notes
+    (New-ItmtHtmlReport    $D) | Set-Content -Path (Join-Path $work 'report.html')  -Encoding UTF8
+    (New-ItmtTicketSummary $D) | Set-Content -Path (Join-Path $work 'summary.txt')  -Encoding UTF8
+
+    Save-Native (Join-Path $work 'dsregcmd.txt')        { dsregcmd /status }
+    Save-Native (Join-Path $work 'gpresult.txt')        { gpresult /r }
+    Save-Native (Join-Path $work 'ipconfig-all.txt')    { ipconfig /all }
+    Save-Native (Join-Path $work 'tcp-connections.txt') { netstat -ano }
+    Save-Native (Join-Path $work 'route.txt')           { route print }
+
+    foreach ($lg in 'System','Application') {
+        try {
+            Get-WinEvent -FilterHashtable @{LogName=$lg; Level=1,2} -MaxEvents 100 -ErrorAction Stop |
+                Select-Object TimeCreated, Id, ProviderName, LevelDisplayName, Message |
+                Format-List | Out-String |
+                Set-Content -Path (Join-Path $work "$($lg.ToLower())-errors.txt") -Encoding UTF8
+        } catch {}
+    }
+    if (Test-Path $script:LogFile) { Copy-Item $script:LogFile (Join-Path $work 'itmt-actions.log') -ErrorAction SilentlyContinue }
+
+    $zip = "$env:USERPROFILE\Desktop\ITMT_Bundle_$stamp.zip"
+    if (Test-Path $zip) { Remove-Item $zip -Force -ErrorAction SilentlyContinue }
+    [System.IO.Compression.ZipFile]::CreateFromDirectory($work, $zip)
+    Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
+    $zip
 }
 
 (& $ctl "btnGenReport").Add_Click({
@@ -1774,6 +1844,40 @@ function Export-Report {
     catch { Set-Clipboard -Value $summary }
     (& $ctl "reportOut").Text = "Copied to clipboard - paste into your ticket:`r`n`r`n$summary"
     Set-Status "Summary copied to clipboard"
+})
+
+(& $ctl "btnBundle").Add_Click({
+    $btn = & $ctl "btnBundle"; $btn.IsEnabled = $false
+    $ticket = (& $ctl "txtTicket").Text; $notes = (& $ctl "txtNotes").Text
+    Set-Status "Building handover bundle..."
+    (& $ctl "reportOut").Text = "Building handover bundle (report, dsregcmd, gpresult, ipconfig, connections, recent errors, action log)...`r`nThis can take ~10-20s while gpresult / dsregcmd run.`r`n"
+    # Deferred off the click (like Collect) so the status paints and the window
+    # stays responsive while the native captures run. True off-thread is Iter 5.
+    $win.Dispatcher.BeginInvoke([System.Windows.Threading.DispatcherPriority]::Background, [action]{
+        try {
+            $zip = Export-HandoverBundle $ticket $notes
+            (& $ctl "reportOut").AppendText("`r`nBundle saved to:`r`n$zip`r`n")
+            Write-ActionLog "Exported handover bundle: $zip"
+            Start-Process explorer.exe "/select,`"$zip`""
+            Set-Status "Handover bundle ready"
+        } catch {
+            Set-Status "Bundle failed: $($_.Exception.Message)"
+            (& $ctl "reportOut").AppendText("`r`nFailed: $($_.Exception.Message)`r`n")
+        } finally { $btn.IsEnabled = $true }
+    }) | Out-Null
+})
+
+(& $ctl "btnOpenLog").Add_Click({
+    if (Test-Path $script:LogFile) { Start-Process notepad.exe $script:LogFile }
+    else { Set-Status "No action log yet - created on first action ($script:LogFile)" }
+})
+(& $ctl "btnQuickAssist").Add_Click({
+    try { Start-Process quickassist.exe; Write-ActionLog "Launched Quick Assist"; Set-Status "Launched Quick Assist" }
+    catch { Set-Status "Quick Assist not available (add via Optional Features): $($_.Exception.Message)" }
+})
+(& $ctl "btnMsra").Add_Click({
+    try { Start-Process msra.exe; Write-ActionLog "Launched Remote Assistance (msra)"; Set-Status "Launched Remote Assistance" }
+    catch { Set-Status "msra not available: $($_.Exception.Message)" }
 })
 
 (& $ctl "btnBaseline").Add_Click({
@@ -1832,6 +1936,9 @@ function Export-Report {
 (& $ctl "hdrInfo").Text  = "$env:COMPUTERNAME  /  $env:USERNAME   -   v$VERSION"
 (& $ctl "sideHost").Text = $env:COMPUTERNAME
 (& $ctl "statusRight").Text = if (Test-IsAdmin) { "Administrator" } else { "Standard user" }
+# Surface the action-log path in the app (hover the status text) and record start.
+(& $ctl "statusText").ToolTip = "Action log: $script:LogFile"
+Write-ActionLog "ITMT Enterprise v$VERSION started (elevated=$(Test-IsAdmin))"
 # Show the elevate button only when not running as admin
 if (-not (Test-IsAdmin)) {
     (& $ctl "btnElevate").Visibility = "Visible"

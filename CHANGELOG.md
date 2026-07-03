@@ -6,6 +6,28 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Enterprise GUI v4.6] - 2026-07-03  (ticket documentation: action log + handover bundle)
+
+### Added
+- `[Enterprise GUI]` **Handover Bundle (ZIP)** on the Report tab - one click writes a timestamped
+  `ITMT_Bundle_*.zip` to the Desktop for ticket attachment, containing: the HTML report, ticket
+  summary, `dsregcmd /status`, `gpresult /r`, `ipconfig /all`, `route print`, `netstat -ano`
+  (TCP connections), recent System + Application errors, and a copy of the action log. Inbox only
+  (`System.IO.Compression` + native commands); runs as a standard user - anything needing admin is
+  captured as-is rather than failing. Built off the click (deferred) so the window stays responsive.
+- `[Enterprise GUI]` **Action log** - every state-changing action (long ops, service control,
+  cleanup, report/bundle export, Quick Assist / msra) is appended to
+  `%LOCALAPPDATA%\ITMT\itmt-actions.log` with timestamp, user and elevation. Path is shown in the
+  app (status-bar tooltip) and openable via the Report tab's **Open Action Log** button.
+- `[Enterprise GUI]` **Quick Assist** and **Remote Assistance (msra)** launcher buttons on the Report tab.
+- `AUDIT.md` - full Phase-1 audit (module map, dependency audit = PASS, CLM/FLM finding, WPF
+  UI-thread findings, feature-checklist gap analysis, ranked improvement plan).
+
+### Notes
+- The GUI hard-requires **Full Language Mode**; under WDAC/AppLocker-enforced Constrained Language
+  Mode the window will not open. Mitigation: Authenticode-sign + deploy as a trusted publisher.
+  Documented in README (permissions / policy section).
+
 ## [Enterprise GUI v4.5] - 2026-07-03  (robustness + review cleanups)
 
 ### Fixed
