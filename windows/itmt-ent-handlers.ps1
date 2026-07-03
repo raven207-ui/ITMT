@@ -157,10 +157,12 @@ function Show-HealthKv ($cards) { Show-KvCards 'health' $cards }
     Show-HealthKv $cards
 })
 (& $ctl "btnHardware").Add_Click({
+    Set-Status "Reading hardware, TPM, Secure Boot..."
     $s = Get-SystemSummary
     $c = New-KvCard "Hardware"
     Add-KvRow $c.Stack "Hostname"         $s.Hostname $null
     Add-KvRow $c.Stack "Model"            $s.Model    $null
+    Add-KvRow $c.Stack "Serial"           $s.Serial   $null
     Add-KvRow $c.Stack "Operating system" $s.OS       $null
     Add-KvRow $c.Stack "BIOS"             $s.BIOS     $null
     Add-KvRow $c.Stack "CPU"              $s.CPU      $null
@@ -169,7 +171,16 @@ function Show-HealthKv ($cards) { Show-KvCards 'health' $cards }
     Add-KvRow $c.Stack "Domain"           $s.Domain   $null
     Add-KvRow $c.Stack "Uptime"           $s.Uptime   $null
     Add-KvRow $c.Stack "Admin rights"     $(if($s.IsAdmin){"Yes"}else{"No"}) $(if($s.IsAdmin){'ok'}else{'mut'})
-    Show-HealthKv @($c.Card)
+    # Security & Firmware card (TPM / Secure Boot / active power plan)
+    $sec = Get-DeviceSecurityInfo
+    $fw = New-KvCard "Security & Firmware"
+    Add-KvRow $fw.Stack "TPM present" $sec.TpmPresent $(if("$($sec.TpmPresent)" -eq 'True'){'ok'}else{'warn'})
+    Add-KvRow $fw.Stack "TPM ready"   $sec.TpmReady   $(if("$($sec.TpmReady)" -eq 'True'){'ok'}else{'warn'})
+    if ($sec.TpmVersion) { Add-KvRow $fw.Stack "TPM version" $sec.TpmVersion $null }
+    Add-KvRow $fw.Stack "Secure Boot" $sec.SecureBoot $(if($sec.SecureBoot -eq 'On'){'ok'}elseif($sec.SecureBoot -eq 'Off'){'crit'}else{'mut'})
+    Add-KvRow $fw.Stack "Active power plan" (Get-ActivePowerPlan) $null
+    Show-HealthKv @($c.Card, $fw.Card)
+    Set-Status "Ready"
 })
 (& $ctl "btnGpu").Add_Click({
     $g = Get-CimInstance Win32_VideoController | Select-Object Name,
@@ -208,6 +219,13 @@ function Show-HealthKv ($cards) { Show-KvCards 'health' $cards }
     else { Show-HealthGrid $c }
     Set-Status "Ready"
 })
+(& $ctl "btnRelRecords").Add_Click({
+    Set-Status "Reading reliability records..."
+    $r = Get-ReliabilityRecords
+    if (-not $r) { Show-HealthText "No reliability records available (the RAC task may not have run yet)." }
+    else { Show-HealthGrid $r }
+    Write-ActionLog "Viewed reliability records"; Set-Status "Ready"
+})
 (& $ctl "healthFilter").Add_TextChanged({ Apply-HealthFilter })
 
 # ------ wire: device and compliance -----------------------------------------------------------
@@ -227,6 +245,8 @@ function Show-DeviceKv ($cards)  { Show-KvCards 'device' $cards }
     if ($e.MDM)              { Add-KvRow $c.Stack "MDM"         $e.MDM        $null }
     if ($e.DeviceId)         { Add-KvRow $c.Stack "Device ID"   $e.DeviceId   $null }
     if ($e.DeviceAuthStatus) { Add-KvRow $c.Stack "Device auth" $e.DeviceAuthStatus $null }
+    $sync = Get-MdmLastSync
+    Add-KvRow $c.Stack "MDM last sync" $(if($sync){$sync}else{'n/a (not MDM-managed or not readable)'}) $(if($sync){'ok'}else{'mut'})
     Show-DeviceKv @($c.Card)
     Set-Status "Ready"
 })
@@ -263,6 +283,29 @@ function Show-DeviceKv ($cards)  { Show-KvCards 'device' $cards }
     if ($p.Pending) { foreach ($r in $p.Reasons) { Add-KvRow $c.Stack "Trigger" $r 'warn' } }
     else { Add-KvRow $c.Stack "Flags" "no CBS / WU / file-rename / rename flags set" $null }
     Show-DeviceKv @($c.Card)
+})
+(& $ctl "btnGpResult").Add_Click({
+    Show-InfoPane 'device' 'Text'; (& $ctl "deviceOut").Text = ""
+    Write-ActionLog "gpresult /r"
+    Invoke-LongOp -Command "gpresult /r" -OutBox (& $ctl "deviceOut") -Label "Group Policy (gpresult /r)"
+})
+(& $ctl "btnGpUpdate").Add_Click({
+    if ([System.Windows.MessageBox]::Show("Run gpupdate /force? Re-applies Group Policy (computer settings need admin).","Group Policy update","YesNo","Question") -ne "Yes") { return }
+    Show-InfoPane 'device' 'Text'; (& $ctl "deviceOut").Text = ""
+    Write-ActionLog "gpupdate /force"
+    Invoke-LongOp -Command "gpupdate /force" -OutBox (& $ctl "deviceOut") -Label "Group Policy update"
+})
+(& $ctl "btnCerts").Add_Click({
+    Set-Status "Scanning certificate stores..."
+    $c = Get-ExpiringCerts 60
+    if (-not $c) { Show-DeviceText "No certificates expiring within 60 days (machine + user personal stores)." }
+    else { Show-DeviceGrid $c }
+    Write-ActionLog "Checked expiring certificates (<=60 days): $(@($c).Count)"
+    Set-Status "Ready"
+})
+(& $ctl "btnUserCtx").Add_Click({
+    Show-DeviceText (Get-UserContext)
+    Write-ActionLog "Viewed user context (groups + profiles)"
 })
 
 # ------ wire: services ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -377,6 +420,10 @@ function Apply-LogFilter {
               Select-Object TimeCreated, Id, ProviderName, @{N="Message";E={$m=($_.Message -replace '\s+',' ').Trim(); $m.Substring(0,[Math]::Min(200,$m.Length))}}, @{N='_Full';E={$_.Message}} }
         5 { Get-WinEvent -FilterHashtable @{LogName="Application";Id=1000} -MaxEvents 30 -ErrorAction SilentlyContinue |
               Select-Object TimeCreated, @{N="Application";E={$_.Properties[0].Value}}, @{N="Module";E={$_.Properties[3].Value}}, @{N='_Full';E={$_.Message}} }
+        6 { Get-WinEvent -FilterHashtable @{LogName="System";ProviderName="Microsoft-Windows-WHEA-Logger"} -MaxEvents 30 -ErrorAction SilentlyContinue |
+              Select-Object TimeCreated, Id, @{N="Level";E={$_.LevelDisplayName}}, @{N="Message";E={($_.Message -replace '\s+',' ').Trim()}}, @{N='_Full';E={$_.Message}} }
+        7 { Get-WinEvent -FilterHashtable @{LogName="System";Id=@(7,11,51,52,98,140)} -MaxEvents 40 -ErrorAction SilentlyContinue |
+              Select-Object TimeCreated, Id, ProviderName, @{N="Message";E={($_.Message -replace '\s+',' ').Trim()}}, @{N='_Full';E={$_.Message}} }
     }
     $script:logData = @($data)
     Apply-LogFilter

@@ -72,6 +72,91 @@ function Get-VpnInfo {
     $sb.ToString()
 }
 
+# ------ system & identity (Iter 3) --------------------------------------------
+
+# Active power plan name (powercfg; standard-user ok). Greedy paren match so plan
+# names that themselves contain parens - "HP Optimized (recommended)" - come through whole.
+function Get-ActivePowerPlan {
+    try {
+        $line = (powercfg /getactivescheme 2>$null | Out-String)
+        if ($line -match '\((.+)\)') { $matches[1] } else { $line.Trim() }
+    } catch { 'unavailable' }
+}
+
+# TPM + Secure Boot state (read-only). Both typically need elevation to read on a
+# standard-user session, so empty/blocked results are labelled clearly rather than shown blank.
+function Get-DeviceSecurityInfo {
+    $tpmPresent=''; $tpmReady=''; $tpmVer=''
+    try { $t = Get-Tpm -ErrorAction Stop; $tpmPresent = "$($t.TpmPresent)"; $tpmReady = "$($t.TpmReady)"; $tpmVer = "$($t.ManufacturerVersion)" } catch {}
+    if (-not $tpmPresent) { $tpmPresent = 'unknown (run elevated)' }
+    if (-not $tpmReady)   { $tpmReady   = 'unknown' }
+    $sb = 'unknown'
+    try { $sb = if (Confirm-SecureBootUEFI -ErrorAction Stop) { 'On' } else { 'Off' } }
+    catch { $sb = 'unknown (run elevated, or legacy BIOS)' }
+    [PSCustomObject]@{ TpmPresent=$tpmPresent; TpmReady=$tpmReady; TpmVersion=$tpmVer; SecureBoot=$sb }
+}
+
+# Recent Reliability Monitor records (Win32_ReliabilityRecords; standard-user ok).
+function Get-ReliabilityRecords {
+    Get-CimInstance Win32_ReliabilityRecords -ErrorAction SilentlyContinue |
+        Sort-Object TimeGenerated -Descending | Select-Object -First 60 |
+        Select-Object `
+            @{N='Time';E={$_.TimeGenerated}},
+            @{N='Source';E={$_.SourceName}},
+            @{N='EventID';E={$_.EventIdentifier}},
+            @{N='Message';E={($_.Message -replace '\s+',' ').Trim()}},
+            @{N='_Full';E={$_.Message}}
+}
+
+# Certificates expiring within N days from the machine + user personal stores.
+function Get-ExpiringCerts ([int]$days = 60) {
+    $cut = (Get-Date).AddDays($days)
+    $out = foreach ($s in @(@{Path='Cert:\LocalMachine\My';Scope='Machine'}, @{Path='Cert:\CurrentUser\My';Scope='User'})) {
+        Get-ChildItem $s.Path -ErrorAction SilentlyContinue | Where-Object { $_.NotAfter -le $cut } | ForEach-Object {
+            [PSCustomObject]@{
+                Scope      = $s.Scope
+                Subject    = ($_.Subject -replace '^CN=','' -replace ',.*$','')
+                Expires    = $_.NotAfter.ToString('yyyy-MM-dd')
+                DaysLeft   = [int][math]::Floor(($_.NotAfter - (Get-Date)).TotalDays)
+                Thumbprint = $_.Thumbprint
+            }
+        }
+    }
+    @($out) | Sort-Object DaysLeft
+}
+
+# Current user context: identity, admin, group memberships, local profiles.
+function Get-UserContext {
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.AppendLine("User    : $env:USERDOMAIN\$env:USERNAME")
+    [void]$sb.AppendLine("Admin   : $(Test-IsAdmin)")
+    [void]$sb.AppendLine('')
+    [void]$sb.AppendLine('=== Group memberships ===')
+    try {
+        $id = [Security.Principal.WindowsIdentity]::GetCurrent()
+        $id.Groups | ForEach-Object { try { $_.Translate([Security.Principal.NTAccount]).Value } catch { $_.Value } } |
+            Sort-Object | ForEach-Object { [void]$sb.AppendLine("  $_") }
+    } catch { [void]$sb.AppendLine('  (unable to read groups)') }
+    [void]$sb.AppendLine('')
+    [void]$sb.AppendLine('=== Local user profiles ===')
+    Get-CimInstance Win32_UserProfile -ErrorAction SilentlyContinue |
+        Where-Object { $_.LocalPath -like 'C:\Users\*' } | ForEach-Object {
+            $last = if ($_.LastUseTime) { $_.LastUseTime.ToString('yyyy-MM-dd') } else { '' }
+            [void]$sb.AppendLine(("  {0,-38} last use {1}  special={2}" -f $_.LocalPath, $last, $_.Special))
+        }
+    $sb.ToString()
+}
+
+# Best-effort Intune/MDM last sync (EnterpriseMgmt scheduled tasks' last run).
+function Get-MdmLastSync {
+    try {
+        $t = Get-ScheduledTask -ErrorAction Stop | Where-Object { $_.TaskPath -like '\Microsoft\Windows\EnterpriseMgmt\*' } |
+             ForEach-Object { Get-ScheduledTaskInfo -InputObject $_ -ErrorAction SilentlyContinue } |
+             Where-Object { $_.LastRunTime } | Sort-Object LastRunTime -Descending | Select-Object -First 1
+        if ($t) { $t.LastRunTime.ToString('yyyy-MM-dd HH:mm') } else { $null }
+    } catch { $null }
+}
+
 # ------ data helpers (shared by GUI + report) ---------------------------------------------------------------------------------------------------------------
 
 function Test-IsAdmin {
@@ -136,6 +221,7 @@ function Get-SystemSummary {
         Model     = if ($cs)   { "$($cs.Manufacturer) $($cs.Model)" } else { 'unavailable' }
         OS        = if ($os)   { "$($os.Caption) ($($os.Version))" } else { 'unavailable' }
         BIOS      = if ($bios) { "$($bios.Manufacturer) v$($bios.SMBIOSBIOSVersion)" } else { 'unavailable' }
+        Serial    = if ($bios) { "$($bios.SerialNumber)".Trim() } else { 'unavailable' }
         Domain    = if ($cs)   { $cs.Domain } else { 'unavailable' }
         CPU       = if ($cpu)  { $cpu.Name } else { 'unavailable' }
         Cores     = if ($cpu)  { "$($cpu.NumberOfCores)C / $($cpu.NumberOfLogicalProcessors)T" } else { 'n/a' }

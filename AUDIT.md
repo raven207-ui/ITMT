@@ -193,7 +193,7 @@
   *timeout* wrapper deferred to Iter 5 with the async refactor.)
 - **Iter 2:** Network depth — connectivity ladder, active connections, release/renew, WiFi, VPN. ✅ **DONE v4.8**
 - **Iter 3:** System/Identity depth — TPM/Secure Boot/serial, power plan, gpresult+gpupdate,
-  dsregcmd last-sync, WHEA/disk presets, reliability records, cert expiry, user groups/profiles.
+  dsregcmd last-sync, WHEA/disk presets, reliability records, cert expiry, user groups/profiles. ✅ **DONE v4.9**
 - **Iter 4:** Peripherals — displays/audio/camera/USB.
 - **Iter 5 (architectural, gated on approval):** the off-thread reads refactor (§a1) + per-action
   elevation gate + printer timeout folded in.

@@ -6,6 +6,28 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Enterprise GUI v4.9] - 2026-07-03  (system & identity depth - Iter 3)
+
+### Added (all inbox-only, standard-user with graceful degrade)
+- `[Enterprise GUI]` **System Health -> Hardware** now includes **Serial** (Win32_BIOS) and a
+  **Security & Firmware** card: **TPM** present/ready/version (Get-Tpm), **Secure Boot**
+  (Confirm-SecureBootUEFI), **active power plan** (powercfg; greedy paren match so "HP Optimized
+  (recommended)" comes through whole). TPM/Secure Boot are labelled "unknown (run elevated)" when
+  read as a standard user rather than shown blank.
+- `[Enterprise GUI]` **System Health -> Reliability** - Reliability Monitor records
+  (Win32_ReliabilityRecords) in a grid.
+- `[Enterprise GUI]` **Device & Compliance**: **Group Policy** (gpresult /r, async),
+  **GP Update** (gpupdate /force, confirm-gated, async), **Certificates** (expiring within 60 days
+  across machine + user personal stores), **User & Groups** (identity, group memberships, local
+  profiles). Enrollment card now shows **MDM last sync** (EnterpriseMgmt scheduled-task last run).
+- `[Enterprise GUI]` **Logs & Events**: new **Hardware errors (WHEA)** and **Disk errors** presets.
+- All new actions write to the action log.
+
+### Verified
+- Data functions tested directly (serial, power plan, TPM/Secure Boot labels, certs, reliability=60,
+  user context, MDM=n/a). Live: Serial + Security/Firmware card, Reliability grid, gpresult (async
+  stream). 4/4 parse-clean, 51/51 tests.
+
 ## [Enterprise GUI v4.8] - 2026-07-03  (network depth - Iter 2)
 
 ### Added (all inbox-only, standard-user)

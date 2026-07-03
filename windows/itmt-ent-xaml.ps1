@@ -272,6 +272,8 @@
             <Button x:Name="btnDiskHealth" Style="{StaticResource Action}" Content="Disk Health (SMART)"/>
             <Button x:Name="btnProblemDev" Style="{StaticResource Action}" Content="Problem Devices"/>
             <Button x:Name="btnCrashHist"  Style="{StaticResource Action}" Content="Crash History"/>
+            <Button x:Name="btnRelRecords" Style="{StaticResource Ghost}"  Content="Reliability"
+                    ToolTip="Reliability Monitor records (Win32_ReliabilityRecords)."/>
             <Button x:Name="btnTopProc"   Style="{StaticResource Ghost}"  Content="Top Processes"/>
             <Button x:Name="btnSoftware"  Style="{StaticResource Ghost}"  Content="Installed Software"/>
             <TextBlock Text="Filter:" VerticalAlignment="Center" Margin="14,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
@@ -296,6 +298,14 @@
             <Button x:Name="btnBitlocker"  Style="{StaticResource Action}" Content="BitLocker"/>
             <Button x:Name="btnWinUpdate"  Style="{StaticResource Action}" Content="Windows Update"/>
             <Button x:Name="btnPendReboot" Style="{StaticResource Ghost}"  Content="Pending Reboot Check"/>
+            <Button x:Name="btnGpResult" Style="{StaticResource Action}" Content="Group Policy"
+                    ToolTip="Resultant policy summary (gpresult /r)."/>
+            <Button x:Name="btnGpUpdate" Style="{StaticResource Ghost}"  Content="GP Update"
+                    ToolTip="Re-apply Group Policy (gpupdate /force)."/>
+            <Button x:Name="btnCerts"    Style="{StaticResource Ghost}"  Content="Certificates"
+                    ToolTip="Certificates expiring within 60 days (machine + user stores)."/>
+            <Button x:Name="btnUserCtx"  Style="{StaticResource Ghost}"  Content="User &amp; Groups"
+                    ToolTip="Current user, group memberships and local profiles."/>
           </WrapPanel>
           <Grid Grid.Row="2">
             <TextBox x:Name="deviceOut" FontFamily="Consolas" FontSize="12" IsReadOnly="True"
@@ -346,6 +356,8 @@
               <ComboBoxItem Content="Failed logins (4625)"/>
               <ComboBoxItem Content="BSOD / critical (41,1001)"/>
               <ComboBoxItem Content="Application crashes (1000)"/>
+              <ComboBoxItem Content="Hardware errors (WHEA)"/>
+              <ComboBoxItem Content="Disk errors (7,11,51,...)"/>
             </ComboBox>
             <Button x:Name="btnLogLoad" Style="{StaticResource Action}" Content="Load" Margin="10,0,16,0"/>
             <TextBlock Text="Filter:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
