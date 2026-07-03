@@ -80,6 +80,33 @@ function Resolve-NetTarget {
     $o = & $ctl "netOut"
     $o.AppendText("`r`n=== Flush DNS ===`r`n"); $o.AppendText((ipconfig /flushdns | Out-String)); $o.ScrollToEnd()
 })
+(& $ctl "btnConnectivity").Add_Click({
+    $raw = (& $ctl "netTarget").Text.Trim()
+    $t   = if ($raw -and (Test-NetTarget $raw)) { $raw } else { $null }   # Target box is optional here
+    Write-ActionLog "Connectivity ladder (internal target: $(if($t){$t}else{'none'}))"
+    Invoke-LongOp -Command (Get-ConnectivityLadderCommand $t) -OutBox (& $ctl "netOut") -Label "Connectivity ladder"
+})
+(& $ctl "btnConnections").Add_Click({
+    $o = & $ctl "netOut"; Set-Status "Reading TCP connections..."
+    $o.AppendText("`r`n=== Established TCP connections ===`r`n")
+    $o.AppendText((Get-ActiveConnections | Format-Table -AutoSize | Out-String))
+    $o.ScrollToEnd(); Write-ActionLog "Viewed active TCP connections"; Set-Status "Ready"
+})
+(& $ctl "btnWifi").Add_Click({
+    $o = & $ctl "netOut"
+    $o.AppendText("`r`n=== Wi-Fi ===`r`n"); $o.AppendText((Get-WifiInfo) + "`r`n"); $o.ScrollToEnd()
+    Write-ActionLog "Viewed Wi-Fi interface detail"
+})
+(& $ctl "btnVpn").Add_Click({
+    $o = & $ctl "netOut"
+    $o.AppendText("`r`n"); $o.AppendText((Get-VpnInfo) + "`r`n"); $o.ScrollToEnd()
+    Write-ActionLog "Viewed VPN / tunnel adapters"
+})
+(& $ctl "btnReleaseRenew").Add_Click({
+    if ([System.Windows.MessageBox]::Show("Release and renew the DHCP lease? This briefly drops network connectivity.","Release/Renew IP","YesNo","Warning") -ne "Yes") { return }
+    Write-ActionLog "ipconfig /release + /renew"
+    Invoke-LongOp -Command "ipconfig /release; ipconfig /renew" -OutBox (& $ctl "netOut") -Label "Release/Renew IP"
+})
 
 # ------ wire: health ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 

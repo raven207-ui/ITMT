@@ -123,12 +123,12 @@
 - Current user: admin ok; **groups + profile list w/ sizes** — **MISSING-ADD** (`whoami /groups`, profile enum).
 - **Cert stores expiring-soon** — **MISSING-ADD** (`Cert:\`).
 
-### Network
-- Adapter snapshot: adapters/IPv4 ok; **WiFi SSID/signal/band + DHCP/DNS detail** — **EXISTS-NEEDS-FIX** (`netsh wlan show interfaces`, `Get-NetIPConfiguration`).
-- **Connectivity ladder** (gateway→DNS→internal→internet→proxy) — **MISSING-ADD** (high value).
-- DNS flush ok; winsock/IP reset ok; **release/renew** — **EXISTS-NEEDS-FIX**.
-- **Active connections w/ owning process** (Get-NetTCPConnection) — **MISSING-ADD**.
-- **VPN adapter detection** — **MISSING-ADD**.
+### Network  — ✅ Iter 2 done (v4.8)
+- Adapter snapshot: adapters/IPv4 ok; **WiFi SSID/signal/band** — **MISSING-ADDED** (`netsh wlan show interfaces`).
+- **Connectivity ladder** (gateway→DNS→internal→internet→proxy) — **MISSING-ADDED** (async runspace).
+- DNS flush ok; winsock/IP reset ok; **release/renew** — **MISSING-ADDED** (confirm-gated).
+- **Active connections w/ owning process** (Get-NetTCPConnection) — **MISSING-ADDED**.
+- **VPN adapter detection** — **MISSING-ADDED** (Get-VpnConnection + tunnel-adapter heuristic).
 
 ### Peripherals / Meeting Room
 - **Audio devices** — **MISSING-ADD** (Win32_SoundDevice list; default-device selection is limited without external API — flag).
@@ -191,7 +191,7 @@
   path surfaced in-app), native-capture helper (`Save-Native`), **Handover Bundle ZIP**, Quick
   Assist / msra. Verified live end-to-end as standard user; ZIP + log confirmed. (Native-command
   *timeout* wrapper deferred to Iter 5 with the async refactor.)
-- **Iter 2:** Network depth — **connectivity ladder**, active connections, release/renew, WiFi, VPN.
+- **Iter 2:** Network depth — connectivity ladder, active connections, release/renew, WiFi, VPN. ✅ **DONE v4.8**
 - **Iter 3:** System/Identity depth — TPM/Secure Boot/serial, power plan, gpresult+gpupdate,
   dsregcmd last-sync, WHEA/disk presets, reliability records, cert expiry, user groups/profiles.
 - **Iter 4:** Peripherals — displays/audio/camera/USB.

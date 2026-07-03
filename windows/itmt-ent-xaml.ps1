@@ -246,6 +246,14 @@
                     ToolTip="Stop the running network task (e.g. a continuous ping)."/>
             <Button x:Name="btnAdapters" Style="{StaticResource Ghost}" Content="Adapters"/>
             <Button x:Name="btnFlush" Style="{StaticResource Ghost}" Content="Flush DNS"/>
+            <Button x:Name="btnConnectivity" Style="{StaticResource Action}" Content="Connectivity"
+                    ToolTip="Gateway to DNS to internal to internet to proxy - each rung PASS/FAIL."/>
+            <Button x:Name="btnConnections" Style="{StaticResource Ghost}" Content="Connections"
+                    ToolTip="Established TCP connections with the owning process."/>
+            <Button x:Name="btnWifi" Style="{StaticResource Ghost}" Content="Wi-Fi"/>
+            <Button x:Name="btnVpn"  Style="{StaticResource Ghost}" Content="VPN"/>
+            <Button x:Name="btnReleaseRenew" Style="{StaticResource Danger}" Content="Release/Renew IP"
+                    ToolTip="Drops and re-requests the DHCP lease (brief disconnect). No admin needed."/>
             <Button x:Name="btnReliability" Style="{StaticResource Ghost}" Content="Reliability Monitor"
                     ToolTip="Open Windows Reliability Monitor (perfmon /rel)."/>
             <Button x:Name="btnNetClear" Style="{StaticResource Ghost}" Content="Clear"/>

@@ -6,6 +6,30 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Enterprise GUI v4.8] - 2026-07-03  (network depth - Iter 2)
+
+### Added (all inbox-only, standard-user)
+- `[Enterprise GUI]` **Connectivity ladder** - one click walks gateway -> DNS -> internal target
+  (optional, from the Target box) -> internet (TCP 443) -> WinHTTP proxy, each rung PASS/FAIL. Runs in
+  a background runspace (streams, no UI freeze); TCP-443 internet check is corp-firewall friendly
+  where ICMP is blocked.
+- `[Enterprise GUI]` **Active connections** - established TCP connections joined to the owning
+  process (`Get-NetTCPConnection` + `Get-Process`): local, remote, state, PID, process name.
+- `[Enterprise GUI]` **Wi-Fi** detail (`netsh wlan show interfaces`) - SSID/BSSID/band/radio/channel/
+  auth/rates/signal (native text, locale-safe).
+- `[Enterprise GUI]` **VPN** - configured user VPNs (`Get-VpnConnection`) + tunnel/VPN network
+  adapters (AnyConnect/GlobalProtect/WireGuard/Tailscale/etc. heuristic).
+- `[Enterprise GUI]` **Release/Renew IP** (`ipconfig /release; /renew`) - confirm-gated (brief
+  disconnect), runs async. No admin needed.
+- All five actions write to the action log.
+
+### Notes
+- New data functions live in `itmt-ent-data.ps1`, buttons in `itmt-ent-xaml.ps1`, wiring in
+  `itmt-ent-handlers.ps1` - the v4.7 module split made this a clean drop-in.
+- Verified live: ladder (async, all rungs PASS), connections, Wi-Fi (TP-Link 802.11n), VPN
+  (Tailscale tunnel detected). Release/Renew not exercised live (disruptive); uses the proven
+  Invoke-LongOp + confirm pattern.
+
 ## [Enterprise GUI v4.7] - 2026-07-03  (modularized into dot-sourced files)
 
 ### Changed

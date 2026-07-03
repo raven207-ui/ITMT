@@ -1,6 +1,77 @@
 # ITMT Enterprise - data-gathering functions. Dot-sourced by itmt-enterprise-gui.ps1.
 # Pure reads only (WMI/CIM/registry/native exes); no WPF/UI. Zero external dependencies.
 
+# ------ network diagnostics (Iter 2) ------------------------------------------
+# Build the connectivity-ladder command string. It runs in a fresh runspace via
+# Invoke-LongOp and streams each rung as a PASS/FAIL line, so the UI never blocks.
+# Inbox cmdlets/.NET only. $target is Test-NetTarget-validated by the caller, so
+# injecting it as a literal is safe (String.Replace, not regex -replace).
+function Get-ConnectivityLadderCommand ($target) {
+    $internal = if ($target) {
+@'
+$it = Test-Connection -ComputerName '__T__' -Count 1 -Quiet -ErrorAction SilentlyContinue
+Write-Output ("[3] Internal target : {0,-24} {1}" -f '__T__', $(if($it){'PASS (ping)'}else{'FAIL (no ICMP reply)'}))
+'@.Replace('__T__', $target)
+    } else {
+        "Write-Output '[3] Internal target : (enter a host in the Target box to test this rung)'"
+    }
+@'
+Import-Module NetTCPIP, DnsClient -ErrorAction SilentlyContinue
+Write-Output '=== Connectivity Ladder ==='
+$gw = (Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Sort-Object RouteMetric | Select-Object -First 1).NextHop
+if ($gw) { $g = Test-Connection -ComputerName $gw -Count 1 -Quiet -ErrorAction SilentlyContinue; Write-Output ("[1] Default gateway : {0,-24} {1}" -f $gw, $(if($g){'PASS'}else{'FAIL (no reply)'})) } else { Write-Output '[1] Default gateway : (none found - no network?)' }
+$srv = (Get-DnsClientServerAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.ServerAddresses } | Select-Object -First 1).ServerAddresses
+$dns = if ($srv) { $srv[0] } else { $null }
+if ($dns) { try { Resolve-DnsName -Name microsoft.com -Server $dns -QuickTimeout -ErrorAction Stop | Out-Null; $rok=$true } catch { $rok=$false }; Write-Output ("[2] DNS server      : {0,-24} {1}" -f $dns, $(if($rok){'PASS (resolved microsoft.com)'}else{'FAIL (no resolution)'})) } else { Write-Output '[2] DNS server      : (none configured)' }
+__INTERNAL_BLOCK__
+$ic = $false
+try { $c = New-Object System.Net.Sockets.TcpClient; $iar = $c.BeginConnect('1.1.1.1',443,$null,$null); $ic = $iar.AsyncWaitHandle.WaitOne(2500); if ($ic) { $c.EndConnect($iar) }; $c.Close() } catch { $ic = $false }
+Write-Output ("[4] Internet        : {0,-24} {1}" -f '1.1.1.1:443', $(if($ic){'PASS (TCP 443 - corp-firewall friendly)'}else{'FAIL (blocked or offline)'}))
+$px = ((netsh winhttp show proxy) -join ' ')
+Write-Output ("[5] WinHTTP proxy   : {0}" -f (($px -replace '\s+',' ').Trim()))
+Write-Output '=== ladder complete ==='
+'@.Replace('__INTERNAL_BLOCK__', $internal)
+}
+
+# Established TCP connections joined to the owning process (Get-NetTCPConnection).
+function Get-ActiveConnections {
+    $procs = @{}
+    Get-Process -ErrorAction SilentlyContinue | ForEach-Object { $procs[$_.Id] = $_.ProcessName }
+    Get-NetTCPConnection -State Established -ErrorAction SilentlyContinue | Sort-Object RemoteAddress |
+        Select-Object `
+            @{N='Local';E={"$($_.LocalAddress):$($_.LocalPort)"}},
+            @{N='Remote';E={"$($_.RemoteAddress):$($_.RemotePort)"}},
+            @{N='State';E={"$($_.State)"}},
+            @{N='PID';E={$_.OwningProcess}},
+            @{N='Process';E={ if ($procs.ContainsKey([int]$_.OwningProcess)) { $procs[[int]$_.OwningProcess] } else { '' } }}
+}
+
+# Wi-Fi interface detail via netsh (locale-safe: returns the native text as-is).
+function Get-WifiInfo {
+    $raw = (netsh wlan show interfaces 2>&1 | Out-String)
+    if ($raw -match 'no wireless interface|wlansvc|is not running|no such service') {
+        return "No Wi-Fi interface detected (or the WLAN AutoConfig service is not running)."
+    }
+    $raw.Trim()
+}
+
+# Configured user VPNs (Get-VpnConnection) + any tunnel/VPN network adapters.
+function Get-VpnInfo {
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.AppendLine('=== Configured VPN connections (current user) ===')
+    $vpns = @(Get-VpnConnection -ErrorAction SilentlyContinue)
+    if ($vpns.Count) { foreach ($v in $vpns) { [void]$sb.AppendLine(("  {0,-30} {1,-14} {2}" -f $v.Name, $v.ConnectionStatus, $v.ServerAddress)) } }
+    else { [void]$sb.AppendLine('  (none configured for this user)') }
+    [void]$sb.AppendLine('')
+    [void]$sb.AppendLine('=== VPN / tunnel network adapters ===')
+    $ad = @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object {
+        $_.InterfaceDescription -match 'VPN|Tunnel|TAP|WAN Miniport|AnyConnect|GlobalProtect|Pulse|WireGuard|ZScaler|Fortinet|OpenVPN' -or $_.Name -match 'VPN'
+    })
+    if ($ad.Count) { foreach ($a in $ad) { [void]$sb.AppendLine(("  {0,-28} {1,-10} {2}" -f $a.Name, $a.Status, $a.InterfaceDescription)) } }
+    else { [void]$sb.AppendLine('  (no VPN/tunnel adapters present)') }
+    $sb.ToString()
+}
+
 # ------ data helpers (shared by GUI + report) ---------------------------------------------------------------------------------------------------------------
 
 function Test-IsAdmin {
