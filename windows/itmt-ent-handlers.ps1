@@ -133,28 +133,32 @@ function Apply-HealthFilter {
 function Show-HealthKv ($cards) { Show-KvCards 'health' $cards }
 
 (& $ctl "btnBattery").Add_Click({
-    $b = Get-BatteryInfo
-    if (-not $b) { Show-HealthText "No battery detected (desktop or VM)."; return }
-    $chLvl = Get-MetricLevel $b.Charge 'batCharge'
-    $st = New-KvCard "Battery Status"
-    Add-KvRow $st.Stack "Charge" "$($b.Charge)%" $chLvl
-    Add-KvRow $st.Stack "Status" $b.Status $null
-    $cards = @($st.Card)
-    if ($b.DesignMwh) {
-        $hLvl = Get-MetricLevel $b.Health 'batHealth'
-        $cap = New-KvCard "Capacity"
-        Add-KvRow $cap.Stack "Design capacity"      ("{0} mWh ({1} Wh)" -f $b.DesignMwh, [math]::Round($b.DesignMwh/1000,1)) $null
-        Add-KvRow $cap.Stack "Full charge capacity" ("{0} mWh ({1} Wh)" -f $b.FullMwh, [math]::Round($b.FullMwh/1000,1)) $null
-        Add-KvRow $cap.Stack "Health" "$($b.Health)% (wear $($b.Wear)%)" $hLvl
-        if ($b.Cycle)        { Add-KvRow $cap.Stack "Cycle count"  $b.Cycle $null }
-        if ($b.Manufacturer) { Add-KvRow $cap.Stack "Manufacturer" $b.Manufacturer $null }
-        $cards += $cap.Card
-    } else {
-        $cap = New-KvCard "Capacity"
-        Add-KvRow $cap.Stack "Capacity data" "unavailable - run as Administrator" 'mut'
-        $cards += $cap.Card
+    # Async: the powercfg /batteryreport fallback (when WMI capacity classes are absent) is slow.
+    Invoke-AsyncRead -FunctionName 'Get-BatteryInfo' -Label 'battery' -Button (& $ctl "btnBattery") -OnResult {
+        param($d)
+        $b = @($d)[0]
+        if (-not $b) { Show-HealthText "No battery detected (desktop or VM)."; return }
+        $chLvl = Get-MetricLevel $b.Charge 'batCharge'
+        $st = New-KvCard "Battery Status"
+        Add-KvRow $st.Stack "Charge" "$($b.Charge)%" $chLvl
+        Add-KvRow $st.Stack "Status" $b.Status $null
+        $cards = @($st.Card)
+        if ($b.DesignMwh) {
+            $hLvl = Get-MetricLevel $b.Health 'batHealth'
+            $cap = New-KvCard "Capacity"
+            Add-KvRow $cap.Stack "Design capacity"      ("{0} mWh ({1} Wh)" -f $b.DesignMwh, [math]::Round($b.DesignMwh/1000,1)) $null
+            Add-KvRow $cap.Stack "Full charge capacity" ("{0} mWh ({1} Wh)" -f $b.FullMwh, [math]::Round($b.FullMwh/1000,1)) $null
+            Add-KvRow $cap.Stack "Health" "$($b.Health)% (wear $($b.Wear)%)" $hLvl
+            if ($b.Cycle)        { Add-KvRow $cap.Stack "Cycle count"  $b.Cycle $null }
+            if ($b.Manufacturer) { Add-KvRow $cap.Stack "Manufacturer" $b.Manufacturer $null }
+            $cards += $cap.Card
+        } else {
+            $cap = New-KvCard "Capacity"
+            Add-KvRow $cap.Stack "Capacity data" "unavailable - run as Administrator" 'mut'
+            $cards += $cap.Card
+        }
+        Show-HealthKv $cards
     }
-    Show-HealthKv $cards
 })
 (& $ctl "btnHardware").Add_Click({
     Set-Status "Reading hardware, TPM, Secure Boot..."
@@ -194,18 +198,14 @@ function Show-HealthKv ($cards) { Show-KvCards 'health' $cards }
     Show-HealthGrid $p
 })
 (& $ctl "btnSoftware").Add_Click({
-    $sw = @(
-        Get-ItemProperty "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*" -ErrorAction SilentlyContinue
-        Get-ItemProperty "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*" -ErrorAction SilentlyContinue
-    ) | Where-Object { $_.DisplayName } | Select-Object DisplayName, DisplayVersion, Publisher |
-        Sort-Object DisplayName -Unique
-    Show-HealthGrid $sw
+    Invoke-AsyncRead -FunctionName 'Get-InstalledSoftware' -Label 'installed software' -Button (& $ctl "btnSoftware") -OnResult {
+        param($d); Show-HealthGrid $d; Write-ActionLog "Viewed installed software ($(@($d).Count))"
+    }
 })
 (& $ctl "btnDiskHealth").Add_Click({
-    Set-Status "Reading disk health..."
-    $d = Get-DiskHealth
-    Show-HealthGrid $d
-    Set-Status "Ready"
+    Invoke-AsyncRead -FunctionName 'Get-DiskHealth' -Label 'disk health' -Button (& $ctl "btnDiskHealth") -OnResult {
+        param($d); Show-HealthGrid $d; Write-ActionLog "Viewed disk health"
+    }
 })
 (& $ctl "btnProblemDev").Add_Click({
     $p = Get-ProblemDevices
@@ -220,11 +220,12 @@ function Show-HealthKv ($cards) { Show-KvCards 'health' $cards }
     Set-Status "Ready"
 })
 (& $ctl "btnRelRecords").Add_Click({
-    Set-Status "Reading reliability records..."
-    $r = Get-ReliabilityRecords
-    if (-not $r) { Show-HealthText "No reliability records available (the RAC task may not have run yet)." }
-    else { Show-HealthGrid $r }
-    Write-ActionLog "Viewed reliability records"; Set-Status "Ready"
+    Invoke-AsyncRead -FunctionName 'Get-ReliabilityRecords' -Label 'reliability records' -Button (& $ctl "btnRelRecords") -OnResult {
+        param($d)
+        if (-not $d) { Show-HealthText "No reliability records available (the RAC task may not have run yet)." }
+        else { Show-HealthGrid $d }
+        Write-ActionLog "Viewed reliability records"
+    }
 })
 (& $ctl "btnDisplays").Add_Click({
     $d = Get-DisplayInfo
@@ -369,17 +370,16 @@ function Update-SpoolerStatus {
 }
 
 (& $ctl "btnPrintersLoad").Add_Click({
-    Set-Status "Loading printers..."
-    (& $ctl "printerGrid").ItemsSource = @(Get-Printers)
-    Update-SpoolerStatus
-    Set-Status "Printers loaded"
+    # Async: printer enumeration can hang ~30s if a mapped network printer is offline.
+    Invoke-AsyncRead -FunctionName 'Get-Printers' -Label 'printers' -Button (& $ctl "btnPrintersLoad") -OnResult {
+        param($d); (& $ctl "printerGrid").ItemsSource = @($d); Update-SpoolerStatus; Write-ActionLog "Loaded printers ($(@($d).Count))"
+    }
 })
 
 (& $ctl "btnPrintQueue").Add_Click({
-    Set-Status "Reading print queue..."
-    $jobs = @(Get-PrintQueue)
-    (& $ctl "printerGrid").ItemsSource = $jobs
-    Set-Status "Print queue: $($jobs.Count) job(s)"
+    Invoke-AsyncRead -FunctionName 'Get-PrintQueue' -Label 'print queue' -Button (& $ctl "btnPrintQueue") -OnResult {
+        param($d); (& $ctl "printerGrid").ItemsSource = @($d); Write-ActionLog "Viewed print queue ($(@($d).Count))"
+    }
 })
 
 (& $ctl "btnTestPage").Add_Click({

@@ -21,7 +21,7 @@ if (-not (Test-Path $libPath)) {
 }
 . $libPath
 
-$VERSION   = "4.10"
+$VERSION   = "4.11"
 $MODE      = "Enterprise GUI"
 
 # ------ design tokens (shared by GUI + report) --------------------------------
@@ -96,9 +96,15 @@ $script:DIAG          = $null   # populated by Collect-FullDiagnostics; feeds re
 $script:SNAP_A        = $null   # before/after baseline snapshot
 $script:startupItems  = @()     # Optimize tab: startup manager cache
 
-# Async job state
+# Async job state (streaming long ops)
 $script:jobPs = $null; $script:jobRs = $null; $script:jobOut = $null
 $script:jobIdx = 0; $script:jobTimer = $null; $script:jobLabel = ""; $script:jobBox = $null; $script:jobHandle = $null
+
+# Async read state (object-returning reads marshalled back to the UI thread) +
+# module dir captured here where $PSScriptRoot is valid (it is empty inside event handlers).
+$script:ModuleDir  = $PSScriptRoot
+$script:readPs = $null; $script:readRs = $null; $script:readOut = $null
+$script:readTimer = $null; $script:readHandle = $null; $script:readCallback = $null; $script:readLabel = ""; $script:readButton = $null
 
 # ------ action log (ticket documentation) -------------------------------------
 # Every state-changing action is appended to a local per-user file. The path is
@@ -400,6 +406,47 @@ function Stop-LongOp {
     Set-JobRunning $false
     Write-ActionLog "Stopped: $($script:jobLabel)"
     Set-Status "Stopped"
+}
+
+# Run an object-returning data read OFF the UI thread, then hand the result to a
+# UI-thread callback. Keeps the window responsive on slow reads (offline printers,
+# powercfg battery report, big event-log/SMART queries). The runspace is self-
+# contained: it dot-sources the lib + data module and calls the read by NAME
+# (no closures crossing runspaces - CLM-safe). $OnResult builds cards/grids on the
+# UI thread. One read at a time; the triggering button is disabled while it runs.
+function Invoke-AsyncRead {
+    param([string]$FunctionName, [object[]]$Arguments = @(), [scriptblock]$OnResult, [string]$Label, $Button)
+    if ($script:readPs) { Set-Status "A read is already running - please wait..."; return }
+    Set-Status "Loading: $Label ..."
+    $script:readButton = $Button
+    if ($Button) { $Button.IsEnabled = $false }
+    $rs = [runspacefactory]::CreateRunspace(); $rs.Open()
+    $ps = [powershell]::Create(); $ps.Runspace = $rs
+    $runner = @'
+param($moduleDir, $fn, $fnArgs)
+. (Join-Path $moduleDir 'itmt-lib.ps1')
+. (Join-Path $moduleDir 'itmt-ent-data.ps1')
+& $fn @fnArgs
+'@
+    $ps.AddScript($runner).AddArgument($script:ModuleDir).AddArgument($FunctionName).AddArgument($Arguments) | Out-Null
+    $script:readOut = New-Object System.Management.Automation.PSDataCollection[psobject]
+    $script:readPs = $ps; $script:readRs = $rs; $script:readCallback = $OnResult; $script:readLabel = $Label
+    $inp = New-Object System.Management.Automation.PSDataCollection[psobject]; $inp.Complete()
+    $script:readHandle = $ps.BeginInvoke($inp, $script:readOut)
+    $t = New-Object System.Windows.Threading.DispatcherTimer
+    $t.Interval = [TimeSpan]::FromMilliseconds(150)
+    $t.Add_Tick({
+        if (-not $script:readHandle.IsCompleted) { return }
+        $script:readTimer.Stop()
+        $data = @()
+        try { $script:readPs.EndInvoke($script:readHandle); $data = @($script:readOut) } catch { Set-Status "Read failed: $($_.Exception.Message)" }
+        try { $script:readPs.Dispose(); $script:readRs.Close() } catch {}
+        $script:readPs = $null
+        if ($script:readButton) { $script:readButton.IsEnabled = $true }
+        try { if ($script:readCallback) { & $script:readCallback $data } } catch { Set-Status "Render failed: $($_.Exception.Message)" }
+        Set-Status "Ready"
+    })
+    $script:readTimer = $t; $t.Start()
 }
 
 

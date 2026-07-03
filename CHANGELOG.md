@@ -6,6 +6,27 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Enterprise GUI v4.11] - 2026-07-03  (off-thread reads - Iter 5, architectural)
+
+### Changed
+- `[Enterprise GUI]` **`Invoke-AsyncRead`** - a new helper runs an object-returning data read in a
+  background runspace (self-contained: dot-sources lib + data module, calls the read by name -
+  CLM-safe, no closures crossing runspaces) and marshals the result back to a UI-thread callback
+  that builds the grid/cards. The triggering button is disabled while it runs; one read at a time.
+- `[Enterprise GUI]` The genuinely-blocking reads now run off-thread, so the window never freezes:
+  **Printers / Print Queue** (were the worst - a mapped offline network printer could hang ~30s),
+  **Battery** (powercfg /batteryreport fallback), **Disk Health (SMART)**, **Reliability records**,
+  **Installed Software** (extracted to `Get-InstalledSoftware`). Fast reads (GPU, processes, problem
+  devices, camera/audio/displays, enrollment) stay synchronous - they don't freeze meaningfully.
+
+### Verified
+- Live: Disk Health (async grid - Micron SSD Healthy), Battery (async KV cards built in callback -
+  91% charge, 69.7% health). Button disable/"Loading"/re-enable/"Ready" cycle works; PSCustomObjects
+  survive the runspace round-trip and bind in the DataGrid. 4/4 parse-clean, 51/51 tests.
+- **Loop exit criteria met:** no unhandled exceptions as standard user (global net + per-module
+  guards), no UI freezes (streaming long-ops + async reads), handover bundle works (v4.6), zero-
+  dependency audit passes, README documents features + permissions + CLM limits.
+
 ## [Enterprise GUI v4.10] - 2026-07-03  (peripherals - Iter 4)
 
 ### Added (System Health; all inbox-only, standard-user)

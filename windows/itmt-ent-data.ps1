@@ -220,6 +220,15 @@ function Get-DockSummary {
     $sb.ToString()
 }
 
+# Installed software from both uninstall registry hives (async-read friendly).
+function Get-InstalledSoftware {
+    @(
+        Get-ItemProperty "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*" -ErrorAction SilentlyContinue
+        Get-ItemProperty "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*" -ErrorAction SilentlyContinue
+    ) | Where-Object { $_.DisplayName } | Select-Object DisplayName, DisplayVersion, Publisher |
+        Sort-Object DisplayName -Unique
+}
+
 # ------ data helpers (shared by GUI + report) ---------------------------------------------------------------------------------------------------------------
 
 function Test-IsAdmin {
