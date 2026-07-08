@@ -21,7 +21,7 @@ if (-not (Test-Path $libPath)) {
 }
 . $libPath
 
-$VERSION   = "4.11"
+$VERSION   = "4.12"
 $MODE      = "Enterprise GUI"
 
 # ------ design tokens (shared by GUI + report) --------------------------------
@@ -344,6 +344,29 @@ function Set-JobRunning ([bool]$running) {
     $tb = & $ctl "btnTopStop"; if ($tb) { $tb.Visibility = if ($running) { 'Visible' } else { 'Collapsed' } }
 }
 
+# Append one line of streamed job output to the job box. Consecutive progress
+# lines that differ only in numbers / bar fill (sfc "Verification 12% complete.",
+# DISM "[=== 10.0% ===]") overwrite the previous one in place instead of stacking;
+# runs of blank lines collapse to one.
+function Add-JobLine {
+    param([string]$Text)
+    $line = "$Text".TrimEnd()
+    if ($line -match '\d\s*%') {
+        $key = ($line -replace '[\s=\d.,]+', '#')
+        if ($key -eq $script:jobProgKey -and $script:jobProgPos -ge 0) {
+            $script:jobBox.Text = $script:jobBox.Text.Substring(0, $script:jobProgPos)
+        } else {
+            $script:jobProgPos = $script:jobBox.Text.Length
+        }
+        $script:jobProgKey = $key
+    } else {
+        $script:jobProgKey = $null; $script:jobProgPos = -1
+        if ($line -eq '' -and $script:jobLastBlank) { return }
+    }
+    $script:jobLastBlank = ($line -eq '')
+    $script:jobBox.AppendText($line + "`r`n")
+}
+
 # Async runner for long ops (keeps UI responsive)
 function Invoke-LongOp {
     param([string]$Command, $OutBox, [string]$Label)
@@ -358,6 +381,7 @@ function Invoke-LongOp {
     $inp = New-Object System.Management.Automation.PSDataCollection[psobject]; $inp.Complete()
     $script:jobOut = New-Object System.Management.Automation.PSDataCollection[psobject]
     $script:jobIdx = 0; $script:jobBox = $OutBox; $script:jobLabel = $Label
+    $script:jobProgKey = $null; $script:jobProgPos = -1; $script:jobLastBlank = $false
     $script:jobPs = $ps; $script:jobRs = $rs
     $script:jobHandle = $ps.BeginInvoke($inp, $script:jobOut)
     $t = New-Object System.Windows.Threading.DispatcherTimer
@@ -365,7 +389,7 @@ function Invoke-LongOp {
     $t.Add_Tick({
         while ($script:jobIdx -lt $script:jobOut.Count) {
             $line = $script:jobOut[$script:jobIdx]
-            if ($null -ne $line) { $script:jobBox.AppendText($line.ToString() + "`r`n") }
+            if ($null -ne $line) { Add-JobLine $line.ToString() }
             $script:jobIdx++
         }
         $script:jobBox.ScrollToEnd()
@@ -392,7 +416,7 @@ function Stop-LongOp {
     try {
         while ($script:jobIdx -lt $script:jobOut.Count) {
             $line = $script:jobOut[$script:jobIdx]
-            if ($null -ne $line) { $script:jobBox.AppendText($line.ToString() + "`r`n") }
+            if ($null -ne $line) { Add-JobLine $line.ToString() }
             $script:jobIdx++
         }
     } catch {}

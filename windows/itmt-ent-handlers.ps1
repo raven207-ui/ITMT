@@ -454,7 +454,8 @@ function Apply-LogFilter {
 
 # Data-driven: each repair op is a button + command + label + optional confirm prompt.
 $repairOps = @(
-    @{ Btn='btnSfc';        Cmd='sfc /scannow';                              Label='SFC /scannow';      Confirm=$null }
+    # sfc.exe emits UTF-16 output; decode it as Unicode for the duration of the run or every character renders spaced out.
+    @{ Btn='btnSfc';        Cmd='$e=[Console]::OutputEncoding; try { [Console]::OutputEncoding=[Text.Encoding]::Unicode; sfc /scannow } finally { [Console]::OutputEncoding=$e }'; Label='SFC /scannow'; Confirm=$null }
     @{ Btn='btnDismCheck';  Cmd='DISM /Online /Cleanup-Image /CheckHealth';  Label='DISM CheckHealth';  Confirm=$null }
     @{ Btn='btnDismScan';   Cmd='DISM /Online /Cleanup-Image /ScanHealth';   Label='DISM ScanHealth';   Confirm=$null }
     @{ Btn='btnDismRestore';Cmd='DISM /Online /Cleanup-Image /RestoreHealth';Label='DISM RestoreHealth';Confirm='Run DISM /RestoreHealth? Takes 10-30 min and needs internet.' }

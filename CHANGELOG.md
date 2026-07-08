@@ -6,6 +6,28 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Enterprise GUI v4.12] / [Personal GUI v1.2] - 2026-07-08  (readable SFC/DISM output)
+
+### Fixed
+- `[Enterprise GUI]` `[Personal GUI]` **SFC output no longer garbled.** `sfc.exe` emits UTF-16;
+  decoding it with the console's OEM encoding rendered every character spaced out
+  (`V e r i f i c a t i o n ...`) with runs of blank lines. The SFC repair command now switches
+  `[Console]::OutputEncoding` to Unicode for the duration of the run (restored in `finally`,
+  including on Stop).
+- `[Enterprise GUI]` `[Personal GUI]` **Progress lines update in place.** New `Add-JobLine`
+  renderer in `Invoke-LongOp`/`Stop-LongOp`: consecutive output lines that differ only in
+  numbers/bar-fill and contain a percentage (sfc `Verification 12% complete.`, DISM
+  `[=== 10.0% ===]`) overwrite the previous line instead of stacking hundreds of copies;
+  runs of blank lines collapse to one. Non-progress output is untouched (verified: ping's
+  `(0% loss)` stats line survives).
+
+### Verified
+- Headless harness (function extracted via AST from the shipping script, real WPF TextBox):
+  simulated sfc + DISM stream collapses to single updating lines, results preserved - 6/6 checks.
+- Encoding wrapper exercised through a background runspace exactly like the GUI runs it
+  (unelevated `sfc` message renders clean; console encoding restored after). 3/3 parse-clean,
+  51/51 tests.
+
 ## [Enterprise GUI v4.11] - 2026-07-03  (off-thread reads - Iter 5, architectural)
 
 ### Changed
