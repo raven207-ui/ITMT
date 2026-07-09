@@ -6,6 +6,43 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Enterprise GUI v4.13] - 2026-07-09  (hover tooltips everywhere; tab tidy-up)
+
+### Changed
+- `[Enterprise GUI]` **Reliability Monitor moved to System Health.** The perfmon /rel launcher
+  lived on the Network tab (v4.4) but is a system-stability tool; it now sits next to the
+  in-app Reliability records button where it belongs. Handler unchanged (wired by name).
+- `[Enterprise GUI]` **Reset TCP/IP and Reset Winsock now use the Danger style.** Both are
+  destructive, reboot-requiring ops but wore the neutral Ghost grey; red now signals risk
+  consistently with DISM RestoreHealth / Clear Stuck Jobs / Clean Selected.
+- `[Enterprise GUI]` **Top-bar Refresh tooltip corrected** - the handler is context-aware
+  (dashboard cards, services, printers, startup list), not dashboard-only as the tooltip said.
+
+### Fixed
+- `[Enterprise GUI]` **chkdsk added to System Repair** (read-only scan of the system drive,
+  async via the repair map, cancellable). The feature matrix always listed chkdsk under Repair,
+  but no edition actually had it - Enterprise now does.
+
+### Removed
+- `[Enterprise GUI]` **Quick Assist and Remote Assistance launchers dropped** from the Report
+  tab. Both are one-keystroke OS tools (quickassist.exe / msra.exe) and added little over
+  launching them directly; removed to keep the Report tab focused on evidence workflow.
+  Documented in the vault should they return.
+
+### Added
+- `[Enterprise GUI]` **Every button now has a hover tooltip** describing what the action does,
+  whether it needs admin, how long it takes, and whether a confirmation is asked (84/84 buttons;
+  previously 13). Sidebar nav buttons describe their tab's contents.
+- `[Enterprise GUI]` **Themed tooltip style**: tooltips render as the app's dark/light card
+  (CardBg/CardBorder tokens via DynamicResource, rounded corners, text wrapped at 340px)
+  instead of the default Windows look. The style is implicit, so the v4.3 grid full-text
+  tooltips pick it up too. Hover delay 400ms, show duration 20s (set on the Nav/Action
+  button styles).
+
+### Verified
+- XAML loads via XamlReader (real WPF parse); 84/84 buttons carry a ToolTip; source stays
+  ASCII-only; 51/51 tests pass; GUI launches and closes clean.
+
 ## [Enterprise GUI v4.12] / [Personal GUI v1.2] - 2026-07-08  (readable SFC/DISM output)
 
 ### Fixed

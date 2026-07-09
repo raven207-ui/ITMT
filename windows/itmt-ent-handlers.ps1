@@ -459,6 +459,8 @@ $repairOps = @(
     @{ Btn='btnDismCheck';  Cmd='DISM /Online /Cleanup-Image /CheckHealth';  Label='DISM CheckHealth';  Confirm=$null }
     @{ Btn='btnDismScan';   Cmd='DISM /Online /Cleanup-Image /ScanHealth';   Label='DISM ScanHealth';   Confirm=$null }
     @{ Btn='btnDismRestore';Cmd='DISM /Online /Cleanup-Image /RestoreHealth';Label='DISM RestoreHealth';Confirm='Run DISM /RestoreHealth? Takes 10-30 min and needs internet.' }
+    # read-only scan: no /f or /r, so it reports problems without locking the volume or scheduling a reboot
+    @{ Btn='btnChkdsk';     Cmd='chkdsk $env:SystemDrive';                   Label='chkdsk (read-only scan)'; Confirm=$null }
     @{ Btn='btnTcpReset';   Cmd='netsh int ip reset';                        Label='Reset TCP/IP';      Confirm='Reset TCP/IP stack? Reboot recommended after.' }
     @{ Btn='btnWinsock';    Cmd='netsh winsock reset';                       Label='Reset Winsock';     Confirm='Reset Winsock catalog? Reboot recommended after.' }
     @{ Btn='btnLicense';    Cmd="cscript //Nologo `"$env:SystemRoot\System32\slmgr.vbs`" /xpr"; Label='License Status'; Confirm=$null }
@@ -724,15 +726,6 @@ function Export-HandoverBundle ($ticket, $notes) {
     if (Test-Path $script:LogFile) { Start-Process notepad.exe $script:LogFile }
     else { Set-Status "No action log yet - created on first action ($script:LogFile)" }
 })
-(& $ctl "btnQuickAssist").Add_Click({
-    try { Start-Process quickassist.exe; Write-ActionLog "Launched Quick Assist"; Set-Status "Launched Quick Assist" }
-    catch { Set-Status "Quick Assist not available (add via Optional Features): $($_.Exception.Message)" }
-})
-(& $ctl "btnMsra").Add_Click({
-    try { Start-Process msra.exe; Write-ActionLog "Launched Remote Assistance (msra)"; Set-Status "Launched Remote Assistance" }
-    catch { Set-Status "msra not available: $($_.Exception.Message)" }
-})
-
 (& $ctl "btnBaseline").Add_Click({
     Set-Status "Capturing baseline..."
     $script:SNAP_A = Get-Snapshot
