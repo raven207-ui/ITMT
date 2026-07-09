@@ -125,6 +125,31 @@ function Get-ExpiringCerts ([int]$days = 60) {
     @($out) | Sort-Object DaysLeft
 }
 
+# Cached Kerberos tickets (klist). Read-only, current user, no admin needed.
+# First check for GPO-not-applying / trust / auth tickets; stale tickets -> klist purge.
+function Get-KerberosTickets {
+    $raw = (klist 2>&1 | Out-String).Trim()
+    if (-not $raw) { return "klist returned no output (no cached tickets, or not domain/AAD joined)." }
+    $raw
+}
+
+# Saved credential entries (cmdkey /list). Lists target names only - never secrets.
+# Stale entries here are the classic cause of broken mapped drives and SSO loops.
+function Get-StoredCredentials {
+    $raw = (cmdkey /list 2>&1 | Out-String).Trim()
+    if (-not $raw) { return "No stored credentials." }
+    $raw
+}
+
+# Console + RDP sessions (quser). quser exits 1 with a message when nobody is on.
+function Get-LoggedOnUsers {
+    $raw = (quser 2>&1 | Out-String).Trim()
+    if ($raw -match 'No User exists')   { return "No interactive users logged on." }
+    if ($raw -match 'not recognized')   { return "quser is not available on this Windows edition." }
+    if (-not $raw) { return "quser returned no output." }
+    $raw
+}
+
 # Current user context: identity, admin, group memberships, local profiles.
 function Get-UserContext {
     $sb = New-Object System.Text.StringBuilder

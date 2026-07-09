@@ -95,6 +95,17 @@ Assert ($null -eq (ConvertTo-PingCount '10001')) "rejects over 10000"
 Assert ($null -eq (ConvertTo-PingCount 'abc'))   "rejects non-numeric"
 Assert ($null -eq (ConvertTo-PingCount '4; ping evil')) "rejects an injection payload"
 
+Write-Host "`nConvertTo-PortNumber (port test validation)" -ForegroundColor Cyan
+Assert ((ConvertTo-PortNumber '')      -eq 443)   "empty defaults to 443"
+Assert ((ConvertTo-PortNumber '  ')    -eq 443)   "whitespace defaults to 443"
+Assert ((ConvertTo-PortNumber '3389')  -eq 3389)  "parses a valid port"
+Assert ((ConvertTo-PortNumber '1')     -eq 1)     "accepts the lower bound"
+Assert ((ConvertTo-PortNumber '65535') -eq 65535) "accepts the upper bound"
+Assert ($null -eq (ConvertTo-PortNumber '0'))     "rejects 0"
+Assert ($null -eq (ConvertTo-PortNumber '65536')) "rejects over 65535"
+Assert ($null -eq (ConvertTo-PortNumber 'rdp'))   "rejects non-numeric"
+Assert ($null -eq (ConvertTo-PortNumber '443; evil')) "rejects an injection payload"
+
 Write-Host "`nNew-ItmtTicketSummary" -ForegroundColor Cyan
 $t = New-ItmtTicketSummary $full
 Has $t '## IT Support Summary' "summary has heading"

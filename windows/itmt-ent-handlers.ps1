@@ -49,6 +49,18 @@ function Resolve-NetTarget {
     $t = Resolve-NetTarget; if (-not $t) { return }
     Invoke-LongOp -Command "tracert $t" -OutBox (& $ctl "netOut") -Label "Traceroute $t"
 })
+(& $ctl "btnPathping").Add_Click({
+    $t = Resolve-NetTarget; if (-not $t) { return }
+    Invoke-LongOp -Command "pathping $t" -OutBox (& $ctl "netOut") -Label "Pathping $t"
+})
+(& $ctl "btnPortTest").Add_Click({
+    $t = Resolve-NetTarget; if (-not $t) { return }
+    $p = ConvertTo-PortNumber (& $ctl "netPort").Text
+    if ($null -eq $p) { Set-Status "Port must be a whole number 1-65535"; return }
+    # $t is Test-NetTarget-validated and $p is a validated integer - no free text reaches the command.
+    Invoke-LongOp -Command "Test-NetConnection -ComputerName $t -Port $p -WarningAction SilentlyContinue | Format-List ComputerName, RemoteAddress, RemotePort, PingSucceeded, TcpTestSucceeded | Out-String" `
+        -OutBox (& $ctl "netOut") -Label "Port test $t port $p"
+})
 (& $ctl "btnDns").Add_Click({
     $t = Resolve-NetTarget; if (-not $t) { return }
     $o = & $ctl "netOut"
@@ -79,6 +91,16 @@ function Resolve-NetTarget {
 (& $ctl "btnFlush").Add_Click({
     $o = & $ctl "netOut"
     $o.AppendText("`r`n=== Flush DNS ===`r`n"); $o.AppendText((ipconfig /flushdns | Out-String)); $o.ScrollToEnd()
+})
+(& $ctl "btnArp").Add_Click({
+    $o = & $ctl "netOut"
+    $o.AppendText("`r`n=== ARP cache ===`r`n"); $o.AppendText((arp -a | Out-String)); $o.ScrollToEnd()
+    Write-ActionLog "Viewed ARP cache"
+})
+(& $ctl "btnRoute").Add_Click({
+    $o = & $ctl "netOut"
+    $o.AppendText("`r`n=== Routing table ===`r`n"); $o.AppendText((route print | Out-String)); $o.ScrollToEnd()
+    Write-ActionLog "Viewed routing table"
 })
 (& $ctl "btnConnectivity").Add_Click({
     $raw = (& $ctl "netTarget").Text.Trim()
@@ -325,6 +347,18 @@ function Show-DeviceKv ($cards)  { Show-KvCards 'device' $cards }
 (& $ctl "btnUserCtx").Add_Click({
     Show-DeviceText (Get-UserContext)
     Write-ActionLog "Viewed user context (groups + profiles)"
+})
+(& $ctl "btnKlist").Add_Click({
+    Show-DeviceText (Get-KerberosTickets)
+    Write-ActionLog "Viewed Kerberos tickets (klist)"
+})
+(& $ctl "btnCmdkey").Add_Click({
+    Show-DeviceText (Get-StoredCredentials)
+    Write-ActionLog "Viewed stored credentials (cmdkey /list)"
+})
+(& $ctl "btnQuser").Add_Click({
+    Show-DeviceText (Get-LoggedOnUsers)
+    Write-ActionLog "Viewed logged-on users (quser)"
 })
 
 # ------ wire: services ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------

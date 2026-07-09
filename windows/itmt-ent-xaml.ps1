@@ -287,16 +287,27 @@
                      ToolTip="Number of echo requests (ping -n), 1-10000. Ignored when Continuous is on."/>
             <CheckBox x:Name="netCont" Content="Continuous (-t)" VerticalAlignment="Center" Margin="0,0,14,8"
                       ToolTip="Ping until you press Stop (ping -t)."/>
+            <TextBlock Text="Port:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
+            <TextBox x:Name="netPort" Width="52" Height="30" VerticalContentAlignment="Center" Text="443" Margin="0,0,10,8"
+                     ToolTip="TCP port for Port Test, 1-65535. Empty defaults to 443 (HTTPS)."/>
             <Button x:Name="btnPing"  Style="{StaticResource Action}" Content="Ping"
                     ToolTip="Ping the target (Count box, or Continuous). Streams in the background - Stop to cancel."/>
             <Button x:Name="btnTrace" Style="{StaticResource Action}" Content="Traceroute"
                     ToolTip="Trace the route to the target (tracert). Can take a minute or two."/>
+            <Button x:Name="btnPathping" Style="{StaticResource Action}" Content="Pathping"
+                    ToolTip="Per-hop latency AND packet loss to the target (pathping) - the tool for intermittent drops. Takes several minutes; Stop to cancel."/>
             <Button x:Name="btnDns"   Style="{StaticResource Action}" Content="DNS Lookup"
                     ToolTip="Resolve the target name, or reverse-lookup an IP (Resolve-DnsName)."/>
+            <Button x:Name="btnPortTest" Style="{StaticResource Action}" Content="Port Test"
+                    ToolTip="TCP reachability of the target on the Port box's port (Test-NetConnection). Filtered ports take ~20s to time out."/>
             <Button x:Name="btnStop"  Style="{StaticResource Danger}" Content="Stop" IsEnabled="False"
                     ToolTip="Stop the running network task (e.g. a continuous ping)."/>
             <Button x:Name="btnAdapters" Style="{StaticResource Ghost}" Content="Adapters"
                     ToolTip="IP configuration for all adapters: IP, gateway, DNS, MAC, DHCP."/>
+            <Button x:Name="btnArp" Style="{StaticResource Ghost}" Content="ARP"
+                    ToolTip="ARP cache - IP-to-MAC mappings on the local subnet (arp -a)."/>
+            <Button x:Name="btnRoute" Style="{StaticResource Ghost}" Content="Routes"
+                    ToolTip="IPv4 / IPv6 routing table (route print)."/>
             <Button x:Name="btnFlush" Style="{StaticResource Ghost}" Content="Flush DNS"
                     ToolTip="Clear the DNS resolver cache (ipconfig /flushdns). Safe; no admin needed."/>
             <Button x:Name="btnConnectivity" Style="{StaticResource Action}" Content="Connectivity"
@@ -382,6 +393,12 @@
                     ToolTip="Certificates expiring within 60 days (machine + user stores)."/>
             <Button x:Name="btnUserCtx"  Style="{StaticResource Ghost}"  Content="User &amp; Groups"
                     ToolTip="Current user, group memberships and local profiles."/>
+            <Button x:Name="btnKlist"    Style="{StaticResource Ghost}"  Content="Kerberos Tickets"
+                    ToolTip="Cached Kerberos tickets (klist) - first check for GPO-not-applying and auth issues. Read-only."/>
+            <Button x:Name="btnCmdkey"   Style="{StaticResource Ghost}"  Content="Stored Credentials"
+                    ToolTip="Credential Manager entries (cmdkey /list) - target names only, never secrets. Stale entries break mapped drives and SSO."/>
+            <Button x:Name="btnQuser"    Style="{StaticResource Ghost}"  Content="Logged-on Users"
+                    ToolTip="Console and RDP sessions on this device (quser)."/>
           </WrapPanel>
           <Grid Grid.Row="2">
             <TextBox x:Name="deviceOut" FontFamily="Consolas" FontSize="12" IsReadOnly="True"

@@ -58,6 +58,17 @@ function ConvertTo-PingCount ($text) {
     $null
 }
 
+# Parse the port-test text box into a 1-65535 integer. Empty -> default 443 (HTTPS).
+# Same contract as ConvertTo-PingCount: $null for bad input, so the command string
+# can only ever contain a validated integer.
+function ConvertTo-PortNumber ($text) {
+    $raw = "$text".Trim()
+    if (-not $raw) { return 443 }
+    $n = 0
+    if ([int]::TryParse($raw, [ref]$n) -and $n -ge 1 -and $n -le 65535) { return $n }
+    $null
+}
+
 function New-ItmtHtmlReport ($D) {
     $s    = $D.System
     $disk = @($D.Disk)

@@ -6,6 +6,26 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Enterprise GUI v4.14] - 2026-07-09  (network + identity depth)
+
+### Added
+- `[Enterprise GUI]` **Network: Pathping, Port Test, ARP, Routes.** Pathping gives per-hop
+  latency *and packet loss* (the missing tool for intermittent-drop tickets; async,
+  cancellable). Port Test checks single-port TCP reachability via `Test-NetConnection`
+  with a new **Port** input box; ARP (`arp -a`) and Routes (`route print`) are instant
+  info reads. Closes the feature-matrix rows that claimed arp/route/port scan.
+- `[Enterprise GUI]` **Device & Compliance: Kerberos Tickets, Stored Credentials,
+  Logged-on Users.** `klist` (first check for GPO/auth/trust tickets), `cmdkey /list`
+  (target names only - stale entries break mapped drives and SSO), and `quser`
+  (console + RDP sessions). All read-only, standard-user, action-logged.
+- `[Enterprise GUI]` `ConvertTo-PortNumber` validated helper in `itmt-lib.ps1`
+  (1-65535, empty defaults to 443, `$null` on bad input - same contract as
+  `ConvertTo-PingCount`). Tests 51 -> 60 assertions.
+
+### Security
+- Port Test command is built only from a `Test-NetTarget`-validated target and a
+  validated integer port - no free text reaches the command string.
+
 ## [Enterprise GUI v4.13] - 2026-07-09  (hover tooltips everywhere; tab tidy-up)
 
 ### Changed
