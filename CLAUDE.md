@@ -2,7 +2,7 @@
 
 ## What this is
 
-Cross-platform IT Maintenance & Troubleshooting Tool for daily IT support, maintenance, troubleshooting, and reporting into tickets.
+Windows IT Maintenance & Troubleshooting Tool for daily IT support, maintenance, troubleshooting, and reporting into tickets. **Windows-only as of v5.0** (the Linux bash CLIs were retired).
 
 Two editions: **Personal** (full feature set) and **Enterprise** (curated safe subset for Intune/Autopilot-managed devices).
 
@@ -10,22 +10,25 @@ Two editions: **Personal** (full feature set) and **Enterprise** (curated safe s
 
 ```
 windows/
-  itmt-personal-gui.ps1      Personal WPF GUI (v1.0)
-  itmt-enterprise-gui.ps1    Enterprise WPF GUI (v4.2)
+  itmt-personal-gui.ps1      Personal WPF GUI (monolith)
+  itmt-enterprise-gui.ps1    Enterprise WPF GUI - thin entry (v5.0); dot-sources the itmt-ent-* modules
+  itmt-ent-xaml.ps1          Enterprise window definition (XAML only, no logic)
+  itmt-ent-data.ps1          Enterprise data-gathering functions (pure reads; no WPF)
+  itmt-ent-handlers.ps1      Enterprise event wiring + tab-local helpers
   itmt-lib.ps1               Shared pure-renderer library (dot-sourced by both GUIs)
   ITMT-Personal-GUI (Admin).bat     One-click elevated launcher (personal)
   ITMT-Enterprise-GUI (Admin).bat   One-click elevated launcher (enterprise)
-linux/
-  itmt-personal.sh           Linux personal CLI (v1.0)
-  itmt-enterprise.sh         Linux enterprise CLI (v1.0)
 tools/
   preview-report.ps1         Headless report preview with sample data
   test-admin.ps1             Read-only elevated self-test of admin-sensitive paths
+  sign.ps1                   Authenticode-sign all shipped .ps1 (incl. the dot-sourced modules)
+build/
+  package.ps1                Per-edition self-contained zip builder (bundles the ent-* modules)
 tests/
-  run-tests.ps1              Dependency-free renderer test runner (27 assertions)
+  run-tests.ps1              Dependency-free renderer test runner (60 assertions)
 ```
 
-On Windows both editions are WPF GUIs; the console TUIs were retired. For headless boxes use the Linux CLIs.
+Windows-only (WPF GUIs); the console TUIs and the Linux bash CLIs were both retired. No headless option — the GUIs require a desktop session.
 
 Generated reports (`ITMT_Report_*.html`) and audit logs are written to the **Desktop** — never to the repo.
 
@@ -101,9 +104,9 @@ Use `_enc` from `itmt-lib.ps1` for any user-visible strings in the report — ne
 
 ## Versioning
 
-Editions version independently. CHANGELOG entries are tagged: `[Personal GUI]` `[Enterprise GUI]` `[Linux]`
+Editions version independently. CHANGELOG entries are tagged: `[Personal GUI]` `[Enterprise GUI]`
 
-Current versions: Personal GUI v1.0 · Enterprise GUI v4.2 · Linux v1.0
+Current versions: Enterprise GUI v5.0 · Personal GUI v1.2
 
 ## What NOT to do
 
@@ -114,7 +117,4 @@ Current versions: Personal GUI v1.0 · Enterprise GUI v4.2 · Linux v1.0
 - Don't block the WPF UI thread — always use background runspaces for anything that takes >1 second
 - Don't skip confirmation dialogs on destructive ops in Enterprise
 - Don't use `Invoke-Expression` or string-interpolated commands with user input
-
-## Linux backlog
-
-Linux scripts are at v1.0 (basic feature parity). Target: bring to v2.x with battery capacity, disk SMART, and async output. They remain the headless option now that the Windows console TUIs are retired.
+- Don't re-add the Linux CLIs or the console TUIs — ITMT is Windows-GUI-only as of v5.0

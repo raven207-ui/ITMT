@@ -6,6 +6,38 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Enterprise GUI v5.0] - 2026-07-10  (Windows-only; managed-device scope tightening)
+
+Pre-v5 end-to-end review gate. Target environment locked to **Windows Enterprise on
+Intune/Autopilot-managed devices**.
+
+### Removed
+- `[Enterprise GUI]` **Startup Manager removed.** The Optimize tab's enable/disable startup
+  manager wrote `StartupApproved` registry flags - the app's only registry write - and
+  contradicted the standing "no startup-program management on managed devices" constraint and
+  the feature matrix. Removed the UI, the three handlers, and the `Set-StartupItemState` write.
+  Slowness Triage keeps its **read-only** enabled-startup count. (Startup management stays in
+  the Personal edition.)
+- `[Linux]` **Linux bash CLIs retired.** `linux/itmt-personal.sh` and `linux/itmt-enterprise.sh`
+  deleted. They were non-functional on `main` (a menu-dispatch bug captured the rendered menu
+  instead of the selection, so nothing dispatched) and out of scope for a Windows-Enterprise
+  product. ITMT is now Windows-GUI-only.
+
+### Fixed
+- `[Enterprise GUI]` **Long-op errors no longer silently swallowed.** `Invoke-LongOp` caught the
+  background command's terminating error with an empty `catch {}` and never surfaced the
+  runspace error stream, so a failed netsh/gpupdate/pathping showed a bare "complete". It now
+  drains `$ps.Streams.Error` and the `EndInvoke` exception into the output box.
+- `[Enterprise GUI]` **Cleanup paths use `$env:SystemRoot`** instead of a hardcoded `C:\Windows`
+  (8 sites in Disk Cleanup + Quick Optimize), matching the `slmgr` call's existing convention.
+
+### Verified
+- All `.ps1` parse clean; 60/60 tests; XAML loads via XamlReader; preview-report renders; live
+  UIA click-through of every read-only control across all tabs (action log confirms handlers
+  ran). Signing (`sign.ps1`) covers the dot-sourced `itmt-ent-*` modules so AllSigned holds;
+  `package.ps1` bundles them. No inline `Add-Type -TypeDefinition` (CLM claim holds). No Defender
+  config writes; BitLocker read-only; every destructive op confirm-gated.
+
 ## [Enterprise GUI v4.14] - 2026-07-09  (network + identity depth)
 
 ### Added

@@ -504,7 +504,7 @@
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
           <StackPanel Grid.Row="1" Margin="0,0,0,10">
             <CheckBox x:Name="ckUserTemp" Content="User temp (%TEMP%)" Margin="0,3" IsChecked="True"/>
-            <CheckBox x:Name="ckWinTemp"  Content="Windows temp (C:\Windows\Temp)" Margin="0,3" IsChecked="True"/>
+            <CheckBox x:Name="ckWinTemp"  Content="Windows temp (%SystemRoot%\Temp)" Margin="0,3" IsChecked="True"/>
             <CheckBox x:Name="ckWuCache"  Content="Windows Update cache" Margin="0,3"/>
             <CheckBox x:Name="ckThumbs"   Content="Thumbnail cache" Margin="0,3"/>
             <CheckBox x:Name="ckPrefetch" Content="Prefetch files" Margin="0,3"/>
@@ -527,8 +527,6 @@
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="160"/>
-            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
           </Grid.RowDefinitions>
           <WrapPanel Grid.Row="1" Margin="0,0,0,10">
@@ -538,27 +536,7 @@
                     ToolTip="One-click safe cleanup (temp, WU cache, thumbnails, prefetch, recycle bin) plus DNS flush. Reports MB freed (asks for confirmation)."/>
           </WrapPanel>
           <TextBox Grid.Row="2" x:Name="optimizeOut" FontFamily="Consolas" FontSize="12" IsReadOnly="True"
-                   VerticalScrollBarVisibility="Auto" Background="#0B0F19" Foreground="#D1FAE5" Padding="10" Margin="0,0,0,14"/>
-          <DockPanel Grid.Row="3" Margin="0,0,0,8" LastChildFill="False">
-            <TextBlock Text="Startup Manager" DockPanel.Dock="Left" VerticalAlignment="Center"
-                       Foreground="{DynamicResource TextPrimary}" FontWeight="SemiBold" FontSize="15"/>
-            <TextBox x:Name="startupFilter" DockPanel.Dock="Left" Width="180" Height="28" Margin="14,0,0,0"
-                     VerticalContentAlignment="Center" ToolTip="Filter startup entries by name, location or command."/>
-            <Button x:Name="btnStartupEnable"  Style="{StaticResource Ghost}"  Content="Enable Selected"  DockPanel.Dock="Right"
-                    ToolTip="Re-enable the selected startup entries."/>
-            <Button x:Name="btnStartupDisable" Style="{StaticResource Action}" Content="Disable Selected" DockPanel.Dock="Right"
-                    ToolTip="Disable the selected startup entries - reversible, same mechanism as Task Manager. HKLM entries need admin."/>
-            <Button x:Name="btnStartupLoad"    Style="{StaticResource Ghost}"  Content="Load"             DockPanel.Dock="Right"
-                    ToolTip="Load all auto-start entries (Run keys and Startup folders)."/>
-          </DockPanel>
-          <DataGrid Grid.Row="4" x:Name="startupGrid" AutoGenerateColumns="False" SelectionMode="Extended">
-            <DataGrid.Columns>
-              <DataGridTextColumn Header="Name"     Binding="{Binding Name}"     Width="190"/>
-              <DataGridTextColumn Header="Status"   Binding="{Binding Status}"   Width="90"/>
-              <DataGridTextColumn Header="Location" Binding="{Binding Location}" Width="140"/>
-              <DataGridTextColumn Header="Command"  Binding="{Binding Command}"  Width="*"/>
-            </DataGrid.Columns>
-          </DataGrid>
+                   VerticalScrollBarVisibility="Auto" Background="#0B0F19" Foreground="#D1FAE5" Padding="10"/>
         </Grid>
 
         <!-- Report -->

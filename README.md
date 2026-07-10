@@ -1,7 +1,9 @@
 # ITMT — IT Maintenance & Troubleshooting Tool
 
-Cross-platform CLI/GUI tool for daily IT support, maintenance, troubleshooting, and reporting.
-Two editions: **Personal** (full feature set) and **Enterprise** (curated, safe subset for managed devices).
+Windows GUI tool for daily IT support, maintenance, troubleshooting, and reporting.
+Two editions: **Personal** (full feature set) and **Enterprise** (curated, safe subset for
+Intune/Autopilot-managed devices). **Windows-only** as of v5.0 — the Linux bash CLIs were
+retired (see CHANGELOG).
 
 ## Front-ends
 
@@ -9,8 +11,6 @@ Two editions: **Personal** (full feature set) and **Enterprise** (curated, safe 
 |---|---|---|
 | `windows/itmt-personal-gui.ps1` | Personal | WPF GUI |
 | `windows/itmt-enterprise-gui.ps1` | Enterprise | WPF GUI |
-| `linux/itmt-personal.sh` | Personal | Bash CLI |
-| `linux/itmt-enterprise.sh` | Enterprise | Bash CLI |
 
 On Windows both editions are WPF GUIs (the console TUIs were retired in favour of the GUIs).
 `windows/ITMT-Personal-GUI (Admin).bat` and `windows/ITMT-Enterprise-GUI (Admin).bat` launch them
@@ -36,21 +36,14 @@ powershell -ExecutionPolicy Bypass -File .\windows\itmt-enterprise-gui.ps1
 Run elevated (admin) for SFC, DISM, Winsock/TCP-IP reset, Windows Update cache clear, failed-login events,
 and the powercfg battery-report fallback. The GUI has a **Run as Admin** button in its header.
 
-## Quick start (Linux)
-
-```bash
-chmod +x linux/itmt-personal.sh linux/itmt-enterprise.sh
-./linux/itmt-personal.sh
-./linux/itmt-enterprise.sh
-```
-
 ## Design notes
 
 - **Zero external dependencies on Enterprise** — the GUI uses WPF (`PresentationFramework`), which ships with
   .NET on every Windows 10/11 machine. Nothing to deploy via Intune. (Personal's speed test needs Node.js/fast-cli.)
 - **Enterprise targets Autopilot/Intune-managed laptops** — no policy changes, no browser-cache cleanup, no
-  startup/power-plan management (all managed centrally).
-- The Windows GUIs need a desktop session (WPF). For headless boxes (SSH / Server Core) use the Linux bash CLIs.
+  startup-program management or power-plan switching (all managed centrally). Startup management was
+  removed from Enterprise in v5.0; it remains in Personal.
+- The Windows GUIs need a desktop session (WPF) — they do not run over SSH / Server Core.
 - Generated reports are written to the **Desktop**, never the repo.
 
 ## Editions at a glance

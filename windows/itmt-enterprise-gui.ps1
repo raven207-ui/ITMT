@@ -21,7 +21,7 @@ if (-not (Test-Path $libPath)) {
 }
 . $libPath
 
-$VERSION   = "4.14"
+$VERSION   = "5.0"
 $MODE      = "Enterprise GUI"
 
 # ------ design tokens (shared by GUI + report) --------------------------------
@@ -94,7 +94,6 @@ $script:CLEANUP_STATS = [System.Collections.Generic.List[object]]::new()
 $script:logData       = @()
 $script:DIAG          = $null   # populated by Collect-FullDiagnostics; feeds report + clipboard
 $script:SNAP_A        = $null   # before/after baseline snapshot
-$script:startupItems  = @()     # Optimize tab: startup manager cache
 
 # Async job state (streaming long ops)
 $script:jobPs = $null; $script:jobRs = $null; $script:jobOut = $null
@@ -172,7 +171,7 @@ function Enable-GridDetail ($grid) {
         } catch {}
     })
 }
-foreach ($gn in 'healthGrid','deviceGrid','svcGrid','printerGrid','logGrid','startupGrid') {
+foreach ($gn in 'healthGrid','deviceGrid','svcGrid','printerGrid','logGrid') {
     $g = & $ctl $gn; if ($g) { Enable-GridDetail $g }
 }
 
@@ -395,7 +394,15 @@ function Invoke-LongOp {
         $script:jobBox.ScrollToEnd()
         if ($script:jobHandle.IsCompleted) {
             $script:jobTimer.Stop()
-            try { $script:jobPs.EndInvoke($script:jobHandle) } catch {}
+            $jobErr = $null
+            try { $script:jobPs.EndInvoke($script:jobHandle) } catch { $jobErr = $_.Exception.Message }
+            # Surface anything the background command wrote to its error stream (native
+            # stderr / cmdlet terminating errors) so a failed op never shows a bare
+            # "complete" with no explanation.
+            if ($script:jobPs.Streams.Error.Count) {
+                foreach ($e in $script:jobPs.Streams.Error) { Add-JobLine "ERROR: $($e.ToString())" }
+            }
+            if ($jobErr) { Add-JobLine "ERROR: $jobErr" }
             $script:jobPs.Dispose(); $script:jobRs.Close()
             $script:jobPs = $null
             $script:jobBox.AppendText("=== $($script:jobLabel) complete ===`r`n`r`n")

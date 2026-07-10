@@ -484,7 +484,9 @@ function Get-CrashHistory {
     @($bug) + @($unexpected) | Sort-Object TimeCreated -Descending
 }
 
-# ---- Optimize: startup items, triage, quick optimize -------------------------
+# ---- Optimize: startup enumeration (read-only), triage, quick optimize -------
+# Enterprise reads startup entries only (for the Slowness Triage count). Startup
+# *management* was removed in v5.0 - on Intune-managed devices it is policy-owned.
 
 # Read StartupApproved flag: odd first byte = Disabled, else Enabled (Task Manager's scheme).
 function Get-StartupApprovedState ($key, $name) {
@@ -530,12 +532,6 @@ function Get-StartupItems {
         }
     }
     $items | Sort-Object Status, Name
-}
-
-function Set-StartupItemState ($item, [bool]$enable) {
-    if (-not (Test-Path $item._Approved)) { New-Item -Path $item._Approved -Force | Out-Null }
-    $bytes = if ($enable) { [byte[]](2,0,0,0,0,0,0,0,0,0,0,0) } else { [byte[]](3,0,0,0,0,0,0,0,0,0,0,0) }
-    New-ItemProperty -Path $item._Approved -Name $item._ValueName -Value $bytes -PropertyType Binary -Force | Out-Null
 }
 
 function Get-SlownessTriage {

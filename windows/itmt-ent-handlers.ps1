@@ -511,23 +511,23 @@ foreach ($op in $repairOps) {
 (& $ctl "btnCalcSizes").Add_Click({
     $o = & $ctl "cleanOut"; $o.Text = "Calculating...`r`n"
     $o.AppendText(("  User Temp        : {0} MB`r`n" -f (Get-FolderSizeMB $env:TEMP)))
-    $o.AppendText(("  Windows Temp     : {0} MB`r`n" -f (Get-FolderSizeMB "C:\Windows\Temp")))
-    $o.AppendText(("  WU Cache         : {0} MB`r`n" -f (Get-FolderSizeMB "C:\Windows\SoftwareDistribution\Download")))
-    $o.AppendText(("  Prefetch         : {0} MB`r`n" -f (Get-FolderSizeMB "C:\Windows\Prefetch")))
+    $o.AppendText(("  Windows Temp     : {0} MB`r`n" -f (Get-FolderSizeMB "$env:SystemRoot\Temp")))
+    $o.AppendText(("  WU Cache         : {0} MB`r`n" -f (Get-FolderSizeMB "$env:SystemRoot\SoftwareDistribution\Download")))
+    $o.AppendText(("  Prefetch         : {0} MB`r`n" -f (Get-FolderSizeMB "$env:SystemRoot\Prefetch")))
 })
 (& $ctl "btnClean").Add_Click({
     if ([System.Windows.MessageBox]::Show("Delete the selected cache/temp files?","Confirm cleanup","YesNo","Warning") -ne "Yes") { return }
     $o = & $ctl "cleanOut"; $o.AppendText("`r`n=== Cleanup ===`r`n")
     $results = @()
     if ((& $ctl "ckUserTemp").IsChecked) { $results += Remove-WithCount -Path $env:TEMP -Label "User Temp" }
-    if ((& $ctl "ckWinTemp").IsChecked)  { $results += Remove-WithCount -Path "C:\Windows\Temp" -Label "Windows Temp" }
+    if ((& $ctl "ckWinTemp").IsChecked)  { $results += Remove-WithCount -Path "$env:SystemRoot\Temp" -Label "Windows Temp" }
     if ((& $ctl "ckWuCache").IsChecked)  {
         Stop-Service wuauserv -Force -ErrorAction SilentlyContinue
-        $results += Remove-WithCount -Path "C:\Windows\SoftwareDistribution\Download" -Label "WU Cache"
+        $results += Remove-WithCount -Path "$env:SystemRoot\SoftwareDistribution\Download" -Label "WU Cache"
         Start-Service wuauserv -ErrorAction SilentlyContinue
     }
     if ((& $ctl "ckThumbs").IsChecked)   { $results += Remove-ThumbnailCache }
-    if ((& $ctl "ckPrefetch").IsChecked) { $results += Remove-WithCount -Path "C:\Windows\Prefetch" -Label "Prefetch" }
+    if ((& $ctl "ckPrefetch").IsChecked) { $results += Remove-WithCount -Path "$env:SystemRoot\Prefetch" -Label "Prefetch" }
     if ((& $ctl "ckRecycle").IsChecked)  {
         Clear-RecycleBin -Force -ErrorAction SilentlyContinue
         $o.AppendText("  Recycle Bin emptied`r`n")
@@ -548,26 +548,9 @@ foreach ($op in $repairOps) {
 (& $ctl "btnCleanmgr").Add_Click({ Start-Process cleanmgr })
 
 # ------ wire: optimize ------------------------------------------------------------------------
-
-function Load-StartupItems {
-    $script:startupItems = @(Get-StartupItems)
-    Apply-StartupFilter
-    $en = @($script:startupItems | Where-Object Status -eq 'Enabled').Count
-    Set-Status "Startup items: $(@($script:startupItems).Count) ($en enabled)"
-}
-function Apply-StartupFilter {
-    $grid = & $ctl "startupGrid"
-    $f = (& $ctl "startupFilter").Text
-    if ([string]::IsNullOrWhiteSpace($f)) {
-        $grid.ItemsSource = @($script:startupItems)
-    } else {
-        $grid.ItemsSource = @($script:startupItems | Where-Object {
-            $o = $_
-            @($o.PSObject.Properties | Where-Object { $_.Name -notlike '_*' -and $_.Value -and $_.Value.ToString() -like "*$f*" }).Count -gt 0
-        })
-    }
-}
-(& $ctl "startupFilter").Add_TextChanged({ Apply-StartupFilter })
+# Startup *management* (enable/disable) was removed in v5.0: on Intune-managed devices
+# startup programs are policy-owned, so Enterprise stays read-only. The Slowness Triage
+# below still reports a read-only enabled-startup COUNT via Get-SlownessTriage.
 
 (& $ctl "btnTriage").Add_Click({
     Set-Status "Running slowness triage..."
@@ -575,7 +558,7 @@ function Apply-StartupFilter {
     foreach ($c in (Get-SlownessTriage)) {
         $o.AppendText(("  [{0,-4}] {1,-24} {2}`r`n" -f $c.Result, $c.Check, $c.Detail))
     }
-    $o.AppendText("`r`nTip: WARN/FAIL rows are your remediation list. Use Quick Optimize, Startup Manager, or a reboot.`r`n")
+    $o.AppendText("`r`nTip: WARN/FAIL rows are your remediation list. Use Quick Optimize or a reboot.`r`n")
     Set-Status "Triage complete"
 })
 
@@ -585,11 +568,11 @@ function Apply-StartupFilter {
     $o = & $ctl "optimizeOut"; $o.Text = "QUICK OPTIMIZE  -  $(Get-Date -Format 'HH:mm:ss')`r`n`r`n"
     $results = @()
     $results += Remove-WithCount -Path $env:TEMP -Label "User Temp"
-    $results += Remove-WithCount -Path "C:\Windows\Temp" -Label "Windows Temp"
+    $results += Remove-WithCount -Path "$env:SystemRoot\Temp" -Label "Windows Temp"
     $results += Remove-ThumbnailCache
-    $results += Remove-WithCount -Path "C:\Windows\Prefetch" -Label "Prefetch"
+    $results += Remove-WithCount -Path "$env:SystemRoot\Prefetch" -Label "Prefetch"
     Stop-Service wuauserv -Force -ErrorAction SilentlyContinue
-    $results += Remove-WithCount -Path "C:\Windows\SoftwareDistribution\Download" -Label "WU Cache"
+    $results += Remove-WithCount -Path "$env:SystemRoot\SoftwareDistribution\Download" -Label "WU Cache"
     Start-Service wuauserv -ErrorAction SilentlyContinue
     Clear-RecycleBin -Force -ErrorAction SilentlyContinue
     ipconfig /flushdns | Out-Null
@@ -604,29 +587,6 @@ function Apply-StartupFilter {
     $o.AppendText("  ----------------------------------------`r`n")
     $o.AppendText(("  TOTAL FREED: {0} MB`r`n" -f $totMB))
     Set-Status "Quick Optimize complete: $totMB MB freed"
-})
-
-(& $ctl "btnStartupLoad").Add_Click({ Load-StartupItems })
-
-(& $ctl "btnStartupDisable").Add_Click({
-    $sel = @((& $ctl "startupGrid").SelectedItems)
-    if (-not $sel.Count) { Set-Status "Select startup item(s) first"; return }
-    if ([System.Windows.MessageBox]::Show("Disable $($sel.Count) startup item(s)? They won't auto-launch at next logon (reversible).","Disable startup","YesNo","Warning") -ne "Yes") { return }
-    foreach ($it in $sel) {
-        try { Set-StartupItemState $it $false }
-        catch { [System.Windows.MessageBox]::Show("Could not change '$($it.Name)' ($($it._Hive) needs admin):`r`n$($_.Exception.Message)","Startup","OK","Warning") | Out-Null }
-    }
-    Load-StartupItems
-})
-
-(& $ctl "btnStartupEnable").Add_Click({
-    $sel = @((& $ctl "startupGrid").SelectedItems)
-    if (-not $sel.Count) { Set-Status "Select startup item(s) first"; return }
-    foreach ($it in $sel) {
-        try { Set-StartupItemState $it $true }
-        catch { [System.Windows.MessageBox]::Show("Could not change '$($it.Name)' ($($it._Hive) needs admin):`r`n$($_.Exception.Message)","Startup","OK","Warning") | Out-Null }
-    }
-    Load-StartupItems
 })
 
 # ------ wire: report ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -801,7 +761,6 @@ function Export-HandoverBundle ($ticket, $notes) {
         'Dashboard' { Refresh-Dashboard }
         'Services'  { Load-Services }
         'Printers'  { (& $ctl "printerGrid").ItemsSource = @(Get-Printers); Update-SpoolerStatus; Set-Status "Printers refreshed" }
-        'Optimize'  { Load-StartupItems }
         default     { Set-Status "Nothing to refresh on this page" }
     }
 })
