@@ -38,6 +38,28 @@ Intune/Autopilot-managed devices**.
   `package.ps1` bundles them. No inline `Add-Type -TypeDefinition` (CLM claim holds). No Defender
   config writes; BitLocker read-only; every destructive op confirm-gated.
 
+## [Enterprise GUI v5.2] - 2026-07-10  (administrator-only)
+
+### Changed
+- `[Enterprise GUI]` **Enterprise now runs administrator-only.** It self-elevates at launch (UAC)
+  and refuses to run in a standard-user session - if the user cancels UAC or policy blocks
+  elevation, it shows an "administrator required" message and exits. There is no read-only mode.
+  The gate sits before the window is built, so a non-admin session never flashes a window.
+  Rationale: Enterprise is an IT/technician tool; this enforces that operating policy. (It does
+  not grant OS privilege - Windows already blocks unelevated privileged actions - and standard-user
+  mode never allowed privilege escalation. The real access control is scoping the Intune app
+  assignment to your IT/technician group.) **Personal stays dual-mode** with its Run-as-Admin button.
+- `[Enterprise GUI]` Removed the now-dead standard-user UI: the header **Run as Admin** button, the
+  "Standard user" status label, and the Repair-tab "NOT running as Administrator" red banner (the
+  app is always elevated). The graceful `Test-IsAdmin` fallbacks inside individual reads (BitLocker,
+  battery powercfg) are kept as harmless defensive code.
+
+### Verified
+- All Enterprise `.ps1` parse clean; 60/60 tests; XamlReader load (btnElevate removal is clean);
+  no dangling `btnElevate` references in the Enterprise files. The elevated happy-path is unchanged
+  from prior elevated launches. (Full UAC-elevation flow is confirmed by launching once
+  interactively - the automation harness can't accept a UAC prompt.)
+
 ## [Enterprise GUI v5.1] - 2026-07-10  (Collect Full Diagnostics off-thread)
 
 ### Changed

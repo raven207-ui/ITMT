@@ -21,7 +21,7 @@ if (-not (Test-Path $libPath)) {
 }
 . $libPath
 
-$VERSION   = "5.1"
+$VERSION   = "5.2"
 $MODE      = "Enterprise GUI"
 
 # ------ design tokens (shared by GUI + report) --------------------------------
@@ -130,6 +130,27 @@ foreach ($m in 'itmt-ent-data.ps1','itmt-ent-xaml.ps1') {
     }
     . $mp
 }
+
+# ------ hard admin-only gate (v5.2) -------------------------------------------
+# Enterprise is an IT/technician tool: it requires elevation and will not run in a
+# standard-user session. If not already elevated, relaunch via UAC and exit this
+# instance; if the user cancels or policy blocks elevation, refuse to run (no
+# read-only mode). Placed before the window is built, so a non-admin session never
+# flashes a window. This does not grant OS privilege - Windows already blocks
+# unelevated privileged actions - it enforces the "admin tool" operating policy.
+if (-not (Test-IsAdmin)) {
+    try {
+        Start-Process powershell.exe -Verb RunAs -ArgumentList @(
+            '-NoProfile','-ExecutionPolicy','Bypass','-File',"`"$PSCommandPath`""
+        ) -ErrorAction Stop
+    } catch {
+        [System.Windows.MessageBox]::Show(
+            "ITMT Enterprise requires administrator rights and could not elevate.`r`n`r`nRelaunch it with 'Run as administrator', or use the (Admin) launcher.",
+            "ITMT Enterprise - administrator required", "OK", "Warning") | Out-Null
+    }
+    exit
+}
+
 $reader = New-Object System.Xml.XmlNodeReader $xaml
 $win    = [Windows.Markup.XamlReader]::Load($reader)
 
@@ -492,25 +513,12 @@ if (-not (Test-Path $hp)) {
 
 (& $ctl "hdrInfo").Text  = "$env:COMPUTERNAME  /  $env:USERNAME   -   v$VERSION"
 (& $ctl "sideHost").Text = $env:COMPUTERNAME
-(& $ctl "statusRight").Text = if (Test-IsAdmin) { "Administrator" } else { "Standard user" }
+# The app is always elevated by this point (the hard admin-only gate above exits any
+# non-admin session before the window is built).
+(& $ctl "statusRight").Text = "Administrator"
 # Surface the action-log path in the app (hover the status text) and record start.
 (& $ctl "statusText").ToolTip = "Action log: $script:LogFile"
-Write-ActionLog "ITMT Enterprise v$VERSION started (elevated=$(Test-IsAdmin))"
-# Show the elevate button only when not running as admin
-if (-not (Test-IsAdmin)) {
-    (& $ctl "btnElevate").Visibility = "Visible"
-    (& $ctl "btnElevate").Add_Click({
-        try {
-            $scriptPath = $PSCommandPath
-            Start-Process powershell.exe -Verb RunAs -ArgumentList @(
-                "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$scriptPath`""
-            )
-            $win.Close()
-        } catch {
-            [System.Windows.MessageBox]::Show("Elevation cancelled or failed.","Run as Admin","OK","Information") | Out-Null
-        }
-    })
-}
+Write-ActionLog "ITMT Enterprise v$VERSION started (elevated=True)"
 
 # Global safety net: surface unhandled handler errors instead of crashing the app.
 $win.Dispatcher.add_UnhandledException({

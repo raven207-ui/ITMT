@@ -13,9 +13,9 @@
 (& $ctl "navLogs").Add_Click({ Show-Page "Logs" })
 (& $ctl "navRepair").Add_Click({
     Show-Page "Repair"
+    # The app is always elevated (hard admin-only gate), so repair ops are available.
     $w = & $ctl "repairAdminWarn"
-    if (Test-IsAdmin) { $w.Text = "Running as Administrator - repair operations available."; $w.Foreground = "#2D9D78" }
-    else { $w.Text = "NOT running as Administrator - SFC/DISM and resets will fail. Relaunch elevated."; $w.Foreground = "#C0392B" }
+    $w.Text = "Running as Administrator - repair operations available."; $w.Foreground = "#2D9D78"
 })
 (& $ctl "navCleanup").Add_Click({ Show-Page "Cleanup" })
 (& $ctl "navOptimize").Add_Click({ Show-Page "Optimize" })

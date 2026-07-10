@@ -191,9 +191,6 @@
           <TextBlock x:Name="hdrInfo" VerticalAlignment="Center" Foreground="#8B93A7" FontSize="12"/>
           <Button x:Name="btnTheme" Content="Light" Style="{StaticResource Ghost}" Margin="14,0,0,0"
                   ToolTip="Switch between dark and light theme. Your choice is remembered."/>
-          <Button x:Name="btnElevate" Content="Run as Admin" Style="{StaticResource Action}"
-                  Margin="8,0,0,0" Visibility="Collapsed"
-                  ToolTip="Relaunch ITMT elevated (UAC prompt). Needed for BitLocker, SFC/DISM, failed logins and WU-cache cleanup."/>
         </StackPanel>
       </Grid>
     </Border>

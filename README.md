@@ -33,8 +33,10 @@ powershell -ExecutionPolicy Bypass -File .\windows\itmt-personal-gui.ps1
 powershell -ExecutionPolicy Bypass -File .\windows\itmt-enterprise-gui.ps1
 ```
 
-Run elevated (admin) for SFC, DISM, Winsock/TCP-IP reset, Windows Update cache clear, failed-login events,
-and the powercfg battery-report fallback. The GUI has a **Run as Admin** button in its header.
+The **Enterprise** GUI **self-elevates at launch** (UAC) and only runs as administrator (v5.2).
+The **Personal** GUI runs as a standard user and has a **Run as Admin** button in its header for the
+elevation-only actions (SFC, DISM, Winsock/TCP-IP reset, Windows Update cache clear, failed-login
+events, the powercfg battery-report fallback).
 
 ## Design notes
 
@@ -58,11 +60,16 @@ See the full three-way feature comparison in the project note (`Obsidian Vault/P
 
 ---
 
-## Enterprise edition (v4.6) — analyst reference
+## Enterprise edition — analyst reference
 
 `windows/itmt-enterprise-gui.ps1` — a WPF diagnostics console for service desk / onsite techs on
 Intune-managed devices. **Zero external dependencies**: only inbox Windows (PowerShell cmdlets,
-WMI/CIM, in-box .NET, native exes). Nothing to install; deploy the two scripts + launcher via Intune.
+WMI/CIM, in-box .NET, native exes). Nothing to install; deploy the scripts + launcher via Intune.
+
+> **Administrator-only (v5.2).** The Enterprise GUI is an IT/technician tool: it **requires elevation
+> and self-elevates at launch** (UAC). It will not run in a standard-user session — if the user
+> cancels UAC or policy blocks elevation, it refuses to start. There is no read-only mode. Scope the
+> Intune assignment to your IT/technician group. (Personal stays dual-mode.)
 
 ### Features by tab
 - **Dashboard** — host, model, OS, CPU, RAM, disk C:, battery health, uptime, admin state.
@@ -76,30 +83,21 @@ WMI/CIM, in-box .NET, native exes). Nothing to install; deploy the two scripts +
 - **Logs & Events** — System/App errors, warnings, failed logins, BSOD/critical, app crashes; filter.
 - **System Repair** — SFC, DISM (Check/Scan/Restore), reset TCP/IP, reset Winsock, license status.
 - **Disk Cleanup** — size preview + clean (temp / WU cache / thumbnails / prefetch / recycle) + cleanmgr.
-- **Optimize** — slowness triage, startup manager (enable/disable), quick optimize.
-- **Report** — ticket # + notes, Collect Full Diagnostics, **Generate HTML Report**, **Export
-  Handover Bundle (ZIP)**, Copy Summary, Baseline/Compare, **Open Action Log**, Quick Assist, Remote Assistance.
+- **Optimize** — slowness triage, quick optimize. (Startup *management* was removed in v5.0 — policy-owned on managed devices; the read-only startup count stays in triage.)
+- **Report** — ticket # + notes, Collect Full Diagnostics (off-thread since v5.1), **Generate HTML Report**, **Export
+  Handover Bundle (ZIP)**, Copy Summary, Baseline/Compare, **Open Action Log**.
 
 ### Action log
 Every state-changing action is appended to **`%LOCALAPPDATA%\ITMT\itmt-actions.log`**
 (timestamp · user · elevation · action). Hover the status bar to see the path, or use **Report →
 Open Action Log**. The log is included in the Handover Bundle for ticket documentation.
 
-### Permissions matrix
-| Action | Standard user | Needs admin |
-|---|---|---|
-| Dashboard, System Health, Device & Compliance reads | ✅ | — |
-| Network diagnostics, flush DNS, Reliability Monitor | ✅ | — |
-| Logs (System/App/crashes) | ✅ | Failed-logins (Security log) needs admin |
-| Services: view | ✅ | Start/stop/restart protected services |
-| Printers: list/queue/test page | ✅ | Restart spooler |
-| Disk Cleanup: user temp / recycle | ✅ | Windows Temp, WU cache, prefetch |
-| System Repair (SFC/DISM/TCP-IP/Winsock) | — | ✅ (banner warns when not elevated) |
-| Battery capacity | ✅ (WMI) | powercfg fallback needs admin |
-| BitLocker | — | ✅ |
-| **Handover Bundle / HTML report / action log** | ✅ | — (admin-only captures noted in-file) |
-
-Elevate on demand with the header **Run as Admin** button (UAC), or launch `ITMT-Enterprise-GUI (Admin).bat`.
+### Elevation
+The Enterprise GUI **always runs elevated** — it self-elevates at launch (UAC) and refuses to run in
+a standard-user session (v5.2). So every action is available once the window opens; there is no
+standard-user/degraded mode to reason about. Launch via `ITMT-Enterprise-GUI (Admin).bat` or run the
+`.ps1` directly (it triggers the UAC prompt itself). The dashboard and action log still record the
+elevation state for the record (always Administrator).
 
 ### Policy & Constrained Language Mode (important)
 The GUI is a PowerShell-hosted **WPF** app, so it **requires Full Language Mode**. On a device where

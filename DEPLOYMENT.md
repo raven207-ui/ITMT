@@ -69,8 +69,10 @@ C:\Program Files\ITMT\
   itmt-lib.ps1
   ITMT-Enterprise-GUI (Admin).bat
 ```
-The `.bat` launches the GUI elevated (UAC). The in-app **Run as Admin** button
-also relaunches elevated on demand.
+The `.bat` launches the GUI elevated (UAC). The Enterprise GUI also **self-elevates at
+launch** on its own (v5.2) - running the `.ps1` directly still triggers the UAC prompt
+and it refuses to run unelevated. Scope the Intune app assignment to your IT/technician
+Entra group, not All Users.
 
 ## 7. Verify before fleet-wide rollout
 

@@ -36,6 +36,7 @@ Generated reports (`ITMT_Report_*.html`) and audit logs are written to the **Des
 
 ### Enterprise edition
 - **Zero external dependencies** — WPF ships with .NET on every Win10/11; nothing to install via Intune
+- **Administrator-only (v5.2)** — self-elevates at launch and refuses to run unelevated. Don't re-add a standard-user / read-only mode or a "Run as Admin" button (the graceful `Test-IsAdmin` fallbacks left in the reads are harmless defensive code). Personal stays dual-mode.
 - No browser-cache cleanup (managed by policy)
 - No startup-program management (managed by policy)
 - No power-plan switching (managed by policy)
