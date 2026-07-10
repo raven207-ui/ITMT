@@ -21,7 +21,7 @@ if (-not (Test-Path $libPath)) {
 }
 . $libPath
 
-$VERSION   = "5.0"
+$VERSION   = "5.1"
 $MODE      = "Enterprise GUI"
 
 # ------ design tokens (shared by GUI + report) --------------------------------
@@ -92,7 +92,7 @@ function Get-PillColors ($level) {
 # Cleanup results feed the HTML report; log grid cache backs the live filter.
 $script:CLEANUP_STATS = [System.Collections.Generic.List[object]]::new()
 $script:logData       = @()
-$script:DIAG          = $null   # populated by Collect-FullDiagnostics; feeds report + clipboard
+$script:DIAG          = $null   # set by the Collect handler (Get-FullDiagnostics, off-thread); feeds report + clipboard
 $script:SNAP_A        = $null   # before/after baseline snapshot
 
 # Async job state (streaming long ops)

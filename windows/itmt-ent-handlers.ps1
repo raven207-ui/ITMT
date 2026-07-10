@@ -658,32 +658,28 @@ function Export-HandoverBundle ($ticket, $notes) {
 })
 
 (& $ctl "btnCollect").Add_Click({
-    $btn = & $ctl "btnCollect"
-    $btn.IsEnabled = $false   # guard against re-entrant clicks while collecting
-    Set-Status "Collecting full diagnostics..."
-    (& $ctl "reportOut").Text = "Collecting full diagnostics (system, enrollment, BitLocker, updates, disk health, problem devices, crashes)...`r`nThe window may pause for a few seconds while the event logs are read.`r`n"
-    # Defer the (synchronous, event-log-heavy) collection so the status text and
-    # disabled button paint first instead of the window appearing frozen.
-    $win.Dispatcher.BeginInvoke([System.Windows.Threading.DispatcherPriority]::Background, [action]{
-        try {
-            Collect-FullDiagnostics
-            $d = $script:DIAG
-            $o = & $ctl "reportOut"
-            $o.AppendText("Done at $($d.CollectedAt.ToString('HH:mm:ss')).`r`n`r`n")
-            $o.AppendText("  Azure AD joined : $($d.Enrollment.AzureAdJoined)`r`n")
-            $o.AppendText("  Reboot pending  : $(if($d.PendingReboot.Pending){'YES'}else{'No'})`r`n")
-            $o.AppendText("  BitLocker vols  : $($d.BitLocker.Count)`r`n")
-            $o.AppendText("  Update failures : $($d.Updates.Failures.Count)`r`n")
-            $o.AppendText("  Problem devices : $($d.ProblemDevices.Count)`r`n")
-            $o.AppendText("  Crash records   : $($d.Crashes.Count)`r`n`r`n")
-            $o.AppendText("Now click 'Generate HTML Report' for the full document, or 'Copy Summary' for a ticket paste.`r`n")
-            Set-Status "Diagnostics collected"
-        } catch {
-            Set-Status "Collect failed: $($_.Exception.Message)"
-        } finally {
-            $btn.IsEnabled = $true
-        }
-    }) | Out-Null
+    (& $ctl "reportOut").Text = "Collecting full diagnostics (system, enrollment, BitLocker, updates, disk health, problem devices, crashes)...`r`n"
+    # True off-thread collection: the event-log-heavy read runs in a background runspace
+    # via Invoke-AsyncRead (dot-sources lib+data, calls Get-FullDiagnostics by name -
+    # CLM-safe, no closures cross the boundary), so the window stays fully responsive.
+    # The returned dict is marshalled back to this UI-thread callback, which stores it in
+    # $script:DIAG for the report / clipboard summary. (Replaces the v3.x Dispatcher
+    # deferral, which still ran on the UI thread and froze the window ~6s.)
+    Invoke-AsyncRead -FunctionName 'Get-FullDiagnostics' -Label 'full diagnostics' -Button (& $ctl "btnCollect") -OnResult {
+        param($result)
+        $o = & $ctl "reportOut"
+        $d = @($result)[0]
+        if (-not $d) { $o.AppendText("Collect failed - see the status bar.`r`n"); return }
+        $script:DIAG = $d
+        $o.AppendText("Done at $($d.CollectedAt.ToString('HH:mm:ss')).`r`n`r`n")
+        $o.AppendText("  Azure AD joined : $($d.Enrollment.AzureAdJoined)`r`n")
+        $o.AppendText("  Reboot pending  : $(if($d.PendingReboot.Pending){'YES'}else{'No'})`r`n")
+        $o.AppendText("  BitLocker vols  : $($d.BitLocker.Count)`r`n")
+        $o.AppendText("  Update failures : $($d.Updates.Failures.Count)`r`n")
+        $o.AppendText("  Problem devices : $($d.ProblemDevices.Count)`r`n")
+        $o.AppendText("  Crash records   : $($d.Crashes.Count)`r`n`r`n")
+        $o.AppendText("Now click 'Generate HTML Report' for the full document, or 'Copy Summary' for a ticket paste.`r`n")
+    }
 })
 
 (& $ctl "btnCopySummary").Add_Click({

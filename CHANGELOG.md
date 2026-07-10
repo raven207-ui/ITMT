@@ -38,6 +38,29 @@ Intune/Autopilot-managed devices**.
   `package.ps1` bundles them. No inline `Add-Type -TypeDefinition` (CLM claim holds). No Defender
   config writes; BitLocker read-only; every destructive op confirm-gated.
 
+## [Enterprise GUI v5.1] - 2026-07-10  (Collect Full Diagnostics off-thread)
+
+### Changed
+- `[Enterprise GUI]` **Collect Full Diagnostics now runs off the UI thread.** The event-log-heavy
+  collection previously ran via `Dispatcher.BeginInvoke(Background)` - a stopgap that still
+  executed on the UI thread, freezing the window ~6s. It now runs in a background runspace via
+  the v4.11 `Invoke-AsyncRead` pattern (dot-sources lib+data, calls the read by name - CLM-safe),
+  and the result is marshalled back to a UI-thread callback that stores it in `$script:DIAG`.
+  The window stays fully responsive during collection.
+- `[Enterprise GUI]` **`Collect-FullDiagnostics` -> `Get-FullDiagnostics`**: the collector is now
+  a pure function that *returns* the ordered diagnostics dict instead of side-effecting
+  `$script:DIAG` (required so a background runspace's result can cross back to the caller;
+  also fits the "data.ps1 is pure reads" rule). Only the Collect handler assigns `$script:DIAG`,
+  on the UI thread.
+
+### Verified
+- Parse clean; 60/60 tests; XamlReader load; live: clicked Collect and confirmed completion with
+  the full summary marshalled back (Azure AD / reboot / BitLocker / update failures / problem
+  devices / crashes), with the process **responding throughout the ~11s collection** (previously
+  the window froze). No stale `Collect-FullDiagnostics` references remain.
+- Note: the Report-tab **Handover Bundle** still uses the Dispatcher-deferral stopgap (it produces
+  a file via handler-scope helpers rather than returning an object) - a separate follow-up.
+
 ## [Personal GUI v1.3] - 2026-07-10  (port of the v4.13/v4.14 Enterprise polish)
 
 Brings the Personal GUI up to the Enterprise polish level. Personal-inapplicable items

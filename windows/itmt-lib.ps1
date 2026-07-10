@@ -8,7 +8,7 @@
 #   Battery       : object from Get-BatteryInfo (or $null)
 #   Enrollment    : object from Get-EnrollmentInfo (or $null)
 #   PendingReboot : object from Get-PendingReboot (or $null)
-#   Diag          : ordered hashtable from Collect-FullDiagnostics (or $null)
+#   Diag          : ordered hashtable from Get-FullDiagnostics (or $null)
 #   Cleanup       : array of cleanup-stat objects
 #   Ticket        : string
 #   Notes         : string

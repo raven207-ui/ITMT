@@ -615,8 +615,12 @@ function Get-Snapshot {
     }
 }
 
-function Collect-FullDiagnostics {
-    $script:DIAG = [ordered]@{
+# Pure collector: RETURNS the full-diagnostics ordered dict (no side effects), so it
+# can run in a background runspace via Invoke-AsyncRead and have its result marshalled
+# back to the UI thread (a runspace's $script: scope is not visible to the caller).
+# The Collect handler assigns the returned object to $script:DIAG on the UI thread.
+function Get-FullDiagnostics {
+    [ordered]@{
         System         = Get-SystemSummary
         Disk           = @(Get-DiskInfo)
         Battery        = Get-BatteryInfo
