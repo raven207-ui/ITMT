@@ -10,7 +10,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
 # Shared renderers (report + ticket summary). Lives next to this script.
 . (Join-Path $PSScriptRoot "itmt-lib.ps1")
 
-$VERSION   = "1.2"
+$VERSION   = "1.3"
 $MODE      = "Personal GUI"
 
 # ------ design tokens (shared by GUI + report) --------------------------------
@@ -554,6 +554,8 @@ function Build-ReportData ($notes) {
 
     <Style x:Key="Nav" TargetType="Button">
       <Setter Property="Height" Value="42"/>
+      <Setter Property="ToolTipService.InitialShowDelay" Value="400"/>
+      <Setter Property="ToolTipService.ShowDuration" Value="20000"/>
       <Setter Property="Foreground" Value="{StaticResource SideText}"/>
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="BorderBrush" Value="Transparent"/>
@@ -596,6 +598,8 @@ function Build-ReportData ($notes) {
       <Setter Property="FontSize" Value="13"/>
       <Setter Property="Padding" Value="14,8,14,8"/>
       <Setter Property="Margin" Value="0,0,8,8"/>
+      <Setter Property="ToolTipService.InitialShowDelay" Value="400"/>
+      <Setter Property="ToolTipService.ShowDuration" Value="20000"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template">
         <Setter.Value>
@@ -616,6 +620,34 @@ function Build-ReportData ($notes) {
     </Style>
     <Style x:Key="Ghost" TargetType="Button" BasedOn="{StaticResource Action}">
       <Setter Property="Background" Value="#5B6472"/>
+    </Style>
+    <!-- themed tooltip: dark/light card following Apply-Theme via DynamicResource tokens.
+         Implicit style, so grid full-text tooltips pick it up too. (Ported from Enterprise v4.13.) -->
+    <Style TargetType="ToolTip">
+      <Setter Property="Background" Value="{DynamicResource CardBg}"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource CardBorder}"/>
+      <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Padding" Value="10,7,10,7"/>
+      <Setter Property="HasDropShadow" Value="True"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ToolTip">
+            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="1" CornerRadius="6" Padding="{TemplateBinding Padding}">
+              <ContentPresenter>
+                <ContentPresenter.Resources>
+                  <Style TargetType="TextBlock">
+                    <Setter Property="TextWrapping" Value="Wrap"/>
+                    <Setter Property="MaxWidth" Value="340"/>
+                  </Style>
+                </ContentPresenter.Resources>
+              </ContentPresenter>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
     <Style x:Key="H1" TargetType="TextBlock">
       <Setter Property="FontSize" Value="18"/>
@@ -674,9 +706,10 @@ function Build-ReportData ($notes) {
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
           <TextBlock x:Name="hdrInfo" VerticalAlignment="Center" Foreground="#8B93A7" FontSize="12"/>
-          <Button x:Name="btnTheme" Content="Light" Style="{StaticResource Ghost}" Margin="14,0,0,0"/>
+          <Button x:Name="btnTheme" Content="Light" Style="{StaticResource Ghost}" Margin="14,0,0,0" ToolTip="Switch between dark and light theme. Your choice is remembered."/>
           <Button x:Name="btnElevate" Content="Run as Admin" Style="{StaticResource Action}"
-                  Margin="8,0,0,0" Visibility="Collapsed"/>
+                  Margin="8,0,0,0" Visibility="Collapsed"
+                  ToolTip="Relaunch ITMT elevated (UAC prompt). Needed for SFC/DISM, chkdsk, Winsock/TCP-IP reset, WiFi passwords and the powercfg battery fallback."/>
         </StackPanel>
       </Grid>
     </Border>
@@ -694,21 +727,21 @@ function Build-ReportData ($notes) {
           <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
           <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="0,8,0,0">
-              <Button x:Name="navDashboard" Style="{StaticResource Nav}" Content="Dashboard" Tag="&#xE80F;"/>
+              <Button x:Name="navDashboard" Style="{StaticResource Nav}" Content="Dashboard" Tag="&#xE80F;" ToolTip="At-a-glance stat cards: host, OS, CPU, RAM, disk C:, battery health, uptime, admin rights."/>
               <TextBlock Style="{StaticResource NavSection}" Text="DIAGNOSTICS"/>
-              <Button x:Name="navNetwork"   Style="{StaticResource Nav}" Content="Network" Tag="&#xE701;"/>
-              <Button x:Name="navHealth"    Style="{StaticResource Nav}" Content="System Health" Tag="&#xE95E;"/>
+              <Button x:Name="navNetwork"   Style="{StaticResource Nav}" Content="Network" Tag="&#xE701;" ToolTip="Ping, traceroute, DNS, pathping, port test, ARP, routes, adapters, WiFi passwords, public IP, speed test."/>
+              <Button x:Name="navHealth"    Style="{StaticResource Nav}" Content="System Health" Tag="&#xE95E;" ToolTip="Battery, hardware, GPU, disk SMART, problem devices, crashes, processes, software, power plan, env vars."/>
               <TextBlock Style="{StaticResource NavSection}" Text="MANAGE"/>
-              <Button x:Name="navServices"  Style="{StaticResource Nav}" Content="Services" Tag="&#xE713;"/>
-              <Button x:Name="navApps"      Style="{StaticResource Nav}" Content="Apps" Tag="&#xECAA;"/>
-              <Button x:Name="navPrinters"  Style="{StaticResource Nav}" Content="Printers" Tag="&#xE749;"/>
-              <Button x:Name="navLogs"      Style="{StaticResource Nav}" Content="Logs and Events" Tag="&#xE7C3;"/>
+              <Button x:Name="navServices"  Style="{StaticResource Nav}" Content="Services" Tag="&#xE713;" ToolTip="List and filter Windows services; start, stop or restart the selected one."/>
+              <Button x:Name="navApps"      Style="{StaticResource Nav}" Content="Apps" Tag="&#xECAA;" ToolTip="List installed Store / UWP apps and remove selected ones (debloat)."/>
+              <Button x:Name="navPrinters"  Style="{StaticResource Nav}" Content="Printers" Tag="&#xE749;" ToolTip="Printers and queues, test page, spooler restart, stuck-job cleanup."/>
+              <Button x:Name="navLogs"      Style="{StaticResource Nav}" Content="Logs and Events" Tag="&#xE7C3;" ToolTip="Event-log presets: errors, warnings, failed logins, BSOD, app crashes."/>
               <TextBlock Style="{StaticResource NavSection}" Text="MAINTAIN"/>
-              <Button x:Name="navRepair"    Style="{StaticResource Nav}" Content="System Repair" Tag="&#xE90F;"/>
-              <Button x:Name="navCleanup"   Style="{StaticResource Nav}" Content="Disk Cleanup" Tag="&#xE74D;"/>
-              <Button x:Name="navOptimize"  Style="{StaticResource Nav}" Content="Optimize" Tag="&#xE945;"/>
+              <Button x:Name="navRepair"    Style="{StaticResource Nav}" Content="System Repair" Tag="&#xE90F;" ToolTip="SFC, DISM, chkdsk, TCP/IP and Winsock reset, license status. Most actions need admin."/>
+              <Button x:Name="navCleanup"   Style="{StaticResource Nav}" Content="Disk Cleanup" Tag="&#xE74D;" ToolTip="Reclaim disk space: temp files, WU cache, thumbnails, prefetch, browser caches, recycle bin."/>
+              <Button x:Name="navOptimize"  Style="{StaticResource Nav}" Content="Optimize" Tag="&#xE945;" ToolTip="Slowness triage, one-click cleanup, restart Explorer, and the startup manager."/>
               <TextBlock Style="{StaticResource NavSection}" Text="REPORT"/>
-              <Button x:Name="navReport"    Style="{StaticResource Nav}" Content="Report" Tag="&#xE9F9;"/>
+              <Button x:Name="navReport"    Style="{StaticResource Nav}" Content="Report" Tag="&#xE9F9;" ToolTip="Collect diagnostics, generate the HTML report, copy a ticket summary, before/after baseline."/>
             </StackPanel>
           </ScrollViewer>
           <Border Grid.Row="1" BorderBrush="#1B1F2A" BorderThickness="0,1,0,0" Padding="20,12">
@@ -730,8 +763,8 @@ function Build-ReportData ($notes) {
             <TextBlock x:Name="pageTitle" Text="Dashboard" DockPanel.Dock="Left" VerticalAlignment="Center"
                        FontSize="18" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}"/>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-              <Button x:Name="btnTopRefresh" Style="{StaticResource Ghost}"  Content="Refresh" Margin="0,0,8,0"/>
-              <Button x:Name="btnTopExport"  Style="{StaticResource Action}" Content="Export Report" Margin="0"/>
+              <Button x:Name="btnTopRefresh" Style="{StaticResource Ghost}"  Content="Refresh" Margin="0,0,8,0" ToolTip="Refresh the current tab (dashboard cards, services, apps, printers or the startup list)."/>
+              <Button x:Name="btnTopExport"  Style="{StaticResource Action}" Content="Export Report" Margin="0" ToolTip="Collect diagnostics and save the HTML report to the Desktop."/>
             </StackPanel>
           </DockPanel>
         </Border>
@@ -748,15 +781,27 @@ function Build-ReportData ($notes) {
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
           <WrapPanel Grid.Row="1" Margin="0,0,0,10">
             <TextBlock Text="Target:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
-            <TextBox x:Name="netTarget" Width="180" Height="30" VerticalContentAlignment="Center" Text="8.8.8.8" Margin="0,0,8,8"/>
-            <Button x:Name="btnPing"  Style="{StaticResource Action}" Content="Ping"/>
-            <Button x:Name="btnTrace" Style="{StaticResource Action}" Content="Traceroute"/>
-            <Button x:Name="btnDns"   Style="{StaticResource Action}" Content="DNS Lookup"/>
-            <Button x:Name="btnAdapters" Style="{StaticResource Ghost}" Content="Adapters"/>
-            <Button x:Name="btnFlush" Style="{StaticResource Ghost}" Content="Flush DNS"/>
-            <Button x:Name="btnWifiPw" Style="{StaticResource Ghost}" Content="WiFi Passwords"/>
-            <Button x:Name="btnPublicIP" Style="{StaticResource Ghost}" Content="Public IP"/>
-            <Button x:Name="btnSpeed" Style="{StaticResource Ghost}" Content="Speed Test"/>
+            <TextBox x:Name="netTarget" Width="180" Height="30" VerticalContentAlignment="Center" Text="8.8.8.8" Margin="0,0,8,8"
+                     ToolTip="Hostname, FQDN or IP for ping / traceroute / DNS / pathping / port test. Validated: letters, digits, dots, dashes and colons only."/>
+            <TextBlock Text="Port:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
+            <TextBox x:Name="netPort" Width="52" Height="30" VerticalContentAlignment="Center" Text="443" Margin="0,0,8,8"
+                     ToolTip="TCP port for Port Test, 1-65535. Empty defaults to 443 (HTTPS)."/>
+            <Button x:Name="btnPing"  Style="{StaticResource Action}" Content="Ping" ToolTip="Ping the target 4 times (ping -n 4). Runs in the background."/>
+            <Button x:Name="btnTrace" Style="{StaticResource Action}" Content="Traceroute" ToolTip="Trace the route to the target (tracert). Can take a minute or two."/>
+            <Button x:Name="btnPathping" Style="{StaticResource Action}" Content="Pathping"
+                    ToolTip="Per-hop latency AND packet loss to the target (pathping) - the tool for intermittent drops. Takes several minutes."/>
+            <Button x:Name="btnDns"   Style="{StaticResource Action}" Content="DNS Lookup" ToolTip="Resolve the target name, or reverse-lookup an IP (Resolve-DnsName)."/>
+            <Button x:Name="btnPortTest" Style="{StaticResource Action}" Content="Port Test"
+                    ToolTip="TCP reachability of the target on the Port box's port (Test-NetConnection). Filtered ports take ~20s to time out."/>
+            <Button x:Name="btnAdapters" Style="{StaticResource Ghost}" Content="Adapters" ToolTip="IP configuration for all up adapters: IP, gateway, DNS, MAC."/>
+            <Button x:Name="btnArp" Style="{StaticResource Ghost}" Content="ARP"
+                    ToolTip="ARP cache - IP-to-MAC mappings on the local subnet (arp -a)."/>
+            <Button x:Name="btnRoute" Style="{StaticResource Ghost}" Content="Routes"
+                    ToolTip="IPv4 / IPv6 routing table (route print)."/>
+            <Button x:Name="btnFlush" Style="{StaticResource Ghost}" Content="Flush DNS" ToolTip="Clear the DNS resolver cache (ipconfig /flushdns). Safe; no admin needed."/>
+            <Button x:Name="btnWifiPw" Style="{StaticResource Ghost}" Content="WiFi Passwords" ToolTip="Show saved WiFi network names and their passwords (netsh wlan). Home-use convenience."/>
+            <Button x:Name="btnPublicIP" Style="{StaticResource Ghost}" Content="Public IP" ToolTip="Look up this machine's public IP address."/>
+            <Button x:Name="btnSpeed" Style="{StaticResource Ghost}" Content="Speed Test" ToolTip="Internet speed test via fast.com (needs Node.js/fast-cli). Personal only."/>
           </WrapPanel>
           <TextBox Grid.Row="2" x:Name="netOut" FontFamily="Consolas" FontSize="12" IsReadOnly="True"
                    VerticalScrollBarVisibility="Auto" Background="#0B0F19" Foreground="#D1FAE5" Padding="10"/>
@@ -766,16 +811,16 @@ function Build-ReportData ($notes) {
         <Grid x:Name="pgHealth" Visibility="Collapsed">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
           <WrapPanel Grid.Row="1" Margin="0,0,0,10">
-            <Button x:Name="btnBattery"   Style="{StaticResource Action}" Content="Battery and Capacity"/>
-            <Button x:Name="btnHardware"  Style="{StaticResource Action}" Content="Hardware"/>
-            <Button x:Name="btnGpu"       Style="{StaticResource Action}" Content="GPU"/>
-            <Button x:Name="btnDiskHealth" Style="{StaticResource Action}" Content="Disk Health (SMART)"/>
-            <Button x:Name="btnProblemDev" Style="{StaticResource Action}" Content="Problem Devices"/>
-            <Button x:Name="btnCrashHist"  Style="{StaticResource Action}" Content="Crash History"/>
-            <Button x:Name="btnPowerPlan" Style="{StaticResource Ghost}"  Content="Power Plan"/>
-            <Button x:Name="btnEnvVars"   Style="{StaticResource Ghost}"  Content="Env Vars"/>
-            <Button x:Name="btnTopProc"   Style="{StaticResource Ghost}"  Content="Top Processes"/>
-            <Button x:Name="btnSoftware"  Style="{StaticResource Ghost}"  Content="Installed Software"/>
+            <Button x:Name="btnBattery"   Style="{StaticResource Action}" Content="Battery and Capacity" ToolTip="Charge, design vs full-charge capacity, health and wear %. powercfg fallback needs admin."/>
+            <Button x:Name="btnHardware"  Style="{StaticResource Action}" Content="Hardware" ToolTip="Model, serial, CPU, RAM, BIOS."/>
+            <Button x:Name="btnGpu"       Style="{StaticResource Action}" Content="GPU" ToolTip="Video adapters: name, driver, VRAM, resolution."/>
+            <Button x:Name="btnDiskHealth" Style="{StaticResource Action}" Content="Disk Health (SMART)" ToolTip="SMART predictive-failure status per physical disk."/>
+            <Button x:Name="btnProblemDev" Style="{StaticResource Action}" Content="Problem Devices" ToolTip="Devices reporting driver errors (Device Manager yellow-bang list)."/>
+            <Button x:Name="btnCrashHist"  Style="{StaticResource Action}" Content="Crash History" ToolTip="Recent BSOD / critical and application-crash events."/>
+            <Button x:Name="btnPowerPlan" Style="{StaticResource Ghost}"  Content="Power Plan" ToolTip="View and switch the active Windows power plan. Personal only (policy-managed on Enterprise)."/>
+            <Button x:Name="btnEnvVars"   Style="{StaticResource Ghost}"  Content="Env Vars" ToolTip="View user and system environment variables. Personal only."/>
+            <Button x:Name="btnTopProc"   Style="{StaticResource Ghost}"  Content="Top Processes" ToolTip="Top processes by CPU and memory."/>
+            <Button x:Name="btnSoftware"  Style="{StaticResource Ghost}"  Content="Installed Software" ToolTip="Installed software with version and publisher."/>
             <TextBlock Text="Filter:" VerticalAlignment="Center" Margin="14,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
             <TextBox x:Name="healthFilter" Width="200" Height="30" VerticalContentAlignment="Center"
                      ToolTip="Filters the rows of the list views (software, processes, env vars, GPU, disk, devices, crashes)."/>
@@ -796,10 +841,10 @@ function Build-ReportData ($notes) {
           <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">
             <TextBlock Text="Filter:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
             <TextBox x:Name="svcFilter" Width="200" Height="30" VerticalContentAlignment="Center"/>
-            <Button x:Name="btnSvcRefresh" Style="{StaticResource Ghost}"  Content="Load" Margin="10,0,8,0"/>
-            <Button x:Name="btnSvcStart"   Style="{StaticResource Action}" Content="Start"/>
-            <Button x:Name="btnSvcStop"    Style="{StaticResource Action}" Content="Stop"/>
-            <Button x:Name="btnSvcRestart" Style="{StaticResource Action}" Content="Restart"/>
+            <Button x:Name="btnSvcRefresh" Style="{StaticResource Ghost}"  Content="Load" Margin="10,0,8,0" ToolTip="Load or reload the services list."/>
+            <Button x:Name="btnSvcStart"   Style="{StaticResource Action}" Content="Start" ToolTip="Start the selected service (asks for confirmation)."/>
+            <Button x:Name="btnSvcStop"    Style="{StaticResource Action}" Content="Stop" ToolTip="Stop the selected service (asks for confirmation)."/>
+            <Button x:Name="btnSvcRestart" Style="{StaticResource Action}" Content="Restart" ToolTip="Restart the selected service (asks for confirmation)."/>
           </StackPanel>
           <DataGrid Grid.Row="2" x:Name="svcGrid"/>
         </Grid>
@@ -812,8 +857,8 @@ function Build-ReportData ($notes) {
           <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,28,0,10">
             <TextBlock Text="Filter:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
             <TextBox x:Name="appsFilter" Width="220" Height="30" VerticalContentAlignment="Center"/>
-            <Button x:Name="btnAppsLoad"   Style="{StaticResource Ghost}"  Content="Load" Margin="10,0,8,0"/>
-            <Button x:Name="btnAppsRemove" Style="{StaticResource Danger}" Content="Remove Selected"/>
+            <Button x:Name="btnAppsLoad"   Style="{StaticResource Ghost}"  Content="Load" Margin="10,0,8,0" ToolTip="List installed Store / UWP (AppX) packages."/>
+            <Button x:Name="btnAppsRemove" Style="{StaticResource Danger}" Content="Remove Selected" ToolTip="Remove the selected Store/UWP apps for the current user (debloat; asks for confirmation). Personal only."/>
             <TextBlock x:Name="appsCount" VerticalAlignment="Center" Margin="12,0,0,0" Foreground="{DynamicResource TextMuted}" FontSize="12"/>
           </StackPanel>
           <DataGrid Grid.Row="2" x:Name="appsGrid" AutoGenerateColumns="False" SelectionMode="Extended">
@@ -830,11 +875,11 @@ function Build-ReportData ($notes) {
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
           <TextBlock Grid.Row="1" x:Name="printerSpool" Margin="0,0,0,10" FontSize="13" Foreground="{DynamicResource TextPrimary}"/>
           <WrapPanel Grid.Row="2" Margin="0,0,0,10">
-            <Button x:Name="btnPrintersLoad" Style="{StaticResource Action}" Content="Load Printers"/>
-            <Button x:Name="btnPrintQueue"   Style="{StaticResource Action}" Content="Print Queue"/>
-            <Button x:Name="btnTestPage"     Style="{StaticResource Ghost}"  Content="Print Test Page"/>
-            <Button x:Name="btnRestartSpool" Style="{StaticResource Action}" Content="Restart Spooler"/>
-            <Button x:Name="btnClearJobs"    Style="{StaticResource Danger}" Content="Clear Stuck Jobs"/>
+            <Button x:Name="btnPrintersLoad" Style="{StaticResource Action}" Content="Load Printers" ToolTip="List printers with default flag and status."/>
+            <Button x:Name="btnPrintQueue"   Style="{StaticResource Action}" Content="Print Queue" ToolTip="Jobs waiting in the selected printer's queue."/>
+            <Button x:Name="btnTestPage"     Style="{StaticResource Ghost}"  Content="Print Test Page" ToolTip="Send a Windows test page to the selected printer."/>
+            <Button x:Name="btnRestartSpool" Style="{StaticResource Action}" Content="Restart Spooler" ToolTip="Restart the Print Spooler service (asks for confirmation)."/>
+            <Button x:Name="btnClearJobs"    Style="{StaticResource Danger}" Content="Clear Stuck Jobs" ToolTip="Stop the spooler, delete every queued job, start it again (asks for confirmation)."/>
           </WrapPanel>
           <DataGrid Grid.Row="3" x:Name="printerGrid"/>
         </Grid>
@@ -851,7 +896,7 @@ function Build-ReportData ($notes) {
               <ComboBoxItem Content="BSOD / critical (41,1001)"/>
               <ComboBoxItem Content="Application crashes (1000)"/>
             </ComboBox>
-            <Button x:Name="btnLogLoad" Style="{StaticResource Action}" Content="Load" Margin="10,0,16,0"/>
+            <Button x:Name="btnLogLoad" Style="{StaticResource Action}" Content="Load" Margin="10,0,16,0" ToolTip="Load the selected event-log preset into the grid. Failed logins need admin."/>
             <TextBlock Text="Filter:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
             <TextBox x:Name="logFilter" Width="240" Height="30" VerticalContentAlignment="Center"/>
             <TextBlock x:Name="logCount" VerticalAlignment="Center" Margin="12,0,0,0" Foreground="{DynamicResource TextMuted}" FontSize="12"/>
@@ -864,13 +909,15 @@ function Build-ReportData ($notes) {
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
           <TextBlock Grid.Row="1" x:Name="repairAdminWarn" Margin="0,0,0,10" FontSize="12"/>
           <WrapPanel Grid.Row="2" Margin="0,0,0,10">
-            <Button x:Name="btnSfc"        Style="{StaticResource Action}" Content="SFC /scannow"/>
-            <Button x:Name="btnDismCheck"  Style="{StaticResource Action}" Content="DISM CheckHealth"/>
-            <Button x:Name="btnDismScan"   Style="{StaticResource Action}" Content="DISM ScanHealth"/>
-            <Button x:Name="btnDismRestore" Style="{StaticResource Danger}" Content="DISM RestoreHealth"/>
-            <Button x:Name="btnTcpReset"   Style="{StaticResource Ghost}"  Content="Reset TCP/IP"/>
-            <Button x:Name="btnWinsock"    Style="{StaticResource Ghost}"  Content="Reset Winsock"/>
-            <Button x:Name="btnLicense"    Style="{StaticResource Ghost}"  Content="License Status"/>
+            <Button x:Name="btnSfc"        Style="{StaticResource Action}" Content="SFC /scannow" ToolTip="System File Checker: scans and repairs protected system files. Needs admin; 5-15 min."/>
+            <Button x:Name="btnDismCheck"  Style="{StaticResource Action}" Content="DISM CheckHealth" ToolTip="Quick component-store corruption flag check. Needs admin; seconds."/>
+            <Button x:Name="btnDismScan"   Style="{StaticResource Action}" Content="DISM ScanHealth" ToolTip="Deeper component-store scan (detect only). Needs admin; several minutes."/>
+            <Button x:Name="btnDismRestore" Style="{StaticResource Danger}" Content="DISM RestoreHealth" ToolTip="Repairs the component store; may download from Windows Update. Needs admin; 10-30 min (asks for confirmation)."/>
+            <Button x:Name="btnChkdsk"     Style="{StaticResource Action}" Content="chkdsk (scan)"
+                    ToolTip="Read-only chkdsk scan of the system drive - reports problems, fixes nothing, schedules no reboot. Needs admin; a few minutes."/>
+            <Button x:Name="btnTcpReset"   Style="{StaticResource Danger}" Content="Reset TCP/IP" ToolTip="netsh int ip reset - rebuilds the TCP/IP stack. Needs admin and a reboot (asks for confirmation)."/>
+            <Button x:Name="btnWinsock"    Style="{StaticResource Danger}" Content="Reset Winsock" ToolTip="netsh winsock reset - clears the Winsock catalog. Needs admin and a reboot (asks for confirmation)."/>
+            <Button x:Name="btnLicense"    Style="{StaticResource Ghost}"  Content="License Status" ToolTip="Windows activation and license status (slmgr /xpr)."/>
           </WrapPanel>
           <TextBox Grid.Row="3" x:Name="repairOut" FontFamily="Consolas" FontSize="12" IsReadOnly="True"
                    VerticalScrollBarVisibility="Auto" Background="#0B0F19" Foreground="#D1FAE5" Padding="10"/>
@@ -891,9 +938,9 @@ function Build-ReportData ($notes) {
             <CheckBox x:Name="ckRecycle"  Content="Empty Recycle Bin" Margin="0,3"/>
           </StackPanel>
           <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,0,0,10">
-            <Button x:Name="btnCalcSizes" Style="{StaticResource Ghost}"  Content="Calculate Sizes"/>
-            <Button x:Name="btnClean"     Style="{StaticResource Danger}" Content="Clean Selected"/>
-            <Button x:Name="btnCleanmgr"  Style="{StaticResource Ghost}"  Content="Windows Disk Cleanup"/>
+            <Button x:Name="btnCalcSizes" Style="{StaticResource Ghost}"  Content="Calculate Sizes" ToolTip="Measure how much space each ticked category would free. Read-only."/>
+            <Button x:Name="btnClean"     Style="{StaticResource Danger}" Content="Clean Selected" ToolTip="Delete the ticked categories and report files removed / MB freed (asks for confirmation)."/>
+            <Button x:Name="btnCleanmgr"  Style="{StaticResource Ghost}"  Content="Windows Disk Cleanup" ToolTip="Open the built-in Windows Disk Cleanup tool (cleanmgr)."/>
           </StackPanel>
           <TextBox Grid.Row="3" x:Name="cleanOut" FontFamily="Consolas" FontSize="12" IsReadOnly="True"
                    VerticalScrollBarVisibility="Auto" Background="#0B0F19" Foreground="#FEF3C7" Padding="10"/>
@@ -909,10 +956,10 @@ function Build-ReportData ($notes) {
             <RowDefinition Height="*"/>
           </Grid.RowDefinitions>
           <WrapPanel Grid.Row="1" Margin="0,0,0,10">
-            <Button x:Name="btnTriage"   Style="{StaticResource Action}" Content="Run Slowness Triage"/>
-            <Button x:Name="btnQuickOpt" Style="{StaticResource Danger}" Content="Quick Optimize (clean caches)"/>
-            <Button x:Name="btnRestartExplorer" Style="{StaticResource Ghost}" Content="Restart Explorer"/>
-            <Button x:Name="btnFlushDns2" Style="{StaticResource Ghost}" Content="Flush DNS"/>
+            <Button x:Name="btnTriage"   Style="{StaticResource Action}" Content="Run Slowness Triage" ToolTip="Read-only checklist for slow-device tickets: RAM, disk, uptime, pending reboot, startup count, disk health, reclaimable space - each OK / WARN / FAIL."/>
+            <Button x:Name="btnQuickOpt" Style="{StaticResource Danger}" Content="Quick Optimize (clean caches)" ToolTip="One-click safe cleanup (temp, WU cache, thumbnails, prefetch, recycle bin) plus DNS flush (asks for confirmation)."/>
+            <Button x:Name="btnRestartExplorer" Style="{StaticResource Ghost}" Content="Restart Explorer" ToolTip="Restart Windows Explorer (explorer.exe) - fixes a hung taskbar / shell. Personal only."/>
+            <Button x:Name="btnFlushDns2" Style="{StaticResource Ghost}" Content="Flush DNS" ToolTip="Clear the DNS resolver cache (ipconfig /flushdns)."/>
           </WrapPanel>
           <TextBox Grid.Row="2" x:Name="optimizeOut" FontFamily="Consolas" FontSize="12" IsReadOnly="True"
                    VerticalScrollBarVisibility="Auto" Background="#0B0F19" Foreground="#D1FAE5" Padding="10" Margin="0,0,0,14"/>
@@ -921,9 +968,9 @@ function Build-ReportData ($notes) {
                        Foreground="{DynamicResource TextPrimary}" FontWeight="SemiBold" FontSize="15"/>
             <TextBox x:Name="startupFilter" DockPanel.Dock="Left" Width="180" Height="28" Margin="14,0,0,0"
                      VerticalContentAlignment="Center" ToolTip="Filter startup entries by name, location or command."/>
-            <Button x:Name="btnStartupEnable"  Style="{StaticResource Ghost}"  Content="Enable Selected"  DockPanel.Dock="Right"/>
-            <Button x:Name="btnStartupDisable" Style="{StaticResource Action}" Content="Disable Selected" DockPanel.Dock="Right"/>
-            <Button x:Name="btnStartupLoad"    Style="{StaticResource Ghost}"  Content="Load"             DockPanel.Dock="Right"/>
+            <Button x:Name="btnStartupEnable"  Style="{StaticResource Ghost}"  Content="Enable Selected"  DockPanel.Dock="Right" ToolTip="Re-enable the selected startup entries."/>
+            <Button x:Name="btnStartupDisable" Style="{StaticResource Action}" Content="Disable Selected" DockPanel.Dock="Right" ToolTip="Disable the selected startup entries - reversible (Task Manager's mechanism). HKLM entries need admin."/>
+            <Button x:Name="btnStartupLoad"    Style="{StaticResource Ghost}"  Content="Load"             DockPanel.Dock="Right" ToolTip="Load all auto-start entries (Run keys and Startup folders)."/>
           </DockPanel>
           <DataGrid Grid.Row="4" x:Name="startupGrid" AutoGenerateColumns="False" SelectionMode="Extended">
             <DataGrid.Columns>
@@ -942,11 +989,11 @@ function Build-ReportData ($notes) {
             <TextBox x:Name="txtNotes" Height="64" TextWrapping="Wrap" AcceptsReturn="True"
                      VerticalScrollBarVisibility="Auto" Margin="0,0,0,10"/>
             <WrapPanel Margin="0,0,0,10">
-              <Button x:Name="btnCollect"     Style="{StaticResource Action}" Content="Collect Full Diagnostics"/>
-              <Button x:Name="btnGenReport"   Style="{StaticResource Action}" Content="Generate HTML Report"/>
-              <Button x:Name="btnCopySummary" Style="{StaticResource Action}" Content="Copy Summary to Clipboard"/>
-              <Button x:Name="btnBaseline"    Style="{StaticResource Ghost}"  Content="Capture Baseline"/>
-              <Button x:Name="btnCompare"     Style="{StaticResource Ghost}"  Content="Compare Now"/>
+              <Button x:Name="btnCollect"     Style="{StaticResource Action}" Content="Collect Full Diagnostics" ToolTip="Gather the full snapshot: system, disk health, updates, crashes, etc."/>
+              <Button x:Name="btnGenReport"   Style="{StaticResource Action}" Content="Generate HTML Report" ToolTip="Build the styled HTML report on the Desktop and open it in the browser."/>
+              <Button x:Name="btnCopySummary" Style="{StaticResource Action}" Content="Copy Summary to Clipboard" ToolTip="Copy a plain-text, ticket-ready summary of the collected diagnostics."/>
+              <Button x:Name="btnBaseline"    Style="{StaticResource Ghost}"  Content="Capture Baseline" ToolTip="Snapshot disk, RAM, processes, services, temp size and reboot state - for a before/after comparison."/>
+              <Button x:Name="btnCompare"     Style="{StaticResource Ghost}"  Content="Compare Now" ToolTip="Compare the current state against the captured baseline - proof the fix worked."/>
             </WrapPanel>
             <TextBox x:Name="reportOut" Height="280" FontFamily="Consolas" FontSize="12" IsReadOnly="True"
                      VerticalScrollBarVisibility="Auto" Background="#0B0F19" Foreground="#E0E7FF" Padding="10"/>
@@ -1215,7 +1262,14 @@ function Invoke-LongOp {
         $script:jobBox.ScrollToEnd()
         if ($script:jobHandle.IsCompleted) {
             $script:jobTimer.Stop()
-            try { $script:jobPs.EndInvoke($script:jobHandle) } catch {}
+            $jobErr = $null
+            try { $script:jobPs.EndInvoke($script:jobHandle) } catch { $jobErr = $_.Exception.Message }
+            # Surface anything the background command wrote to its error stream (native
+            # stderr / cmdlet terminating errors) so a failed op never shows a bare "complete".
+            if ($script:jobPs.Streams.Error.Count) {
+                foreach ($e in $script:jobPs.Streams.Error) { Add-JobLine "ERROR: $($e.ToString())" }
+            }
+            if ($jobErr) { Add-JobLine "ERROR: $jobErr" }
             $script:jobPs.Dispose(); $script:jobRs.Close()
             $script:jobPs = $null
             $script:jobBox.AppendText("=== $($script:jobLabel) complete ===`r`n`r`n")
@@ -1276,6 +1330,28 @@ function Invoke-LongOp {
 (& $ctl "btnFlush").Add_Click({
     $o = & $ctl "netOut"
     $o.AppendText("`r`n=== Flush DNS ===`r`n"); $o.AppendText((ipconfig /flushdns | Out-String)); $o.ScrollToEnd()
+})
+(& $ctl "btnPathping").Add_Click({
+    $t = (& $ctl "netTarget").Text.Trim(); $o = & $ctl "netOut"
+    if (-not (Test-NetTarget $t)) { Set-Status "Invalid target - use a host name or IP (letters, digits, . : -)"; return }
+    Invoke-LongOp -Command "pathping $t" -OutBox $o -Label "Pathping $t"
+})
+(& $ctl "btnPortTest").Add_Click({
+    $t = (& $ctl "netTarget").Text.Trim(); $o = & $ctl "netOut"
+    if (-not (Test-NetTarget $t)) { Set-Status "Invalid target - use a host name or IP (letters, digits, . : -)"; return }
+    $p = ConvertTo-PortNumber (& $ctl "netPort").Text
+    if ($null -eq $p) { Set-Status "Port must be a whole number 1-65535"; return }
+    # $t is Test-NetTarget-validated and $p is a validated integer - no free text reaches the command.
+    Invoke-LongOp -Command "Test-NetConnection -ComputerName $t -Port $p -WarningAction SilentlyContinue | Format-List ComputerName, RemoteAddress, RemotePort, PingSucceeded, TcpTestSucceeded | Out-String" `
+        -OutBox $o -Label "Port test $t port $p"
+})
+(& $ctl "btnArp").Add_Click({
+    $o = & $ctl "netOut"
+    $o.AppendText("`r`n=== ARP cache ===`r`n"); $o.AppendText((arp -a | Out-String)); $o.ScrollToEnd()
+})
+(& $ctl "btnRoute").Add_Click({
+    $o = & $ctl "netOut"
+    $o.AppendText("`r`n=== Routing table ===`r`n"); $o.AppendText((route print | Out-String)); $o.ScrollToEnd()
 })
 (& $ctl "btnWifiPw").Add_Click({
     Set-Status "Reading saved WiFi profiles..."
@@ -1594,6 +1670,8 @@ $repairOps = @(
     @{ Btn='btnDismCheck';  Cmd='DISM /Online /Cleanup-Image /CheckHealth';  Label='DISM CheckHealth';  Confirm=$null }
     @{ Btn='btnDismScan';   Cmd='DISM /Online /Cleanup-Image /ScanHealth';   Label='DISM ScanHealth';   Confirm=$null }
     @{ Btn='btnDismRestore';Cmd='DISM /Online /Cleanup-Image /RestoreHealth';Label='DISM RestoreHealth';Confirm='Run DISM /RestoreHealth? Takes 10-30 min and needs internet.' }
+    # read-only scan: no /f or /r, so it reports problems without locking the volume or scheduling a reboot
+    @{ Btn='btnChkdsk';     Cmd='chkdsk $env:SystemDrive';                   Label='chkdsk (read-only scan)'; Confirm=$null }
     @{ Btn='btnTcpReset';   Cmd='netsh int ip reset';                        Label='Reset TCP/IP';      Confirm='Reset TCP/IP stack? Reboot recommended after.' }
     @{ Btn='btnWinsock';    Cmd='netsh winsock reset';                       Label='Reset Winsock';     Confirm='Reset Winsock catalog? Reboot recommended after.' }
     @{ Btn='btnLicense';    Cmd="cscript //Nologo `"$env:SystemRoot\System32\slmgr.vbs`" /xpr"; Label='License Status'; Confirm=$null }

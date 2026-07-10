@@ -38,6 +38,35 @@ Intune/Autopilot-managed devices**.
   `package.ps1` bundles them. No inline `Add-Type -TypeDefinition` (CLM claim holds). No Defender
   config writes; BitLocker read-only; every destructive op confirm-gated.
 
+## [Personal GUI v1.3] - 2026-07-10  (port of the v4.13/v4.14 Enterprise polish)
+
+Brings the Personal GUI up to the Enterprise polish level. Personal-inapplicable items
+(Reliability Monitor move, Quick Assist/msra removal, klist/cmdkey/quser) were skipped -
+Personal never had them and targets unmanaged home devices.
+
+### Added
+- `[Personal GUI]` **Hover tooltips on every control** (72 buttons + the target/port inputs)
+  and the **themed ToolTip style** (dark/light card via DynamicResource, rounded, wraps at
+  340px; 400ms delay / 20s duration). Ported from Enterprise v4.13.
+- `[Personal GUI]` **Network depth**: **Pathping** (per-hop latency + loss), **Port Test**
+  (`Test-NetConnection` on a validated target + new **Port** box, uses the lib's
+  `ConvertTo-PortNumber`), **ARP** (`arp -a`) and **Routes** (`route print`). Ported from v4.14.
+- `[Personal GUI]` **chkdsk (read-only scan)** added to System Repair via the repair map.
+
+### Changed
+- `[Personal GUI]` **Reset TCP/IP + Reset Winsock restyled Ghost -> Danger** (destructive-look
+  consistency with the DISM/cleanup buttons).
+
+### Fixed
+- `[Personal GUI]` **`Invoke-LongOp` no longer swallows background-command errors** (same fix as
+  Enterprise v5.0): drains `$ps.Streams.Error` + the `EndInvoke` exception into the output box.
+
+### Verified
+- Parse clean; XamlReader load; 72/72 buttons carry a ToolTip; ASCII-only source; live UIA
+  click-through of the new ARP / Routes / Port Test controls (netOut confirms output);
+  `ConvertTo-PortNumber` resolves via the shared lib. (Personal has no headless renderer tests
+  of its own; the 60-assertion suite covers the shared `itmt-lib.ps1` both editions use.)
+
 ## [Enterprise GUI v4.14] - 2026-07-09  (network + identity depth)
 
 ### Added
