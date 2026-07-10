@@ -6,6 +6,72 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Enterprise GUI v5.3] / [Personal GUI v1.4] - 2026-07-11  (UI & color-consistency pass)
+
+Full appearance/color audit of both WPF GUIs - color semantics traced from code, checked
+against WinUI severity conventions (Success/Caution/Critical/Neutral) and WCAG contrast -
+then applied as one pass across both editions.
+
+### Changed
+- **Toolbars categorized into labeled rows** on the button-heavy tabs (both editions):
+  a muted caption column groups each tab's buttons by function instead of one mixed
+  wrap of 8-16 buttons. Network: TARGET / TEST / INSPECT / FIX (Personal: TOOLS);
+  System Health: HARDWARE / STABILITY / SOFTWARE / PERIPHERALS / FILTER (Personal:
+  DIAGNOSE / SYSTEM / FILTER); Device & Compliance: COMPLIANCE / POLICY / IDENTITY;
+  System Repair: CHECK / REPAIR / RESET (rows align with the safety model - CHECK is
+  read-only, RESET needs a reboot); Report: TICKET / VERIFY. Small single-purpose
+  toolbars (Services, Printers, Logs, Cleanup, Optimize) stay one row. No handler or
+  x:Name changes - pure layout.
+- **One palette, one home.** `$script:THEMES` (dark + light), `Get-PillColors` and
+  `Get-LevelColor` moved from each GUI into `itmt-lib.ps1` - one unit-tested source for
+  both editions. Deleted the per-edition duplicates (incl. Personal's duplicate
+  `Get-MetricLevel`), the dead `$script:THEME` hash and `CardHeader` keys, the never-
+  referenced XAML `Accent2`/`Crit` brushes and the unused `H1` style.
+- **Light-theme status colors darkened for WCAG.** Pill foregrounds ok/warn/muted
+  `#2D9D78/#B7791F/#6B7280` -> `#1B7A56/#8F5E13/#5F6774` (all >=4.5:1 on their pill
+  tints); progress bars are now theme-aware via `BarOk/BarWarn/BarCrit` tokens (light
+  bars `#1B7A56/#A66E0A/#C0392B`, >=3:1 on the light track). Dark theme unchanged.
+- **Button fills darkened so 13px white text passes 4.5:1**: Action `#4F8EF7` ->
+  `BtnPrimary #3565D6` (5.3:1); Danger `#D45B53` -> `BtnDanger #C0392B` (5.4:1). Chrome
+  accents (logo, active-nav highlight) stay `#4F8EF7`, and "danger action" is now a
+  separate token from "critical status". Sidebar section labels `#5A6172` -> `#7A8296`.
+- **Consoles tokenized** (`ConsoleBg #0B0F19` / `ConsoleFg #E0E7FF`): every output box
+  shares one deliberate terminal-dark look in both themes. Previously three arbitrary
+  per-tab tints (mint/periwinkle/cream) - Cleanup's cream text read like a warning.
+- `[Enterprise GUI]` **BitLocker renders as KV cards with status pills** (Protection
+  Off/Suspended = crit, encrypting <100% = warn) instead of an uncolored grid - an
+  unprotected volume is now as loud as Secure Boot Off.
+- **Sidebar dot is a real health beacon**: green = all clear, amber = reboot pending,
+  refreshed with the dashboard (tooltip says why). It was unconditionally green.
+- `[Enterprise GUI]` **Repair banner demoted to muted informational text** - it is
+  constant ("always admin" since v5.2), so it no longer wears the ok-green status
+  color. Personal keeps its conditional green/red line, now via theme tokens.
+- Spooler status line (both) and Personal's repair banner use theme pill tokens instead
+  of hardcoded hexes (the old `#C0392B` was the light-theme red - 3.5:1 in dark mode).
+
+### Fixed
+- **Triage and Dashboard RAM thresholds unified**: Slowness Triage said FAIL >85% while
+  the Dashboard bar said crit >=90%; triage now maps `Get-MetricLevel 'ram'` (70/90).
+  The triage disk check's free-GB axis is kept deliberately and documented in-code.
+- **Report tab stretches with the window** (both editions): the output box was a fixed
+  280px inside a StackPanel; the page is now a Grid with a `*` row like every other tab.
+
+### Removed
+- Dead Row-0 definitions in every page grid (leftover title rows). Services/Logs (and
+  Personal Apps) toolbars are WrapPanels like the other tabs; network input margins
+  normalized to the 8px gutter; type ramp documented in the token block (10 -> 10.5,
+  11.5 -> 12); stale "startup list" mention dropped from the Enterprise Refresh tooltip.
+
+### Verified
+- All 6 `.ps1` parse clean; **68/68 tests** (8 new palette assertions); both editions'
+  XAML loads headlessly (11/11 pages each; new tokens resolve; dead tokens gone); live
+  UIA smoke of the Personal GUI - nav, Repair banner, Report layout, spooler line, and
+  a dark -> light -> dark theme toggle (exercises the lib palette + dot refresh at
+  runtime) with no error dialog. Enterprise's UAC launch still needs one interactive run.
+- Contrast measured (WCAG 1.4.3): every status text/pill pair >=4.5:1 in both themes,
+  bars >=3:1. One deliberate divergence, documented in the palette legend: pending
+  reboot stays crit-red (Windows Update shows amber) because it is the #1 SD remediation.
+
 ## [Enterprise GUI v5.0] - 2026-07-10  (Windows-only; managed-device scope tightening)
 
 Pre-v5 end-to-end review gate. Target environment locked to **Windows Enterprise on

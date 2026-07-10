@@ -15,7 +15,7 @@ windows/
   itmt-ent-xaml.ps1          Enterprise window definition (XAML only, no logic)
   itmt-ent-data.ps1          Enterprise data-gathering functions (pure reads; no WPF)
   itmt-ent-handlers.ps1      Enterprise event wiring + tab-local helpers
-  itmt-lib.ps1               Shared pure-renderer library (dot-sourced by both GUIs)
+  itmt-lib.ps1               Shared pure-renderer library + UI palette/level mappers (dot-sourced by both GUIs)
   ITMT-Personal-GUI (Admin).bat     One-click elevated launcher (personal)
   ITMT-Enterprise-GUI (Admin).bat   One-click elevated launcher (enterprise)
 tools/
@@ -25,7 +25,7 @@ tools/
 build/
   package.ps1                Per-edition self-contained zip builder (bundles the ent-* modules)
 tests/
-  run-tests.ps1              Dependency-free renderer test runner (60 assertions)
+  run-tests.ps1              Dependency-free renderer test runner (68 assertions)
 ```
 
 Windows-only (WPF GUIs); the console TUIs and the Linux bash CLIs were both retired. No headless option — the GUIs require a desktop session.
@@ -63,7 +63,7 @@ $D schema:
   Battery       — Get-BatteryInfo (or $null)
   Enrollment    — Get-EnrollmentInfo (or $null)
   PendingReboot — Get-PendingReboot (or $null)
-  Diag          — Collect-FullDiagnostics ordered hashtable (or $null)
+  Diag          — Get-FullDiagnostics ordered hashtable (or $null)
   Cleanup       — array of cleanup-stat objects
   Ticket        — string
   Notes         — string
@@ -74,6 +74,18 @@ $D schema:
 The GUI dot-sources `itmt-lib.ps1` and assembles `$D` via `Build-ReportData` before calling `New-ItmtHtmlReport`.
 
 **Keep the library pure.** Any new report section: add the data field to `$D`, collect it in `Build-ReportData`, render it in `New-ItmtHtmlReport`. Never query live data inside the library.
+
+### UI palette (v5.3 - also in `itmt-lib.ps1`)
+`$script:THEMES` (Dark/Light) plus the mappers `Get-PillColors` / `Get-LevelColor` /
+`Get-MetricLevel` are the **single source of status colors for both editions** — don't
+re-add per-edition palettes. Levels: `ok` / `warn` / `crit` / `mut` (informational).
+Rules that look odd but are deliberate:
+- Light-theme foregrounds/bars are darker than the dark-theme ones (WCAG 4.5:1 text,
+  3:1 bars on the light tints) — don't "unify" them with the dark hexes.
+- Pending reboot is `crit` (red), diverging from Windows Update's amber — it's the #1
+  SD remediation (legend comment in the lib).
+- Consoles are terminal-dark in both themes by design (`ConsoleBg`/`ConsoleFg` XAML
+  tokens); `BtnPrimary`/`BtnDanger` button fills are darker than `Accent` for contrast.
 
 ### Admin paths
 The following require elevation — always check `Test-IsAdmin` and show a warning if unelevated rather than crashing:
@@ -107,7 +119,7 @@ Use `_enc` from `itmt-lib.ps1` for any user-visible strings in the report — ne
 
 Editions version independently. CHANGELOG entries are tagged: `[Personal GUI]` `[Enterprise GUI]`
 
-Current versions: Enterprise GUI v5.0 · Personal GUI v1.2
+Current versions: Enterprise GUI v5.3 · Personal GUI v1.4
 
 ## What NOT to do
 

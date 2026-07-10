@@ -538,9 +538,13 @@ function Get-SlownessTriage {
     $r = @()
     $s    = Get-SystemSummary
     $disk = Get-DiskInfo | Where-Object Drive -eq C | Select-Object -First 1
-    $ramR = if ($s.RamPct -gt 85) {'FAIL'} elseif ($s.RamPct -gt 70) {'WARN'} else {'OK'}
+    # Same thresholds as the Dashboard RAM bar (Get-MetricLevel: warn >=70, crit >=90) -
+    # the two views must never disagree about the same metric.
+    $ramR = @{ crit='FAIL'; warn='WARN'; ok='OK' }[(Get-MetricLevel $s.RamPct 'ram')]
     $r += [PSCustomObject]@{ Check='RAM pressure'; Result=$ramR; Detail="$($s.RamUsed)/$($s.RamTotal) GB ($($s.RamPct)%)" }
     if ($disk) {
+        # Deliberately absolute free-GB, not the Dashboard's used-% axis: for "can this
+        # device breathe" triage, GB of headroom is the truthful signal on large drives.
         $dR = if ($disk.'Free(GB)' -lt 10) {'FAIL'} elseif ($disk.'Free(GB)' -lt 25) {'WARN'} else {'OK'}
         $r += [PSCustomObject]@{ Check='Free disk (C:)'; Result=$dR; Detail="$($disk.'Free(GB)') GB free ($($disk.'Used%')% used)" }
     }

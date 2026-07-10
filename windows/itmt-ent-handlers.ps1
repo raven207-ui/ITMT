@@ -11,15 +11,17 @@
 (& $ctl "navServices").Add_Click({ Show-Page "Services" })
 (& $ctl "navPrinters").Add_Click({ Show-Page "Printers"; Update-SpoolerStatus })
 (& $ctl "navLogs").Add_Click({ Show-Page "Logs" })
-(& $ctl "navRepair").Add_Click({
-    Show-Page "Repair"
-    # The app is always elevated (hard admin-only gate), so repair ops are available.
-    $w = & $ctl "repairAdminWarn"
-    $w.Text = "Running as Administrator - repair operations available."; $w.Foreground = "#2D9D78"
-})
+(& $ctl "navRepair").Add_Click({ Show-Page "Repair" })
 (& $ctl "navCleanup").Add_Click({ Show-Page "Cleanup" })
 (& $ctl "navOptimize").Add_Click({ Show-Page "Optimize" })
 (& $ctl "navReport").Add_Click({ Show-Page "Report" })
+
+# Repair banner: a constant informational line (the app is always elevated - the
+# v5.2 hard gate), so it uses muted text rather than a status color. Set once;
+# SetResourceReference keeps it tracking theme switches.
+$repairBanner = & $ctl "repairAdminWarn"
+$repairBanner.Text = "All repair operations available (running as Administrator)."
+$repairBanner.SetResourceReference([System.Windows.Controls.TextBlock]::ForegroundProperty, 'TextMuted')
 
 # ------ wire: dashboard ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
@@ -292,9 +294,22 @@ function Show-DeviceKv ($cards)  { Show-KvCards 'device' $cards }
     Set-Status "Ready"
 })
 (& $ctl "btnBitlocker").Add_Click({
-    $b = Get-BitLockerInfo
-    if (-not $b) { Show-DeviceText "BitLocker data unavailable - run as Administrator (Get-BitLockerVolume needs elevation)."; return }
-    Show-DeviceGrid $b
+    $b = @(Get-BitLockerInfo)
+    if (-not $b.Count) { Show-DeviceText "BitLocker data unavailable - no readable volumes (BitLocker may not be available on this device)."; return }
+    # KV cards with status pills, so an unprotected volume is as loud as Secure
+    # Boot Off on System Health - the old plain grid hid the compliance signal.
+    $cards = @()
+    foreach ($v in $b) {
+        $c = New-KvCard "BitLocker $($v.Drive)"
+        Add-KvRow $c.Stack "Protection" $v.Protection $(if ("$($v.Protection)" -eq 'On') {'ok'} else {'crit'})
+        $pct = 0.0; [void][double]::TryParse(("$($v.Encryption)" -replace '%',''), [ref]$pct)
+        Add-KvRow $c.Stack "Encryption" $v.Encryption $(if ($pct -ge 100) {'ok'} else {'warn'})
+        Add-KvRow $c.Stack "Volume status" $v.Status $null
+        Add-KvRow $c.Stack "Method" $v.Method $null
+        if ($v.RecoveryKeyId) { Add-KvRow $c.Stack "Recovery key ID" $v.RecoveryKeyId $null }
+        $cards += $c.Card
+    }
+    Show-DeviceKv $cards
 })
 (& $ctl "btnWinUpdate").Add_Click({
     Set-Status "Reading update status..."
@@ -320,6 +335,9 @@ function Show-DeviceKv ($cards)  { Show-KvCards 'device' $cards }
 (& $ctl "btnPendReboot").Add_Click({
     $p = Get-PendingReboot
     $c = New-KvCard "Pending Reboot"
+    # crit, not warn, on purpose: this diverges from Windows Update's amber
+    # "attention needed" - in SD triage a pending reboot is the #1 remediation,
+    # so it gets the strongest color (see the palette legend in itmt-lib.ps1).
     Add-KvRow $c.Stack "Reboot pending" $(if($p.Pending){"YES"}else{"No"}) $(if($p.Pending){'crit'}else{'ok'})
     if ($p.Pending) { foreach ($r in $p.Reasons) { Add-KvRow $c.Stack "Trigger" $r 'warn' } }
     else { Add-KvRow $c.Stack "Flags" "no CBS / WU / file-rename / rename flags set" $null }
@@ -398,9 +416,9 @@ function Selected-Service { $row = (& $ctl "svcGrid").SelectedItem; if ($row) { 
 function Update-SpoolerStatus {
     $svc = Get-Service Spooler -ErrorAction SilentlyContinue
     $lbl = & $ctl "printerSpool"
-    if ($svc -and $svc.Status -eq 'Running') { $lbl.Text = "Print Spooler: Running"; $lbl.Foreground = "#2D9D78" }
-    elseif ($svc) { $lbl.Text = "Print Spooler: $($svc.Status)"; $lbl.Foreground = "#C0392B" }
-    else { $lbl.Text = "Print Spooler: not found"; $lbl.Foreground = "#C0392B" }
+    if ($svc -and $svc.Status -eq 'Running') { $lbl.Text = "Print Spooler: Running"; $lbl.Foreground = $script:T.PillOkFg }
+    elseif ($svc) { $lbl.Text = "Print Spooler: $($svc.Status)"; $lbl.Foreground = $script:T.PillCritFg }
+    else { $lbl.Text = "Print Spooler: not found"; $lbl.Foreground = $script:T.PillCritFg }
 }
 
 (& $ctl "btnPrintersLoad").Add_Click({

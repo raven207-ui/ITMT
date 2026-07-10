@@ -117,6 +117,18 @@ $t2 = New-ItmtTicketSummary $minimal
 Has $t2 '## IT Support Summary' "minimal summary still renders"
 Assert (-not $t2.Contains('Battery:')) "no battery line when no battery"
 
+Write-Host "`nGet-PillColors / Get-LevelColor (shared theme palette)" -ForegroundColor Cyan
+$script:T = $script:THEMES.Dark
+Assert ((Get-PillColors 'ok')[1]   -eq '#4FD08B') "dark ok pill fg"
+Assert ((Get-PillColors 'nope')[0] -eq '#20242E') "unknown level falls back to muted"
+Assert ((Get-LevelColor 'crit')    -eq '#D45B53') "dark crit bar fill"
+$script:T = $script:THEMES.Light
+Assert ((Get-PillColors 'ok')[1]   -eq '#1B7A56') "light ok pill fg (darkened for WCAG 4.5:1)"
+Assert ((Get-PillColors 'warn')[1] -eq '#8F5E13') "light warn pill fg (darkened for WCAG 4.5:1)"
+Assert ((Get-PillColors 'mut')[1]  -eq '#5F6774') "light muted pill fg (darkened for WCAG 4.5:1)"
+Assert ((Get-LevelColor 'warn')    -eq '#A66E0A') "light warn bar fill (3:1 on light track)"
+Assert ((Get-LevelColor 'ok')      -eq '#1B7A56') "light ok bar fill (3:1 on light track)"
+
 # --- result -------------------------------------------------------------------
 Write-Host ""
 $total = $script:pass + $script:fail

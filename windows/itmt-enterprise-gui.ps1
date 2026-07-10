@@ -21,39 +21,13 @@ if (-not (Test-Path $libPath)) {
 }
 . $libPath
 
-$VERSION   = "5.2"
+$VERSION   = "5.3"
 $MODE      = "Enterprise GUI"
 
-# ------ design tokens (shared by GUI + report) --------------------------------
-# Get-MetricLevel (threshold classifier) now lives in itmt-lib.ps1 so it can be
-# unit-tested; it is available here because the lib is dot-sourced above.
-$script:THEME = @{
-    Accent   = '#4F8EF7'
-    Ok       = '#2D9D78'; Warn = '#C08A1E'; Crit = '#D45B53'; Muted = '#6B7280'
-    CardBg   = '#FFFFFF'; CardBorder = '#E6E8EC'; Divider = '#ECEEF1'
-    TextPrim = '#1F2937'; TextMute = '#6B7280'; ContentBg = '#F4F5F7'
-}
-function Get-LevelColor ([string]$level) {
-    switch ($level) { 'crit' {$script:THEME.Crit} 'warn' {$script:THEME.Warn} default {$script:THEME.Ok} }
-}
-
-# ------ light/dark themes (content zone; nav rail stays dark in both) ----------
-$script:THEMES = @{
-    Dark = @{
-        ContentBg='#0E1016'; CardBg='#171A23'; CardBorder='#242938'; CardHeader='#1B1F2A'
-        TextPrimary='#E6E9EF'; TextMuted='#9AA3B5'; Divider='#242938'
-        StatusBg='#0B0D12'; GridBg='#171A23'; GridAltRow='#1B1F2A'; GridLine='#242938'; TrackBg='#0B0D13'
-        PillOkBg='#15291F'; PillOkFg='#4FD08B'; PillWarnBg='#2E2616'; PillWarnFg='#E6B450'
-        PillCritBg='#2E1A18'; PillCritFg='#E8746C'; PillMutBg='#20242E'; PillMutFg='#9AA3B5'
-    }
-    Light = @{
-        ContentBg='#F4F5F7'; CardBg='#FFFFFF'; CardBorder='#E6E8EC'; CardHeader='#FFFFFF'
-        TextPrimary='#1F2937'; TextMuted='#6B7280'; Divider='#ECEEF1'
-        StatusBg='#ECEEF1'; GridBg='#FFFFFF'; GridAltRow='#FAFBFC'; GridLine='#ECEEF1'; TrackBg='#EEF0F3'
-        PillOkBg='#E7F4EE'; PillOkFg='#2D9D78'; PillWarnBg='#FBF3E2'; PillWarnFg='#B7791F'
-        PillCritBg='#FBE9E7'; PillCritFg='#C0392B'; PillMutBg='#EEF0F3'; PillMutFg='#6B7280'
-    }
-}
+# ------ theme state ------------------------------------------------------------
+# The shared palette ($script:THEMES), the level->color mappers (Get-PillColors /
+# Get-LevelColor) and the threshold classifier (Get-MetricLevel) all live in
+# itmt-lib.ps1 - one unit-tested source for both editions (v5.3).
 $script:T         = $script:THEMES.Dark
 $script:ThemeName = 'Dark'
 $script:ThemeFile = Join-Path $env:APPDATA 'ITMT\theme.txt'
@@ -78,15 +52,6 @@ function Apply-Theme ($name) {
     if ((& $ctl "btnTheme")) { (& $ctl "btnTheme").Content = if ($name -eq 'Dark') { 'Light' } else { 'Dark' } }
     # re-render code-built content so cards/pills pick up the new palette
     if ($script:currentPage -eq 'Dashboard') { Refresh-Dashboard }
-}
-
-function Get-PillColors ($level) {
-    switch ("$level") {
-        'ok'   { @($script:T.PillOkBg,   $script:T.PillOkFg) }
-        'warn' { @($script:T.PillWarnBg, $script:T.PillWarnFg) }
-        'crit' { @($script:T.PillCritBg, $script:T.PillCritFg) }
-        default { @($script:T.PillMutBg, $script:T.PillMutFg) }
-    }
 }
 
 # Cleanup results feed the HTML report; log grid cache backs the live filter.
@@ -243,7 +208,7 @@ function Add-StatCard ($title, $value, $subtitle, $pct, $level) {
 
     if ($subtitle) {
         $t3 = New-Object System.Windows.Controls.TextBlock
-        $t3.Text = [string]$subtitle; $t3.FontSize = 11.5; $t3.Foreground = $script:T.TextMuted; $t3.Margin = "0,2,0,0"
+        $t3.Text = [string]$subtitle; $t3.FontSize = 12; $t3.Foreground = $script:T.TextMuted; $t3.Margin = "0,2,0,0"
         $t3.TextTrimming = "CharacterEllipsis"
         $sp.Children.Add($t3) | Out-Null
     }
@@ -292,7 +257,19 @@ function Refresh-Dashboard {
     }
     Add-StatCard "Uptime"       $s.Uptime  "since $($s.LastBoot)"  $null $null
     Add-StatCard "Admin Rights" $(if ($s.IsAdmin){"Yes"}else{"No"})  ""  $null $null
+    Update-SideDot
     Set-Status "Ready"
+}
+
+# Sidebar dot = tiny health beacon (the rail is always dark, so it uses the
+# static Ok/Warn XAML brushes): green = all clear, amber = a reboot is pending.
+# Refreshed with the dashboard; a static always-green dot said nothing.
+function Update-SideDot {
+    $dot = & $ctl "sideDot"
+    if (-not $dot) { return }
+    $pr = Get-PendingReboot
+    if ($pr.Pending) { $dot.Fill = $win.Resources['Warn']; $dot.ToolTip = "Reboot pending: $($pr.Reasons -join ', ')" }
+    else             { $dot.Fill = $win.Resources['Ok'];   $dot.ToolTip = "No reboot pending" }
 }
 
 # ------ key-value cards + pills (info panels) ----------------------------------

@@ -38,6 +38,53 @@ function Get-MetricLevel ([double]$value, [string]$kind) {
     }
 }
 
+# ------ shared UI palette (design tokens - single source for both GUIs) --------
+# Semantic status levels: ok / warn / crit / mut (muted = informational, N/A).
+# Legend (roles aligned to WinUI severity semantics Success/Caution/Critical/Neutral):
+#   ok   - healthy / pass / compliant
+#   warn - degraded, needs attention, not yet failing
+#   crit - failing or blocking, requires action. Includes "reboot pending": a
+#          deliberate divergence from Windows Update's amber - in SD triage a
+#          pending reboot is the #1 remediation, so it gets the strongest color.
+#   mut  - informational / not applicable (e.g. "not domain joined")
+# Light-theme foregrounds/bars are darker than their dark-theme counterparts on
+# purpose: WCAG 4.5:1 (text) / 3:1 (bars) on the tinted light backgrounds - the
+# same reason WinUI's light severity tokens are dark.
+$script:THEMES = @{
+    Dark = @{
+        ContentBg='#0E1016'; CardBg='#171A23'; CardBorder='#242938'
+        TextPrimary='#E6E9EF'; TextMuted='#9AA3B5'; Divider='#242938'
+        StatusBg='#0B0D12'; GridBg='#171A23'; GridAltRow='#1B1F2A'; GridLine='#242938'; TrackBg='#0B0D13'
+        PillOkBg='#15291F'; PillOkFg='#4FD08B'; PillWarnBg='#2E2616'; PillWarnFg='#E6B450'
+        PillCritBg='#2E1A18'; PillCritFg='#E8746C'; PillMutBg='#20242E'; PillMutFg='#9AA3B5'
+        BarOk='#2D9D78'; BarWarn='#C08A1E'; BarCrit='#D45B53'
+    }
+    Light = @{
+        ContentBg='#F4F5F7'; CardBg='#FFFFFF'; CardBorder='#E6E8EC'
+        TextPrimary='#1F2937'; TextMuted='#6B7280'; Divider='#ECEEF1'
+        StatusBg='#ECEEF1'; GridBg='#FFFFFF'; GridAltRow='#FAFBFC'; GridLine='#ECEEF1'; TrackBg='#EEF0F3'
+        PillOkBg='#E7F4EE'; PillOkFg='#1B7A56'; PillWarnBg='#FBF3E2'; PillWarnFg='#8F5E13'
+        PillCritBg='#FBE9E7'; PillCritFg='#C0392B'; PillMutBg='#EEF0F3'; PillMutFg='#5F6774'
+        BarOk='#1B7A56'; BarWarn='#A66E0A'; BarCrit='#C0392B'
+    }
+}
+
+# Map a status level to the active theme's pill (bg, fg) pair. Pure lookup;
+# $script:T is set by the GUI's Apply-Theme (defaults to Dark before that).
+function Get-PillColors ($level) {
+    switch ("$level") {
+        'ok'   { @($script:T.PillOkBg,   $script:T.PillOkFg) }
+        'warn' { @($script:T.PillWarnBg, $script:T.PillWarnFg) }
+        'crit' { @($script:T.PillCritBg, $script:T.PillCritFg) }
+        default { @($script:T.PillMutBg, $script:T.PillMutFg) }
+    }
+}
+
+# Map a status level to the active theme's progress-bar fill.
+function Get-LevelColor ([string]$level) {
+    switch ($level) { 'crit' {$script:T.BarCrit} 'warn' {$script:T.BarWarn} default {$script:T.BarOk} }
+}
+
 # Validate a user-supplied network target (ping/traceroute/DNS). Allows only the
 # characters a hostname, FQDN or IPv4/IPv6 literal can contain - no quotes, spaces
 # or shell metacharacters - so the value can never break out of the command string.
