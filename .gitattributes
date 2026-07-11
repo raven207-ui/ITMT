@@ -3,3 +3,9 @@
 *.ps1  text eol=crlf
 *.bat  text eol=crlf
 *.md   text
+*.html text
+*.css  text
+*.js   text
+
+# Vendored third-party code (reveal.js) - keep out of GitHub language stats
+presentation/vendor/** linguist-vendored
