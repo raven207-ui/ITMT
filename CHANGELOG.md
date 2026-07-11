@@ -6,6 +6,19 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Enterprise GUI v5.5.1] - 2026-07-11  (Handover Bundle scope fix)
+
+### Fixed
+- `[Enterprise GUI]` **Handover Bundle: deferred-scriptblock scope hole.** The bundle's
+  `Dispatcher.BeginInvoke([action]{...})` body referenced the click handler's locals,
+  but PS scriptblocks are not lexical closures - by the time the dispatcher ran the
+  action, the handler's scope was gone. Consequences: the button was never re-enabled
+  (`$btn` resolved to null -> "property 'IsEnabled' cannot be found", seen live), and
+  worse, a typed **Ticket # and Notes were silently dropped** from the bundle
+  (`$ticket`/`$notes` resolved to null). The deferred block now reads the button and
+  both text boxes fresh via the script-scope `$ctl` - no captured locals at all.
+  (An off-thread rewrite of the bundle stays on the roadmap.)
+
 ## [Enterprise GUI v5.5] - 2026-07-11  (Tier 2 backlog: backup health, Wi-Fi report, restart)
 
 The last three Windows-commands backlog items - the Enterprise candidates list is now

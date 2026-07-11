@@ -846,15 +846,18 @@ function Export-HandoverBundle ($ticket, $notes) {
 })
 
 (& $ctl "btnBundle").Add_Click({
-    $btn = & $ctl "btnBundle"; $btn.IsEnabled = $false
-    $ticket = (& $ctl "txtTicket").Text; $notes = (& $ctl "txtNotes").Text
+    (& $ctl "btnBundle").IsEnabled = $false
     Set-Status "Building handover bundle..."
     (& $ctl "reportOut").Text = "Building handover bundle (report, dsregcmd, gpresult, ipconfig, connections, recent errors, action log)...`r`nThis can take ~10-20s while gpresult / dsregcmd run.`r`n"
-    # Deferred off the click (like Collect) so the status paints and the window
-    # stays responsive while the native captures run. True off-thread is Iter 5.
+    # Deferred off the click so the status paints and the window stays responsive
+    # while the native captures run; true off-thread is still the roadmap item.
+    # NOTE: the deferred [action] scriptblock does NOT see this handler's locals
+    # (PS scriptblocks are not lexical closures - the handler's scope is gone when
+    # the dispatcher runs it; v5.5.1 fix). Everything it needs is read fresh via
+    # the script-scope $ctl, which the dispatcher thread resolves fine.
     $win.Dispatcher.BeginInvoke([System.Windows.Threading.DispatcherPriority]::Background, [action]{
         try {
-            $zip = Export-HandoverBundle $ticket $notes
+            $zip = Export-HandoverBundle (& $ctl "txtTicket").Text (& $ctl "txtNotes").Text
             (& $ctl "reportOut").AppendText("`r`nBundle saved to:`r`n$zip`r`n")
             Write-ActionLog "Exported handover bundle: $zip"
             Start-Process explorer.exe "/select,`"$zip`""
@@ -862,7 +865,7 @@ function Export-HandoverBundle ($ticket, $notes) {
         } catch {
             Set-Status "Bundle failed: $($_.Exception.Message)"
             (& $ctl "reportOut").AppendText("`r`nFailed: $($_.Exception.Message)`r`n")
-        } finally { $btn.IsEnabled = $true }
+        } finally { (& $ctl "btnBundle").IsEnabled = $true }
     }) | Out-Null
 })
 
