@@ -124,6 +124,31 @@ Assert ((ConvertTo-AroundTime '2026-07-01 09:30').Day -eq 1) "full date-time par
 Assert ($null -eq (ConvertTo-AroundTime 'not-a-time'))   "rejects garbage time"
 Assert ($null -eq (ConvertTo-AroundTime ''))             "empty time is null"
 
+Write-Host "`nConvertFrom-VssWriters (v5.5 - vssadmin text parser)" -ForegroundColor Cyan
+$vssSample = @'
+vssadmin 1.1 - Volume Shadow Copy Service administrative command-line tool
+(C) Copyright 2001-2013 Microsoft Corp.
+
+Writer name: 'Task Scheduler Writer'
+   Writer Id: {d61d61c8-d73a-4eee-8cdd-f6f9786b7124}
+   Writer Instance Id: {1bddd48e-5052-49db-9b07-b96f96727e6b}
+   State: [1] Stable
+   Last error: No error
+
+Writer name: 'SqlServerWriter'
+   Writer Id: {a65faa63-5ea8-4ebc-9dbd-a0c4db26912a}
+   Writer Instance Id: {2bddd48e-5052-49db-9b07-b96f96727e6c}
+   State: [8] Failed
+   Last error: Non-retryable error
+'@
+$vw = @(ConvertFrom-VssWriters $vssSample)
+Assert ($vw.Count -eq 2)                              "parses two writers"
+Assert ($vw[0].Writer -eq 'Task Scheduler Writer')    "first writer name"
+Assert ($vw[0].State -eq 'Stable')                    "healthy state parsed"
+Assert ($vw[1].State -eq 'Failed')                    "failed state parsed"
+Assert ($vw[1].'Last error' -eq 'Non-retryable error') "last error parsed"
+Assert (@(ConvertFrom-VssWriters 'no writers here').Count -eq 0) "garbage input yields empty"
+
 Write-Host "`nGet-MetricLevel (sigAge - Defender signature age)" -ForegroundColor Cyan
 Assert ((Get-MetricLevel 2 'sigAge') -eq 'ok')   "sig age <=3 days is ok"
 Assert ((Get-MetricLevel 5 'sigAge') -eq 'warn') "sig age 4-7 days is warn"

@@ -6,6 +6,43 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Enterprise GUI v5.5] - 2026-07-11  (Tier 2 backlog: backup health, Wi-Fi report, restart)
+
+The last three Windows-commands backlog items - the Enterprise candidates list is now
+fully shipped (Tier 1 was emptied in v5.4).
+
+### Added
+- `[Enterprise GUI]` **VSS Writers** (System Health / STABILITY) - writer health grid
+  (name, state, last error) parsed from `vssadmin list writers` by the new pure,
+  unit-tested `ConvertFrom-VssWriters` in the lib (VSS writers have no WMI equivalent).
+  Falls back to the raw text when parsing yields nothing (localized Windows). Async -
+  the standard first check when backup agents fail.
+- `[Enterprise GUI]` **Shadow Copies** (STABILITY) - existing shadow copies via
+  `Win32_ShadowCopy` (localization-proof), newest first. Async.
+- `[Enterprise GUI]` **Wi-Fi Report** (Network / INSPECT) - `netsh wlan show wlanreport`
+  deep WLAN report (roams, disconnects, signal history), copied to the Desktop and
+  opened in the browser. Background op.
+- `[Enterprise GUI]` **Restart Device** (Device & Compliance / COMPLIANCE, next to
+  Pending Reboot Check) - confirm-gated `shutdown /r /t 60` with the Windows countdown
+  warning, Danger-styled; **Cancel Restart** (`shutdown /a`) as the escape hatch.
+  Closes the loop when the fix is a reboot. Both action-logged.
+
+### Fixed
+- `[Enterprise GUI]` **Dirty Bit Check no longer shells `chkntfs.exe`** (shipped in
+  v5.4, failed live): on the dev machine Windows refuses to even *launch* chkntfs from
+  PowerShell or cmd - `CreateProcess` returns "Access is denied" elevated or not,
+  despite stock ACLs, an `asInvoker` manifest and no IFEO/mitigation entry (Smart App
+  Control in evaluation mode is the remaining suspect). The button now reads the same
+  facts from primary sources: `fsutil dirty query` (launches fine) plus the Session
+  Manager `BootExecute` value for a scheduled boot-time check, with a clear verdict line.
+
+### Verified
+- Parse clean; XAML loads headlessly (all 5 new controls resolve); **92/92 tests** (6
+  new parser assertions against sample vssadmin output incl. a Failed writer);
+  VSS/shadow reads smoke-run headless (an unelevated run exercises the raw-text
+  fallback gracefully); Get-DirtyBitStatus smoke-run (fsutil launches, BootExecute
+  read + verdict correct). Restart/abort reviewed, deliberately not fired.
+
 ## [Enterprise GUI v5.4] - 2026-07-11  (SD ticket killers)
 
 Ten additions, one theme: close the loop on the checks that already exist. Six new

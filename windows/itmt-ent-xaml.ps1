@@ -343,6 +343,8 @@
                       ToolTip="Configured VPN connections and their current state."/>
               <Button x:Name="btnMappedDrives" Style="{StaticResource Ghost}" Content="Mapped Drives"
                       ToolTip="SMB drive mappings with live status (Get-SmbMapping) - the first check for missing-drive tickets."/>
+              <Button x:Name="btnWifiReport" Style="{StaticResource Ghost}" Content="Wi-Fi Report"
+                      ToolTip="Generate the deep Windows WLAN report (netsh wlan show wlanreport) - roams, disconnects, signal history - then copy it to the Desktop and open it. Takes a few seconds."/>
             </WrapPanel>
             <TextBlock Grid.Row="3" Grid.Column="0" Style="{StaticResource ToolCap}" Text="FIX"/>
             <WrapPanel Grid.Row="3" Grid.Column="1">
@@ -385,6 +387,10 @@
                       ToolTip="Reliability Monitor records shown in-app (Win32_ReliabilityRecords). Loads in the background."/>
               <Button x:Name="btnReliability" Style="{StaticResource Ghost}" Content="Reliability Monitor"
                       ToolTip="Open the full Windows Reliability Monitor timeline (perfmon /rel)."/>
+              <Button x:Name="btnVssWriters" Style="{StaticResource Ghost}" Content="VSS Writers"
+                      ToolTip="Volume Shadow Copy writer health (vssadmin list writers) - the standard first check when backups fail. Loads in the background."/>
+              <Button x:Name="btnShadows" Style="{StaticResource Ghost}" Content="Shadow Copies"
+                      ToolTip="Existing shadow copies (Win32_ShadowCopy): created time and volume. Loads in the background."/>
             </WrapPanel>
             <TextBlock Grid.Row="2" Grid.Column="0" Style="{StaticResource ToolCap}" Text="SOFTWARE"/>
             <WrapPanel Grid.Row="2" Grid.Column="1">
@@ -438,6 +444,10 @@
                       ToolTip="Microsoft Defender posture: AV / real-time / tamper protection, signature age, last quick scan. Read-only; reports third-party AV via SecurityCenter2."/>
               <Button x:Name="btnPendReboot" Style="{StaticResource Ghost}"  Content="Pending Reboot Check"
                       ToolTip="Checks CBS, Windows Update, file-rename and computer-rename reboot flags."/>
+              <Button x:Name="btnRestart"    Style="{StaticResource Danger}" Content="Restart Device"
+                      ToolTip="shutdown /r /t 60 - restart this device in 60 seconds with the Windows countdown warning (asks for confirmation). Closes the loop when the fix is a reboot."/>
+              <Button x:Name="btnRestartAbort" Style="{StaticResource Ghost}" Content="Cancel Restart"
+                      ToolTip="Abort a scheduled restart within the countdown window (shutdown /a)."/>
               <Button x:Name="btnMdmDiag"    Style="{StaticResource Ghost}"  Content="MDM Diag (CAB)"
                       ToolTip="Collect the MDM/Autopilot diagnostics CAB (mdmdiagnosticstool) to the Desktop - the artifact the Intune team asks for on escalations. Takes about a minute; runs in the background."/>
             </WrapPanel>
@@ -571,7 +581,7 @@
               <Button x:Name="btnLicense"    Style="{StaticResource Ghost}"  Content="License Status"
                       ToolTip="Windows activation and license status (slmgr /dli)."/>
               <Button x:Name="btnChkntfs"    Style="{StaticResource Ghost}"  Content="Dirty Bit Check"
-                      ToolTip="chkntfs - is the system volume flagged dirty / is a chkdsk already scheduled at next boot? Read-only; pairs with chkdsk (scan)."/>
+                      ToolTip="fsutil dirty query + BootExecute - is the system volume flagged dirty / is a boot-time chkdsk scheduled? Read-only; pairs with chkdsk (scan)."/>
             </WrapPanel>
             <TextBlock Grid.Row="1" Grid.Column="0" Style="{StaticResource ToolCap}" Text="REPAIR"/>
             <WrapPanel Grid.Row="1" Grid.Column="1">

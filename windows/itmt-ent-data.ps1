@@ -540,6 +540,39 @@ function Get-DriverInventory {
         Select-Object 'Module Name','Display Name','Driver Type','State','Start Mode','Link Date','Path')
 }
 
+# ---- v5.5: backup/restore health (Tier 2 backlog) ------------------------------
+
+function Get-VssWriters {
+    # Writer enumeration can take several seconds - async caller. The pure text
+    # parser lives in itmt-lib.ps1 (unit-tested); Raw is kept so the handler can
+    # fall back to it when parsing yields nothing (localized Windows).
+    $raw = (vssadmin list writers 2>&1 | Out-String)
+    [PSCustomObject]@{ Writers = @(ConvertFrom-VssWriters $raw); Raw = $raw.Trim() }
+}
+
+function Get-ShadowCopies {
+    # Existing shadow copies via CIM (localization-proof, unlike vssadmin text).
+    @(Get-CimInstance Win32_ShadowCopy -ErrorAction SilentlyContinue |
+        Sort-Object InstallDate -Descending |
+        Select-Object @{N='Created';E={$_.InstallDate}}, @{N='Volume';E={$_.VolumeName}}, @{N='Shadow ID';E={$_.ID}})
+}
+
+function Get-DirtyBitStatus {
+    # v5.5 fix: chkntfs.exe refuses to LAUNCH from PowerShell on some Win11 installs
+    # (CreateProcess "Access is denied" even elevated - seen live on the dev machine;
+    # stock ACLs, asInvoker manifest, no IFEO/mitigation entry). Read the same facts
+    # from primary sources instead: fsutil for the dirty bit (needs admin - the app
+    # always is), BootExecute for a scheduled boot-time check.
+    $lines = @(((fsutil dirty query $env:SystemDrive 2>&1 | Out-String).Trim()), "")
+    $be = @((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -ErrorAction SilentlyContinue).BootExecute)
+    $lines += "BootExecute entries:"
+    foreach ($b in $be) { $lines += "  $b" }
+    $extra = @($be | Where-Object { "$_".Trim() -and "$_".Trim() -ne 'autocheck autochk *' })
+    $lines += $(if ($extra.Count) { "Non-default entry present - a boot-time check (or a third-party autochk hook) IS scheduled." }
+                else { "No boot-time chkdsk scheduled (default 'autocheck autochk *' only)." })
+    $lines -join "`r`n"
+}
+
 function Get-DiskHealth {
     try {
         Get-PhysicalDisk -ErrorAction Stop | ForEach-Object {

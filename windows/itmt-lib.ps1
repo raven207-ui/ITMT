@@ -121,6 +121,20 @@ function ConvertTo-AroundTime ($text) {
     $null
 }
 
+# v5.5: parse 'vssadmin list writers' text into objects - VSS writers have no WMI
+# equivalent, so text is all there is. Tolerant of extra fields; returns @() when
+# nothing matches (e.g. localized output - the caller falls back to the raw text).
+function ConvertFrom-VssWriters ($text) {
+    $out = @()
+    foreach ($block in (("$text" -split 'Writer name:') | Select-Object -Skip 1)) {
+        $name  = if ($block -match "^\s*'([^']+)'") { $Matches[1] } else { '(unknown)' }
+        $state = if ($block -match 'State:\s*\[\d+\]\s*([^\r\n]+)') { $Matches[1].Trim() } else { '' }
+        $err   = if ($block -match 'Last error:\s*([^\r\n]+)') { $Matches[1].Trim() } else { '' }
+        $out += [PSCustomObject]@{ Writer = $name; State = $state; 'Last error' = $err }
+    }
+    $out
+}
+
 # Parse a ping-count text box into a 1-10000 integer. Empty -> default 4.
 # Returns $null for non-numeric / out-of-range input (caller shows an error) so
 # the ping command can only ever contain a validated integer, never free text.

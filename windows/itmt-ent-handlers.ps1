@@ -151,6 +151,10 @@ function Resolve-NetTarget {
     }
     Write-ActionLog "Share test: $u"
 })
+(& $ctl "btnWifiReport").Add_Click({
+    $dest = "$env:USERPROFILE\Desktop\wlan-report_$(Get-Date -Format 'yyyyMMdd_HHmmss').html"
+    Invoke-LongOp -Command "netsh wlan show wlanreport; `$src = 'C:\ProgramData\Microsoft\Windows\WlanReport\wlan-report-latest.html'; if (Test-Path `$src) { Copy-Item `$src `"$dest`" -Force; 'Report copied to: $dest'; Start-Process `"$dest`" } else { 'wlan-report-latest.html not found - see the netsh output above (no WLAN interface?).' }" -OutBox (& $ctl "netOut") -Label "Wi-Fi report"
+})
 
 # ------ wire: health ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
@@ -295,6 +299,23 @@ function Show-HealthKv ($cards) { Show-KvCards 'health' $cards }
     Invoke-AsyncRead -FunctionName 'Get-DriverInventory' -Label "driver inventory" -Button (& $ctl "btnDrivers") -OnResult {
         param($result)
         Show-HealthGrid $result
+    }
+})
+(& $ctl "btnVssWriters").Add_Click({
+    Invoke-AsyncRead -FunctionName 'Get-VssWriters' -Label "VSS writers" -Button (& $ctl "btnVssWriters") -OnResult {
+        param($result)
+        $r = @($result)[0]
+        if ($r -and @($r.Writers).Count) { Show-HealthGrid $r.Writers }
+        elseif ($r) { Show-HealthText $r.Raw }   # localized output or a vssadmin error - show it as-is
+        else { Show-HealthText "vssadmin returned nothing." }
+        Write-ActionLog "Viewed VSS writer health"
+    }
+})
+(& $ctl "btnShadows").Add_Click({
+    Invoke-AsyncRead -FunctionName 'Get-ShadowCopies' -Label "shadow copies" -Button (& $ctl "btnShadows") -OnResult {
+        param($result)
+        if (@($result).Count) { Show-HealthGrid @($result) }
+        else { Show-HealthText "(no shadow copies found)" }
     }
 })
 
@@ -465,6 +486,17 @@ function Show-DeviceKv ($cards)  { Show-KvCards 'device' $cards }
     (& $ctl "deviceOut").Text = ""
     Invoke-LongOp -Command "mdmdiagnosticstool.exe -area 'DeviceEnrollment;DeviceProvisioning;Autopilot' -cab `"$cab`" | Out-Null; if (Test-Path `"$cab`") { 'CAB created: $cab' } else { 'CAB was not created - the tool may have reported an error above.' }" -OutBox (& $ctl "deviceOut") -Label "MDM diagnostics CAB"
 })
+(& $ctl "btnRestart").Add_Click({
+    if ([System.Windows.MessageBox]::Show("Restart this device in 60 seconds (shutdown /r /t 60)? The signed-in user sees the Windows countdown warning; Cancel Restart aborts within the window.","Restart device","YesNo","Warning") -ne "Yes") { return }
+    $out = (shutdown /r /t 60 /c "ITMT: maintenance restart in 60 seconds" 2>&1 | Out-String).Trim()
+    Show-DeviceText ("RESTART SCHEDULED (60s)`r`n`r`n$(if ($out) { $out } else { 'shutdown /r /t 60 issued.' })`r`n`r`nUse Cancel Restart to abort within the countdown.")
+    Write-ActionLog "Scheduled device restart (shutdown /r /t 60)"
+})
+(& $ctl "btnRestartAbort").Add_Click({
+    $out = (shutdown /a 2>&1 | Out-String).Trim()
+    Show-DeviceText ("CANCEL RESTART`r`n`r`n$(if ($out) { $out } else { 'Scheduled restart aborted (shutdown /a).' })")
+    Write-ActionLog "Aborted scheduled restart (shutdown /a)"
+})
 
 # ------ wire: services ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
@@ -624,7 +656,7 @@ foreach ($op in $repairOps) {
 (& $ctl "btnChkntfs").Add_Click({
     $o = & $ctl "repairOut"
     $o.AppendText("=== Dirty bit / scheduled chkdsk ($env:SystemDrive) ===`r`n")
-    $o.AppendText(((chkntfs $env:SystemDrive 2>&1 | Out-String).Trim()) + "`r`n`r`n")
+    $o.AppendText((Get-DirtyBitStatus) + "`r`n`r`n")
     $o.ScrollToEnd()
 })
 
