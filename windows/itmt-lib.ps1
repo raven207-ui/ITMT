@@ -34,6 +34,7 @@ function Get-MetricLevel ([double]$value, [string]$kind) {
         'diskUsed'   { if ($value -ge 95) {'crit'} elseif ($value -ge 80) {'warn'} else {'ok'} }
         'batHealth'  { if ($value -lt 50) {'crit'} elseif ($value -le 80) {'warn'} else {'ok'} }
         'batCharge'  { if ($value -lt 20) {'crit'} elseif ($value -le 50) {'warn'} else {'ok'} }
+        'sigAge'     { if ($value -gt 7) {'crit'} elseif ($value -gt 3) {'warn'} else {'ok'} }
         default      { 'ok' }
     }
 }
@@ -92,6 +93,32 @@ function Test-NetTarget ($t) {
     if ([string]::IsNullOrWhiteSpace($t)) { return $false }
     $t = $t.Trim()
     ($t.Length -le 253) -and ($t -match '^[A-Za-z0-9._:\-]+$')
+}
+
+# v5.4: UNC path for the Share Test button - \\server\share[\folder...]. Conservative
+# charset (letters, digits, . _ $ & ( ) - and spaces); no quotes or metacharacters.
+function Test-UncPath ($p) {
+    if ([string]::IsNullOrWhiteSpace($p)) { return $false }
+    $p = "$p".Trim()
+    ($p.Length -le 260) -and ($p -match '^\\\\[A-Za-z0-9._-]+(\\[A-Za-z0-9._$&() -]+)+\\?$')
+}
+
+# v5.4: Credential Manager target name for cmdkey /delete. The handler passes it as a
+# single argv element (no shell), so this is belt-and-braces: printable, no quotes.
+function Test-CredTarget ($t) {
+    if ([string]::IsNullOrWhiteSpace($t)) { return $false }
+    $t = "$t".Trim()
+    ($t.Length -le 256) -and ($t -notmatch '["\r\n]')
+}
+
+# v5.4: parse the Logs "around" box - 'HH:mm' (assumes today) or a full date-time.
+# Returns a [datetime], or $null when unparseable (caller shows a hint).
+function ConvertTo-AroundTime ($text) {
+    $raw = "$text".Trim()
+    if (-not $raw) { return $null }
+    $dt = [datetime]::MinValue
+    if ([datetime]::TryParse($raw, [ref]$dt)) { return $dt }
+    $null
 }
 
 # Parse a ping-count text box into a 1-10000 integer. Empty -> default 4.

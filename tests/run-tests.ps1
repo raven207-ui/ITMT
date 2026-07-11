@@ -106,6 +106,29 @@ Assert ($null -eq (ConvertTo-PortNumber '65536')) "rejects over 65535"
 Assert ($null -eq (ConvertTo-PortNumber 'rdp'))   "rejects non-numeric"
 Assert ($null -eq (ConvertTo-PortNumber '443; evil')) "rejects an injection payload"
 
+Write-Host "`nTest-UncPath / Test-CredTarget / ConvertTo-AroundTime (v5.4)" -ForegroundColor Cyan
+Assert (Test-UncPath '\\srv01\share')                    "accepts \\server\share"
+Assert (Test-UncPath '\\srv01.contoso.com\it$\tools')    "accepts FQDN + hidden share + subfolder"
+Assert (Test-UncPath '\\srv01\my share\sub folder')      "accepts spaces in share/folder names"
+Assert (-not (Test-UncPath ''))                          "rejects empty UNC"
+Assert (-not (Test-UncPath '\\srv01'))                   "rejects server without share"
+Assert (-not (Test-UncPath 'C:\temp'))                   "rejects a local path"
+Assert (-not (Test-UncPath '\\srv01\share"; calc'))      "rejects quote/injection payload"
+Assert (Test-CredTarget 'TERMSRV/host01')                "accepts a TERMSRV target"
+Assert (Test-CredTarget 'Domain:target=fileserver')      "accepts a Domain:target name"
+Assert (-not (Test-CredTarget ''))                       "rejects empty cred target"
+Assert (-not (Test-CredTarget 'bad"quote'))              "rejects embedded quote"
+$at = ConvertTo-AroundTime '14:02'
+Assert ($at -and $at.Hour -eq 14 -and $at.Date -eq (Get-Date).Date) "HH:mm parses as today"
+Assert ((ConvertTo-AroundTime '2026-07-01 09:30').Day -eq 1) "full date-time parses"
+Assert ($null -eq (ConvertTo-AroundTime 'not-a-time'))   "rejects garbage time"
+Assert ($null -eq (ConvertTo-AroundTime ''))             "empty time is null"
+
+Write-Host "`nGet-MetricLevel (sigAge - Defender signature age)" -ForegroundColor Cyan
+Assert ((Get-MetricLevel 2 'sigAge') -eq 'ok')   "sig age <=3 days is ok"
+Assert ((Get-MetricLevel 5 'sigAge') -eq 'warn') "sig age 4-7 days is warn"
+Assert ((Get-MetricLevel 9 'sigAge') -eq 'crit') "sig age >7 days is crit"
+
 Write-Host "`nNew-ItmtTicketSummary" -ForegroundColor Cyan
 $t = New-ItmtTicketSummary $full
 Has $t '## IT Support Summary' "summary has heading"

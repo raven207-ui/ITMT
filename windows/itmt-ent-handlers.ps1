@@ -132,6 +132,26 @@ function Resolve-NetTarget {
     Invoke-LongOp -Command "ipconfig /release; ipconfig /renew" -OutBox (& $ctl "netOut") -Label "Release/Renew IP"
 })
 
+(& $ctl "btnMappedDrives").Add_Click({
+    $o = & $ctl "netOut"
+    $m = Get-MappedDrives
+    $text = if (@($m).Count) { ($m | Format-Table -AutoSize | Out-String).Trim() } else { "(no SMB drive mappings for this user)" }
+    $o.AppendText("`r`n=== Mapped drives ===`r`n$text`r`n")
+    $o.ScrollToEnd()
+})
+(& $ctl "btnShareTest").Add_Click({
+    $u = (& $ctl "netUnc").Text.Trim()
+    if (-not (Test-UncPath $u)) { Set-Status "UNC box: use \\server\share[\folder] - letters, digits, . _ `$ & ( ) - and spaces"; return }
+    # Async on purpose: DNS/445/Test-Path against a dead server can hang for many seconds.
+    Invoke-AsyncRead -FunctionName 'Get-ShareTest' -Arguments @($u) -Label "share test $u" -Button (& $ctl "btnShareTest") -OnResult {
+        param($result)
+        $o = & $ctl "netOut"
+        $o.AppendText("`r`n" + (@($result) -join "`r`n") + "`r`n")
+        $o.ScrollToEnd()
+    }
+    Write-ActionLog "Share test: $u"
+})
+
 # ------ wire: health ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
 function Show-HealthText ($text) { Show-InfoPane 'health' 'Text'; (& $ctl "healthOut").Text = $text }
@@ -271,6 +291,13 @@ function Show-HealthKv ($cards) { Show-KvCards 'health' $cards }
 })
 (& $ctl "healthFilter").Add_TextChanged({ Apply-HealthFilter })
 
+(& $ctl "btnDrivers").Add_Click({
+    Invoke-AsyncRead -FunctionName 'Get-DriverInventory' -Label "driver inventory" -Button (& $ctl "btnDrivers") -OnResult {
+        param($result)
+        Show-HealthGrid $result
+    }
+})
+
 # ------ wire: device and compliance -----------------------------------------------------------
 
 function Show-DeviceText ($text) { Show-InfoPane 'device' 'Text'; (& $ctl "deviceOut").Text = $text }
@@ -377,6 +404,66 @@ function Show-DeviceKv ($cards)  { Show-KvCards 'device' $cards }
 (& $ctl "btnQuser").Add_Click({
     Show-DeviceText (Get-LoggedOnUsers)
     Write-ActionLog "Viewed logged-on users (quser)"
+})
+(& $ctl "btnTrust").Add_Click({
+    Set-Status "Checking domain secure channel..."
+    $t = Get-DomainTrustInfo
+    $c = New-KvCard "Domain Trust"
+    Add-KvRow $c.Stack "Domain / workgroup" $t.Domain $null
+    Add-KvRow $c.Stack "Domain joined" $(if ($t.Joined) {"Yes"} else {"No"}) $(if ($t.Joined) {'ok'} else {'mut'})
+    $lvl = if ($null -eq $t.Healthy) {'mut'} elseif ($t.Healthy) {'ok'} else {'crit'}
+    Add-KvRow $c.Stack "Secure channel" $(if ($null -eq $t.Healthy) {"n/a"} elseif ($t.Healthy) {"Healthy"} else {"BROKEN"}) $lvl
+    Add-KvRow $c.Stack "Detail" $t.Note $null
+    Show-DeviceKv @($c.Card)
+    Write-ActionLog "Checked domain secure channel"
+    Set-Status "Ready"
+})
+(& $ctl "btnTimeSync").Add_Click({
+    Show-DeviceText (Get-TimeSyncStatus)
+    Write-ActionLog "Viewed time-sync status (w32tm)"
+})
+(& $ctl "btnDefender").Add_Click({
+    Set-Status "Reading AV posture..."
+    $d = Get-DefenderStatus
+    if (-not $d) { Show-DeviceText "No AV status readable (Defender module and SecurityCenter2 both unavailable)."; Set-Status "Ready"; return }
+    $c = New-KvCard "Antivirus Posture"
+    if ($d.Kind -eq 'ThirdParty') {
+        Add-KvRow $c.Stack "Microsoft Defender" "Not primary (third-party AV registered)" 'mut'
+        foreach ($p in $d.Products) { Add-KvRow $c.Stack "Registered AV" $p $null }
+    } else {
+        Add-KvRow $c.Stack "Antivirus enabled" $d.AntivirusEnabled $(if ($d.AntivirusEnabled) {'ok'} else {'crit'})
+        Add-KvRow $c.Stack "Real-time protection" $d.RealTimeProtection $(if ($d.RealTimeProtection) {'ok'} else {'crit'})
+        Add-KvRow $c.Stack "Tamper protection" $d.TamperProtected $(if ($d.TamperProtected) {'ok'} else {'warn'})
+        Add-KvRow $c.Stack "Signature age" "$($d.SigAgeDays) day(s)" (Get-MetricLevel $d.SigAgeDays 'sigAge')
+        Add-KvRow $c.Stack "Signatures updated" $d.SigLastUpdated $null
+        if ($d.LastQuickScan) { Add-KvRow $c.Stack "Last quick scan" $d.LastQuickScan $null }
+        Add-KvRow $c.Stack "Engine" $d.Engine $null
+    }
+    Show-DeviceKv @($c.Card)
+    Write-ActionLog "Viewed AV posture"
+    Set-Status "Ready"
+})
+(& $ctl "btnKlistPurge").Add_Click({
+    if ([System.Windows.MessageBox]::Show("Purge this session's Kerberos tickets (klist purge)? Fresh tickets are acquired automatically; a lock/unlock completes the refresh.","Purge Kerberos tickets","YesNo","Warning") -ne "Yes") { return }
+    $out = (klist purge 2>&1 | Out-String).Trim()
+    Show-DeviceText ("KLIST PURGE`r`n`r`n$out`r`n`r`nDone. Lock/unlock (or reconnect to the resource) to acquire fresh tickets.")
+    Write-ActionLog "Purged Kerberos tickets (klist purge)"
+})
+(& $ctl "btnCmdkeyDel").Add_Click({
+    $t = (& $ctl "credTarget").Text.Trim()
+    if (-not (Test-CredTarget $t)) { Set-Status "Enter the exact target name from the Stored Credentials list (no quotes)"; return }
+    if ([System.Windows.MessageBox]::Show("Delete the stored credential for:`r`n`r`n$t","Delete credential","YesNo","Warning") -ne "Yes") { return }
+    # cmdkey.exe receives the target as one argv element (no shell, no quoting games);
+    # Test-CredTarget already rejected quotes/newlines as belt-and-braces.
+    $out = (& cmdkey.exe "/delete:$t" 2>&1 | Out-String).Trim()
+    Show-DeviceText ("CMDKEY /DELETE:$t`r`n`r`n$out`r`n`r`n" + (Get-StoredCredentials))
+    Write-ActionLog "Deleted stored credential: $t"
+})
+(& $ctl "btnMdmDiag").Add_Click({
+    $cab = "$env:USERPROFILE\Desktop\MDMDiag_$($env:COMPUTERNAME)_$(Get-Date -Format 'yyyyMMdd_HHmmss').cab"
+    Show-InfoPane 'device' 'Text'
+    (& $ctl "deviceOut").Text = ""
+    Invoke-LongOp -Command "mdmdiagnosticstool.exe -area 'DeviceEnrollment;DeviceProvisioning;Autopilot' -cab `"$cab`" | Out-Null; if (Test-Path `"$cab`") { 'CAB created: $cab' } else { 'CAB was not created - the tool may have reported an error above.' }" -OutBox (& $ctl "deviceOut") -Label "MDM diagnostics CAB"
 })
 
 # ------ wire: services ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -502,6 +589,16 @@ function Apply-LogFilter {
 
 (& $ctl "logFilter").Add_TextChanged({ Apply-LogFilter })
 
+(& $ctl "btnLogAround").Add_Click({
+    $t = ConvertTo-AroundTime (& $ctl "logAround").Text
+    if ($null -eq $t) { Set-Status "Enter a time as HH:mm (today) or yyyy-MM-dd HH:mm"; return }
+    Set-Status "Loading events around $($t.ToString('yyyy-MM-dd HH:mm'))..."
+    $script:logData = @(Get-EventsAround $t)
+    Apply-LogFilter
+    Set-Status "Loaded $(@($script:logData).Count) System/Application events within +/-5 min of $($t.ToString('HH:mm'))"
+    Write-ActionLog "Correlated events around $($t.ToString('yyyy-MM-dd HH:mm'))"
+})
+
 # ------ wire: repair ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
 # Data-driven: each repair op is a button + command + label + optional confirm prompt.
@@ -523,6 +620,13 @@ foreach ($op in $repairOps) {
         Invoke-LongOp -Command $op.Cmd -OutBox (& $ctl "repairOut") -Label $op.Label
     }.GetNewClosure())
 }
+
+(& $ctl "btnChkntfs").Add_Click({
+    $o = & $ctl "repairOut"
+    $o.AppendText("=== Dirty bit / scheduled chkdsk ($env:SystemDrive) ===`r`n")
+    $o.AppendText(((chkntfs $env:SystemDrive 2>&1 | Out-String).Trim()) + "`r`n`r`n")
+    $o.ScrollToEnd()
+})
 
 # ------ wire: cleanup ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 

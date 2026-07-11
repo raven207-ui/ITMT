@@ -302,6 +302,9 @@
               <TextBlock Text="Port:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
               <TextBox x:Name="netPort" Width="52" Height="30" VerticalContentAlignment="Center" Text="443" Margin="0,0,8,8"
                        ToolTip="TCP port for Port Test, 1-65535. Empty defaults to 443 (HTTPS)."/>
+              <TextBlock Text="UNC:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
+              <TextBox x:Name="netUnc" Width="230" Height="30" VerticalContentAlignment="Center" Margin="0,0,8,8"
+                       ToolTip="UNC path for Share Test - \\server\share[\folder]. Letters, digits, . _ $ &amp; ( ) - and spaces only."/>
             </WrapPanel>
             <TextBlock Grid.Row="1" Grid.Column="0" Style="{StaticResource ToolCap}" Text="TEST"/>
             <WrapPanel Grid.Row="1" Grid.Column="1">
@@ -317,6 +320,8 @@
                       ToolTip="TCP reachability of the target on the Port box's port (Test-NetConnection). Filtered ports take ~20s to time out."/>
               <Button x:Name="btnConnectivity" Style="{StaticResource Action}" Content="Connectivity"
                       ToolTip="Gateway to DNS to internal to internet to proxy - each rung PASS/FAIL."/>
+              <Button x:Name="btnShareTest" Style="{StaticResource Action}" Content="Share Test"
+                      ToolTip="UNC reachability ladder for the UNC box: DNS, SMB TCP 445, then access as this user. A dead server can take ~20s; runs in the background."/>
               <Button x:Name="btnStop"  Style="{StaticResource Danger}" Content="Stop" IsEnabled="False"
                       ToolTip="Stop the running network task (e.g. a continuous ping)."/>
               <Button x:Name="btnNetClear" Style="{StaticResource Ghost}" Content="Clear"
@@ -336,6 +341,8 @@
                       ToolTip="Current Wi-Fi interface: SSID, signal, channel, speeds (netsh wlan)."/>
               <Button x:Name="btnVpn"  Style="{StaticResource Ghost}" Content="VPN"
                       ToolTip="Configured VPN connections and their current state."/>
+              <Button x:Name="btnMappedDrives" Style="{StaticResource Ghost}" Content="Mapped Drives"
+                      ToolTip="SMB drive mappings with live status (Get-SmbMapping) - the first check for missing-drive tickets."/>
             </WrapPanel>
             <TextBlock Grid.Row="3" Grid.Column="0" Style="{StaticResource ToolCap}" Text="FIX"/>
             <WrapPanel Grid.Row="3" Grid.Column="1">
@@ -367,6 +374,8 @@
                       ToolTip="SMART predictive-failure status per physical disk. Loads in the background."/>
               <Button x:Name="btnProblemDev" Style="{StaticResource Action}" Content="Problem Devices"
                       ToolTip="Devices reporting driver errors (Device Manager yellow-bang list)."/>
+              <Button x:Name="btnDrivers" Style="{StaticResource Ghost}" Content="Drivers"
+                      ToolTip="Driver inventory with type, state and link date (driverquery /v) - companion to Problem Devices. Loads in the background."/>
             </WrapPanel>
             <TextBlock Grid.Row="1" Grid.Column="0" Style="{StaticResource ToolCap}" Text="STABILITY"/>
             <WrapPanel Grid.Row="1" Grid.Column="1">
@@ -416,7 +425,7 @@
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
           <Grid Grid.Row="0" Margin="0,0,0,2">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <TextBlock Grid.Row="0" Grid.Column="0" Style="{StaticResource ToolCap}" Text="COMPLIANCE"/>
             <WrapPanel Grid.Row="0" Grid.Column="1">
               <Button x:Name="btnEnroll"     Style="{StaticResource Action}" Content="Enrollment and Identity"
@@ -425,8 +434,12 @@
                       ToolTip="Protection state, encryption % and recovery key ID per volume. Needs admin."/>
               <Button x:Name="btnWinUpdate"  Style="{StaticResource Action}" Content="Windows Update"
                       ToolTip="Last search/install, recent failures with error codes, hotfix history."/>
+              <Button x:Name="btnDefender"   Style="{StaticResource Action}" Content="Defender Status"
+                      ToolTip="Microsoft Defender posture: AV / real-time / tamper protection, signature age, last quick scan. Read-only; reports third-party AV via SecurityCenter2."/>
               <Button x:Name="btnPendReboot" Style="{StaticResource Ghost}"  Content="Pending Reboot Check"
                       ToolTip="Checks CBS, Windows Update, file-rename and computer-rename reboot flags."/>
+              <Button x:Name="btnMdmDiag"    Style="{StaticResource Ghost}"  Content="MDM Diag (CAB)"
+                      ToolTip="Collect the MDM/Autopilot diagnostics CAB (mdmdiagnosticstool) to the Desktop - the artifact the Intune team asks for on escalations. Takes about a minute; runs in the background."/>
             </WrapPanel>
             <TextBlock Grid.Row="1" Grid.Column="0" Style="{StaticResource ToolCap}" Text="POLICY"/>
             <WrapPanel Grid.Row="1" Grid.Column="1">
@@ -441,12 +454,25 @@
             <WrapPanel Grid.Row="2" Grid.Column="1">
               <Button x:Name="btnUserCtx"  Style="{StaticResource Ghost}"  Content="User &amp; Groups"
                       ToolTip="Current user, group memberships and local profiles."/>
-              <Button x:Name="btnKlist"    Style="{StaticResource Ghost}"  Content="Kerberos Tickets"
-                      ToolTip="Cached Kerberos tickets (klist) - first check for GPO-not-applying and auth issues. Read-only."/>
-              <Button x:Name="btnCmdkey"   Style="{StaticResource Ghost}"  Content="Stored Credentials"
-                      ToolTip="Credential Manager entries (cmdkey /list) - target names only, never secrets. Stale entries break mapped drives and SSO."/>
               <Button x:Name="btnQuser"    Style="{StaticResource Ghost}"  Content="Logged-on Users"
                       ToolTip="Console and RDP sessions on this device (quser)."/>
+              <Button x:Name="btnTrust"    Style="{StaticResource Ghost}"  Content="Domain Trust"
+                      ToolTip="Machine-account secure channel to the domain (Test-ComputerSecureChannel) - the 'trust relationship failed' check. Read-only."/>
+            </WrapPanel>
+            <TextBlock Grid.Row="3" Grid.Column="0" Style="{StaticResource ToolCap}" Text="AUTH"/>
+            <WrapPanel Grid.Row="3" Grid.Column="1">
+              <Button x:Name="btnKlist"    Style="{StaticResource Ghost}"  Content="Kerberos Tickets"
+                      ToolTip="Cached Kerberos tickets (klist) - first check for GPO-not-applying and auth issues. Read-only."/>
+              <Button x:Name="btnKlistPurge" Style="{StaticResource Danger}" Content="Purge Tickets"
+                      ToolTip="klist purge - flush this session's Kerberos tickets so fresh ones are acquired (fixes stale-group / SSO issues). Asks for confirmation."/>
+              <Button x:Name="btnTimeSync" Style="{StaticResource Ghost}"  Content="Time Sync"
+                      ToolTip="Windows Time status (w32tm /query /status) - clock skew silently breaks Kerberos and SSO."/>
+              <Button x:Name="btnCmdkey"   Style="{StaticResource Ghost}"  Content="Stored Credentials"
+                      ToolTip="Credential Manager entries (cmdkey /list) - target names only, never secrets. Stale entries break mapped drives and SSO."/>
+              <TextBox x:Name="credTarget" Width="200" Height="30" VerticalContentAlignment="Center" Margin="0,0,8,8"
+                       ToolTip="Exact target name from the Stored Credentials list (e.g. TERMSRV/host or Domain:target=...)."/>
+              <Button x:Name="btnCmdkeyDel" Style="{StaticResource Danger}" Content="Delete Credential"
+                      ToolTip="cmdkey /delete of the target in the box - removes the stale saved credential that breaks mapped drives / SSO. Asks for confirmation."/>
             </WrapPanel>
           </Grid>
           <Grid Grid.Row="1">
@@ -518,6 +544,11 @@
             <TextBox x:Name="logFilter" Width="240" Height="30" VerticalContentAlignment="Center"
                      ToolTip="Live filter for the loaded events - matches any column."/>
             <TextBlock x:Name="logCount" VerticalAlignment="Center" Margin="12,0,0,0" Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+            <TextBlock Text="Around:" VerticalAlignment="Center" Margin="14,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
+            <TextBox x:Name="logAround" Width="130" Height="30" VerticalContentAlignment="Center" Margin="0,0,8,8"
+                     ToolTip="Correlation time: HH:mm (assumes today) or yyyy-MM-dd HH:mm."/>
+            <Button x:Name="btnLogAround" Style="{StaticResource Action}" Content="Events Around Time"
+                    ToolTip="System + Application events within +/- 5 minutes of the time in the box - the 'it broke at 14:02' correlation."/>
           </WrapPanel>
           <DataGrid Grid.Row="1" x:Name="logGrid"/>
         </Grid>
@@ -539,6 +570,8 @@
                       ToolTip="Read-only chkdsk scan of the system drive - reports problems, fixes nothing, schedules no reboot. Needs admin; a few minutes."/>
               <Button x:Name="btnLicense"    Style="{StaticResource Ghost}"  Content="License Status"
                       ToolTip="Windows activation and license status (slmgr /dli)."/>
+              <Button x:Name="btnChkntfs"    Style="{StaticResource Ghost}"  Content="Dirty Bit Check"
+                      ToolTip="chkntfs - is the system volume flagged dirty / is a chkdsk already scheduled at next boot? Read-only; pairs with chkdsk (scan)."/>
             </WrapPanel>
             <TextBlock Grid.Row="1" Grid.Column="0" Style="{StaticResource ToolCap}" Text="REPAIR"/>
             <WrapPanel Grid.Row="1" Grid.Column="1">

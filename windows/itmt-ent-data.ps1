@@ -449,6 +449,97 @@ function Get-UpdateInfo {
     [PSCustomObject]@{ Hotfixes=$hotfix; LastInstall=$lastInstall; LastSearch=$lastSearch; Failures=@($failures) }
 }
 
+# ---- v5.4: SD ticket killers (read-only) --------------------------------------
+
+function Get-DefenderStatus {
+    # AV posture. Prefers the Defender module; falls back to SecurityCenter2 so a
+    # device running third-party AV still gets an answer instead of an error.
+    try {
+        $s = Get-MpComputerStatus -ErrorAction Stop
+        [PSCustomObject]@{
+            Kind               = 'Defender'
+            AntivirusEnabled   = [bool]$s.AntivirusEnabled
+            RealTimeProtection = [bool]$s.RealTimeProtectionEnabled
+            TamperProtected    = [bool]$s.IsTamperProtected
+            SigAgeDays         = [int]$s.AntivirusSignatureAge
+            SigLastUpdated     = "$($s.AntivirusSignatureLastUpdated)"
+            LastQuickScan      = "$($s.QuickScanEndTime)"
+            Engine             = "$($s.AMEngineVersion)"
+        }
+    } catch {
+        $av = Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct -ErrorAction SilentlyContinue
+        if ($av) { [PSCustomObject]@{ Kind='ThirdParty'; Products=@($av | ForEach-Object { "$($_.displayName)" }) } }
+        else { $null }
+    }
+}
+
+function Get-DomainTrustInfo {
+    # Machine-account secure channel to the DC - the "trust relationship between this
+    # workstation and the primary domain failed" check. Read-only (no -Repair).
+    $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue
+    if (-not $cs -or -not $cs.PartOfDomain) {
+        return [PSCustomObject]@{ Joined=$false; Domain="$(if ($cs) { $cs.Workgroup })"; Healthy=$null
+            Note='Not domain-joined (workgroup or Azure AD-only) - the secure channel does not apply.' }
+    }
+    try {
+        $ok = Test-ComputerSecureChannel -ErrorAction Stop
+        [PSCustomObject]@{ Joined=$true; Domain=$cs.Domain; Healthy=[bool]$ok
+            Note=$(if ($ok) { 'Secure channel to the domain is healthy.' }
+                   else { 'BROKEN - machine password out of sync. Typical fix: Reset-ComputerMachinePassword or rejoin.' }) }
+    } catch {
+        [PSCustomObject]@{ Joined=$true; Domain=$cs.Domain; Healthy=$false
+            Note="Could not verify (DC unreachable?): $($_.Exception.Message)" }
+    }
+}
+
+function Get-TimeSyncStatus {
+    # Windows Time state (w32tm) - clock skew silently breaks Kerberos/SSO. The raw
+    # output (source, stratum, last successful sync) is readable as-is.
+    (w32tm /query /status 2>&1 | Out-String).Trim()
+}
+
+function Get-MappedDrives {
+    # SMB drive mappings with live status - first check for "my drive is gone" tickets.
+    @(Get-SmbMapping -ErrorAction SilentlyContinue | Select-Object Status, LocalPath, RemotePath)
+}
+
+function Get-ShareTest ($unc) {
+    # UNC reachability ladder. Called via Invoke-AsyncRead - a dead server can hang
+    # Test-Path/445 probes for many seconds and must never block the UI thread.
+    $lines = @("SHARE TEST  $unc", "")
+    $server = (($unc -replace '^\\\\','') -split '\\')[0]
+    $ip = $null
+    try { $ip = ([System.Net.Dns]::GetHostAddresses($server) | Select-Object -First 1).IPAddressToString } catch {}
+    $lines += ('[1] DNS resolve : {0,-26} {1}' -f $server, $(if ($ip) { "PASS ($ip)" } else { 'FAIL (name does not resolve)' }))
+    $tcp = $false
+    if ($ip) { $tcp = [bool](Test-NetConnection -ComputerName $server -Port 445 -WarningAction SilentlyContinue -ErrorAction SilentlyContinue).TcpTestSucceeded }
+    $lines += ('[2] SMB TCP 445 : {0,-26} {1}' -f $server, $(if ($tcp) { 'PASS' } else { 'FAIL (port blocked or host down)' }))
+    $ok = $false
+    if ($tcp) { $ok = Test-Path -LiteralPath $unc -ErrorAction SilentlyContinue }
+    $lines += ('[3] Share access: {0,-26} {1}' -f $unc, $(if ($ok) { 'PASS (reachable as this user)' } else { 'FAIL (no access, or path not found)' }))
+    $lines
+}
+
+function Get-EventsAround ([datetime]$Center, [int]$Minutes = 5) {
+    # "It broke at 14:02" - System + Application events in a +/- window, oldest first,
+    # shaped like the Logs presets so the live filter and row tooltips just work.
+    $ev = Get-WinEvent -FilterHashtable @{
+        LogName   = @('System','Application')
+        StartTime = $Center.AddMinutes(-$Minutes)
+        EndTime   = $Center.AddMinutes($Minutes)
+    } -ErrorAction SilentlyContinue
+    @($ev | Sort-Object TimeCreated | Select-Object @{N='Time';E={$_.TimeCreated.ToString('HH:mm:ss')}},
+        @{N='Log';E={$_.LogName}}, @{N='Level';E={$_.LevelDisplayName}}, @{N='Source';E={$_.ProviderName}}, Id,
+        @{N='Message';E={$m = ("$($_.Message)" -replace '\s+',' ').Trim(); $m.Substring(0, [Math]::Min(200, $m.Length))}},
+        @{N='_Full';E={$_.Message}})
+}
+
+function Get-DriverInventory {
+    # Driver inventory (driverquery /v) - the companion to Problem Devices. Async caller.
+    @(driverquery /v /fo csv 2>$null | ConvertFrom-Csv |
+        Select-Object 'Module Name','Display Name','Driver Type','State','Start Mode','Link Date','Path')
+}
+
 function Get-DiskHealth {
     try {
         Get-PhysicalDisk -ErrorAction Stop | ForEach-Object {

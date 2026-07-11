@@ -6,6 +6,52 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Enterprise GUI v5.4] - 2026-07-11  (SD ticket killers)
+
+Ten additions, one theme: close the loop on the checks that already exist. Six new
+first-line diagnostics plus the four Tier-1 items from the Windows-commands backlog.
+Enterprise only; Personal parity candidates go back on the backlog.
+
+### Added
+- `[Enterprise GUI]` **Domain Trust** (Device & Compliance / IDENTITY) - machine-account
+  secure channel via `Test-ComputerSecureChannel` (read-only): the "trust relationship
+  failed" check. Not-joined (workgroup / AAD-only) devices report n/a instead of erroring.
+- `[Enterprise GUI]` **Time Sync** (AUTH) - `w32tm /query /status`; clock skew silently
+  breaks Kerberos/SSO. Sits next to the klist view.
+- `[Enterprise GUI]` **Defender Status** (COMPLIANCE) - AV / real-time / tamper
+  protection, signature age (new `sigAge` thresholds in `Get-MetricLevel`: warn >3d,
+  crit >7d) and last quick scan as a pill card; third-party AV is detected via
+  SecurityCenter2 instead of erroring.
+- `[Enterprise GUI]` **MDM Diag (CAB)** (COMPLIANCE) - `mdmdiagnosticstool` CAB to the
+  Desktop (background op) - the artifact the Intune team asks for on escalations.
+- `[Enterprise GUI]` **Events Around Time** (Logs) - System + Application events within
+  +/- 5 minutes of a typed time (`HH:mm` = today, or a full date-time; parsed by the new
+  `ConvertTo-AroundTime` in the lib) - the "it broke at 14:02" correlation. Feeds the
+  same grid, live filter and row tooltips as the presets.
+- `[Enterprise GUI]` **Mapped Drives + Share Test** (Network) - `Get-SmbMapping` status
+  view, plus a UNC reachability ladder (DNS -> SMB TCP 445 -> access as this user;
+  async - dead servers hang). New validated UNC box (`Test-UncPath` in the lib).
+- `[Enterprise GUI]` **Drivers** (System Health / HARDWARE) - `driverquery /v` inventory
+  grid (type, state, link date); companion to Problem Devices. Async.
+- `[Enterprise GUI]` **Dirty Bit Check** (Repair / CHECK) - `chkntfs`: is the volume
+  flagged dirty / is a chkdsk already scheduled at boot? Pairs with chkdsk (scan).
+- `[Enterprise GUI]` **Purge Tickets** (AUTH, confirm-gated, Danger) - `klist purge`:
+  the fix for the stale tickets the v4.14 view surfaces.
+- `[Enterprise GUI]` **Delete Credential** (AUTH, confirm-gated, Danger) - `cmdkey
+  /delete` of a typed target (validated by the new `Test-CredTarget`; passed as a single
+  argv element, no shell) - removes the stale saved credential that breaks mapped
+  drives / SSO, then re-lists the store.
+- Device & Compliance toolbar grew a fourth category row: COMPLIANCE / POLICY /
+  IDENTITY / **AUTH** (Kerberos + credentials + time).
+
+### Verified
+- All `.ps1` parse; XAML loads headlessly with every new control resolving; **86/86
+  tests** (18 new: UNC / cred-target / around-time validators + sigAge thresholds);
+  read-only data functions smoke-run headless on this machine (not-joined trust path,
+  Defender, time sync, mapped drives, events window, driver inventory, share-test
+  ladder). State-changing buttons (purge / delete / CAB) are confirm-gated and
+  action-logged.
+
 ## [Enterprise GUI v5.3] / [Personal GUI v1.4] - 2026-07-11  (UI & color-consistency pass)
 
 Full appearance/color audit of both WPF GUIs - color semantics traced from code, checked
