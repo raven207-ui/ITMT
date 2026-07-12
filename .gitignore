@@ -7,6 +7,11 @@ ITMT_*.csv
 # Build artifacts
 dist/
 
+# scroll-world generation masters & job logs (prompts stay tracked)
+presentation/world/gen/*.png
+presentation/world/gen/*.json
+presentation/world/gen/*.err
+
 # OS / editor cruft
 Thumbs.db
 desktop.ini
