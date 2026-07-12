@@ -557,6 +557,29 @@ function Get-ShadowCopies {
         Select-Object @{N='Created';E={$_.InstallDate}}, @{N='Volume';E={$_.VolumeName}}, @{N='Shadow ID';E={$_.ID}})
 }
 
+function Get-PerfScores {
+    # v5.6: cached WinSAT scores (Win32_WinSAT, 1.0-9.9) - hardware-class context
+    # for slow-device tickets in one instant read. Nothing is benchmarked here;
+    # idle maintenance keeps the stored assessment fresh on most machines.
+    $w = Get-CimInstance Win32_WinSAT -ErrorAction SilentlyContinue
+    if (-not $w) { return $null }
+    $assessed = $null
+    try {
+        $f = Get-ChildItem "$env:WINDIR\Performance\WinSAT\DataStore\*Formal.Assessment*.xml" -ErrorAction SilentlyContinue |
+             Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        if ($f) { $assessed = $f.LastWriteTime.ToString('yyyy-MM-dd') }
+    } catch {}
+    [PSCustomObject]@{
+        State    = [int]$w.WinSATAssessmentState   # 1 = valid
+        Base     = [double]$w.WinSPRLevel
+        Cpu      = [double]$w.CPUScore
+        Memory   = [double]$w.MemoryScore
+        Graphics = [double]$w.GraphicsScore
+        Disk     = [double]$w.DiskScore
+        Assessed = $assessed
+    }
+}
+
 function Get-DirtyBitStatus {
     # v5.5 fix: chkntfs.exe refuses to LAUNCH from PowerShell on some Win11 installs
     # (CreateProcess "Access is denied" even elevated - seen live on the dev machine;
@@ -683,6 +706,14 @@ function Get-SlownessTriage {
     $r += [PSCustomObject]@{ Check='Disk health'; Result=$(if($bad.Count){'FAIL'}else{'OK'}); Detail=(($dh | ForEach-Object {"$($_.Disk)=$($_.Health)"}) -join '; ') }
     $tmp = (Get-FolderSizeMB $env:TEMP) + (Get-FolderSizeMB 'C:\Windows\Temp') + (Get-FolderSizeMB 'C:\Windows\SoftwareDistribution\Download')
     $r += [PSCustomObject]@{ Check='Reclaimable temp/cache'; Result=$(if($tmp -gt 1024){'WARN'}else{'OK'}); Detail="$([math]::Round($tmp)) MB" }
+    # Hardware class from the stored WinSAT assessment - "is this machine just
+    # old?" is triage context, not a remediation, so it reads as INFO.
+    $ws = Get-PerfScores
+    if ($ws -and $ws.State -eq 1 -and $ws.Base -gt 0) {
+        $r += [PSCustomObject]@{ Check='Hardware class (WinSAT)'; Result='INFO'
+            Detail=('base {0:N1} - CPU {1:N1}, RAM {2:N1}, disk {3:N1}{4}' -f $ws.Base, $ws.Cpu, $ws.Memory, $ws.Disk,
+                    $(if ($ws.Disk -lt 6) {' (mechanical/slow disk - set expectations)'} else {''})) }
+    }
     $top = Get-Process | Group-Object ProcessName |
         Sort-Object { ($_.Group | Measure-Object WorkingSet -Sum).Sum } -Descending | Select-Object -First 1
     if ($top) {

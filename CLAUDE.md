@@ -25,7 +25,7 @@ tools/
 build/
   package.ps1                Per-edition self-contained zip builder (bundles the ent-* modules)
 tests/
-  run-tests.ps1              Dependency-free renderer test runner (92 assertions)
+  run-tests.ps1              Dependency-free renderer test runner (95 assertions)
 presentation/
   index.html, slides/, vendor/     Offline reveal.js value deck (self-contained; see presentation/README.md)
 ```
@@ -121,7 +121,7 @@ Use `_enc` from `itmt-lib.ps1` for any user-visible strings in the report — ne
 
 Editions version independently. CHANGELOG entries are tagged: `[Personal GUI]` `[Enterprise GUI]`
 
-Current versions: Enterprise GUI v5.5.1 · Personal GUI v1.4
+Current versions: Enterprise GUI v5.6 · Personal GUI v1.4
 
 ## What NOT to do
 

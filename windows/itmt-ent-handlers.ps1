@@ -318,6 +318,24 @@ function Show-HealthKv ($cards) { Show-KvCards 'health' $cards }
         else { Show-HealthText "(no shadow copies found)" }
     }
 })
+(& $ctl "btnWinsat").Add_Click({
+    $w = Get-PerfScores
+    if (-not $w -or $w.Base -le 0) {
+        Show-HealthText "No WinSAT assessment stored on this device.`r`n`r`nRun 'winsat formal' from an elevated console (idle maintenance normally keeps this fresh), then check again."
+        return
+    }
+    $c = New-KvCard "Hardware Performance Scores (WinSAT)"
+    Add-KvRow $c.Stack "Assessment" $(if ($w.State -eq 1) {"Valid"} else {"State $($w.State) - may be stale/incomplete"}) $(if ($w.State -eq 1) {'ok'} else {'warn'})
+    if ($w.Assessed) { Add-KvRow $c.Stack "Assessed on" $w.Assessed $null }
+    Add-KvRow $c.Stack "Base score (lowest component)" ("{0:N1}" -f $w.Base) (Get-MetricLevel $w.Base 'winsat')
+    Add-KvRow $c.Stack "CPU"      ("{0:N1}" -f $w.Cpu)      (Get-MetricLevel $w.Cpu 'winsat')
+    Add-KvRow $c.Stack "Memory"   ("{0:N1}" -f $w.Memory)   (Get-MetricLevel $w.Memory 'winsat')
+    Add-KvRow $c.Stack "Graphics" ("{0:N1}" -f $w.Graphics) (Get-MetricLevel $w.Graphics 'winsat')
+    Add-KvRow $c.Stack "Disk"     ("{0:N1}" -f $w.Disk)     (Get-MetricLevel $w.Disk 'winsat')
+    Add-KvRow $c.Stack "Scale" "1.0 (oldest) to 9.9 - capability class, not health" $null
+    Show-HealthKv @($c.Card)
+    Write-ActionLog "Viewed WinSAT performance scores"
+})
 
 # ------ wire: device and compliance -----------------------------------------------------------
 

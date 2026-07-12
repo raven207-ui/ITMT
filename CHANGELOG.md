@@ -6,6 +6,25 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Enterprise GUI v5.6] - 2026-07-12  (hardware-class scores)
+
+### Added
+- `[Enterprise GUI]` **Performance Scores** (System Health / HARDWARE) - the cached
+  WinSAT assessment (`Win32_WinSAT` via CIM, 1.0-9.9) as a pill card: base + CPU /
+  memory / graphics / disk, assessment validity, and the stored-assessment date from
+  the DataStore XML. **Reads the stored scores - benchmarks nothing.** New `winsat`
+  thresholds in `Get-MetricLevel` (<4 crit "ancient", <6 warn "aging/HDD-class",
+  else ok) answer the unspoken slow-ticket question: is this machine just old?
+  A disk score in the 5s outs a mechanical drive at a glance.
+- `[Enterprise GUI]` **Slowness Triage: "Hardware class (WinSAT)" INFO row** - base +
+  component scores inline in the triage output, with a "mechanical/slow disk - set
+  expectations" note when the disk score is under 6. Context, not remediation, so it
+  reads as INFO. Skipped cleanly when no valid assessment is stored.
+
+### Verified
+- Parse clean; **95/95 tests** (3 new winsat threshold assertions); XAML loads with the
+  new control resolving; `Get-PerfScores` + the triage row smoke-run live on real data.
+
 ## [Enterprise GUI v5.5.1] - 2026-07-11  (Handover Bundle scope fix)
 
 ### Fixed

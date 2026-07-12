@@ -154,6 +154,11 @@ Assert ((Get-MetricLevel 2 'sigAge') -eq 'ok')   "sig age <=3 days is ok"
 Assert ((Get-MetricLevel 5 'sigAge') -eq 'warn') "sig age 4-7 days is warn"
 Assert ((Get-MetricLevel 9 'sigAge') -eq 'crit') "sig age >7 days is crit"
 
+Write-Host "`nGet-MetricLevel (winsat - hardware-class scores)" -ForegroundColor Cyan
+Assert ((Get-MetricLevel 8.9 'winsat') -eq 'ok')   "winsat >=6 is ok (modern hardware)"
+Assert ((Get-MetricLevel 5.4 'winsat') -eq 'warn') "winsat 4-5.9 is warn (aging/HDD-class)"
+Assert ((Get-MetricLevel 3.2 'winsat') -eq 'crit') "winsat <4 is crit (ancient)"
+
 Write-Host "`nNew-ItmtTicketSummary" -ForegroundColor Cyan
 $t = New-ItmtTicketSummary $full
 Has $t '## IT Support Summary' "summary has heading"

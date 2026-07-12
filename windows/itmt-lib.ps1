@@ -35,6 +35,7 @@ function Get-MetricLevel ([double]$value, [string]$kind) {
         'batHealth'  { if ($value -lt 50) {'crit'} elseif ($value -le 80) {'warn'} else {'ok'} }
         'batCharge'  { if ($value -lt 20) {'crit'} elseif ($value -le 50) {'warn'} else {'ok'} }
         'sigAge'     { if ($value -gt 7) {'crit'} elseif ($value -gt 3) {'warn'} else {'ok'} }
+        'winsat'     { if ($value -lt 4) {'crit'} elseif ($value -lt 6) {'warn'} else {'ok'} }
         default      { 'ok' }
     }
 }

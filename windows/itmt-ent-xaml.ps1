@@ -378,6 +378,8 @@
                       ToolTip="Devices reporting driver errors (Device Manager yellow-bang list)."/>
               <Button x:Name="btnDrivers" Style="{StaticResource Ghost}" Content="Drivers"
                       ToolTip="Driver inventory with type, state and link date (driverquery /v) - companion to Problem Devices. Loads in the background."/>
+              <Button x:Name="btnWinsat" Style="{StaticResource Ghost}" Content="Performance Scores"
+                      ToolTip="Cached WinSAT hardware scores (Win32_WinSAT, 1.0-9.9) - instant hardware-class context for slow tickets. Reads the stored assessment; benchmarks nothing."/>
             </WrapPanel>
             <TextBlock Grid.Row="1" Grid.Column="0" Style="{StaticResource ToolCap}" Text="STABILITY"/>
             <WrapPanel Grid.Row="1" Grid.Column="1">
