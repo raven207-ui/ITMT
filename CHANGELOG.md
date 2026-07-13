@@ -6,6 +6,38 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Personal GUI v1.5] - 2026-07-13  (Enterprise parity pass)
+
+### Added
+The seven Enterprise v5.4-v5.6 diagnostics that make sense at home, ported from
+`itmt-ent-data.ps1` (copies in the monolith, marked for sync):
+
+- `[Personal GUI]` **Antivirus Status** (Health / DIAGNOSE) - Defender posture pill
+  card: real-time + tamper protection, signature age (`sigAge` thresholds), last
+  quick scan, engine; third-party AV listed via SecurityCenter2 fallback.
+- `[Personal GUI]` **Performance Scores** (Health / DIAGNOSE) - cached WinSAT
+  scores card with `winsat` thresholds; "is it slow, or just old?" in one click.
+- `[Personal GUI]` **Drivers** (Health / SYSTEM) - driver inventory
+  (`driverquery /v`, CSV-parsed to an aligned table) streamed off-thread into the
+  console pane via `Invoke-LongOp`.
+- `[Personal GUI]` **Mapped Drives** (Network / INSPECT) - `Get-SmbMapping` with
+  live status.
+- `[Personal GUI]` **Share Test** (Network / TEST + UNC box) - the 3-step UNC
+  reachability ladder (DNS, SMB 445, share access) as a background op - a dead
+  NAS never freezes the window. UNC validated by the lib's `Test-UncPath`.
+- `[Personal GUI]` **Time Sync** (Network / TOOLS) - `w32tm /query /status`.
+- `[Personal GUI]` **Events Around** (Logs + Around box) - System + Application
+  events +/- 5 min around a typed time (`ConvertTo-AroundTime` from the lib),
+  loaded into the same grid so the live filter and row tooltips just work.
+- `[Personal GUI]` **Dirty Bit Check** (Repair / CHECK) - `fsutil dirty query` +
+  BootExecute verdict (same chkntfs-free approach as Enterprise v5.5).
+
+Kept Enterprise-only on purpose: Domain Trust, MDM Diag CAB, Kerberos/credential
+purge - managed-estate features.
+
+### Verified
+- Parse clean; XAML loads headless with all 10 new controls resolving; 95/95 tests.
+
 ## [Enterprise GUI v5.6] - 2026-07-12  (hardware-class scores)
 
 ### Added

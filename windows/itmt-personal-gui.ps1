@@ -10,7 +10,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
 # Shared renderers (report + ticket summary). Lives next to this script.
 . (Join-Path $PSScriptRoot "itmt-lib.ps1")
 
-$VERSION   = "1.4"
+$VERSION   = "1.5"
 $MODE      = "Personal GUI"
 
 # ------ theme state ------------------------------------------------------------
@@ -258,6 +258,83 @@ function Get-CrashHistory {
     $unexpected = Get-WinEvent -FilterHashtable @{LogName='System'; Id=41} -MaxEvents 10 -ErrorAction SilentlyContinue |
         Select-Object TimeCreated, @{N='Type';E={'Unexpected shutdown (Kernel-Power 41)'}}, @{N='Detail';E={'Power loss / hard reset'}}
     @($bug) + @($unexpected) | Sort-Object TimeCreated -Descending
+}
+
+# ---- v1.5 parity reads: mirrored from itmt-ent-data.ps1 (Enterprise v5.4-v5.6).
+# The Personal GUI is a self-contained monolith by design, so these are copies,
+# not dot-sources - keep them in sync with the Enterprise originals.
+
+function Get-DefenderStatus {
+    # AV posture. Prefers the Defender module; falls back to SecurityCenter2 so a
+    # device running third-party AV still gets an answer instead of an error.
+    try {
+        $s = Get-MpComputerStatus -ErrorAction Stop
+        [PSCustomObject]@{
+            Kind               = 'Defender'
+            AntivirusEnabled   = [bool]$s.AntivirusEnabled
+            RealTimeProtection = [bool]$s.RealTimeProtectionEnabled
+            TamperProtected    = [bool]$s.IsTamperProtected
+            SigAgeDays         = [int]$s.AntivirusSignatureAge
+            SigLastUpdated     = "$($s.AntivirusSignatureLastUpdated)"
+            LastQuickScan      = "$($s.QuickScanEndTime)"
+            Engine             = "$($s.AMEngineVersion)"
+        }
+    } catch {
+        $av = Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct -ErrorAction SilentlyContinue
+        if ($av) { [PSCustomObject]@{ Kind='ThirdParty'; Products=@($av | ForEach-Object { "$($_.displayName)" }) } }
+        else { $null }
+    }
+}
+
+function Get-EventsAround ([datetime]$Center, [int]$Minutes = 5) {
+    # "It broke at 14:02" - System + Application events in a +/- window, oldest first,
+    # shaped like the Logs presets so the live filter and row tooltips just work.
+    $ev = Get-WinEvent -FilterHashtable @{
+        LogName   = @('System','Application')
+        StartTime = $Center.AddMinutes(-$Minutes)
+        EndTime   = $Center.AddMinutes($Minutes)
+    } -ErrorAction SilentlyContinue
+    @($ev | Sort-Object TimeCreated | Select-Object @{N='Time';E={$_.TimeCreated.ToString('HH:mm:ss')}},
+        @{N='Log';E={$_.LogName}}, @{N='Level';E={$_.LevelDisplayName}}, @{N='Source';E={$_.ProviderName}}, Id,
+        @{N='Message';E={$m = ("$($_.Message)" -replace '\s+',' ').Trim(); $m.Substring(0, [Math]::Min(200, $m.Length))}},
+        @{N='_Full';E={$_.Message}})
+}
+
+function Get-PerfScores {
+    # Cached WinSAT scores (Win32_WinSAT, 1.0-9.9) - hardware-class context for
+    # slow-device complaints in one instant read. Nothing is benchmarked here.
+    $w = Get-CimInstance Win32_WinSAT -ErrorAction SilentlyContinue
+    if (-not $w) { return $null }
+    $assessed = $null
+    try {
+        $f = Get-ChildItem "$env:WINDIR\Performance\WinSAT\DataStore\*Formal.Assessment*.xml" -ErrorAction SilentlyContinue |
+             Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        if ($f) { $assessed = $f.LastWriteTime.ToString('yyyy-MM-dd') }
+    } catch {}
+    [PSCustomObject]@{
+        State    = [int]$w.WinSATAssessmentState   # 1 = valid
+        Base     = [double]$w.WinSPRLevel
+        Cpu      = [double]$w.CPUScore
+        Memory   = [double]$w.MemoryScore
+        Graphics = [double]$w.GraphicsScore
+        Disk     = [double]$w.DiskScore
+        Assessed = $assessed
+    }
+}
+
+function Get-DirtyBitStatus {
+    # chkntfs.exe refuses to LAUNCH from PowerShell on some Win11 installs
+    # (CreateProcess "Access is denied" even elevated). Read the same facts from
+    # primary sources: fsutil for the dirty bit (needs admin - unelevated shows
+    # the fsutil error as-is), BootExecute for a scheduled boot-time check.
+    $lines = @(((fsutil dirty query $env:SystemDrive 2>&1 | Out-String).Trim()), "")
+    $be = @((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -ErrorAction SilentlyContinue).BootExecute)
+    $lines += "BootExecute entries:"
+    foreach ($b in $be) { $lines += "  $b" }
+    $extra = @($be | Where-Object { "$_".Trim() -and "$_".Trim() -ne 'autocheck autochk *' })
+    $lines += $(if ($extra.Count) { "Non-default entry present - a boot-time check (or a third-party autochk hook) IS scheduled." }
+                else { "No boot-time chkdsk scheduled (default 'autocheck autochk *' only)." })
+    $lines -join "`r`n"
 }
 
 # ---- Personal extras: WiFi, public IP, power plans, app debloat --------------
@@ -765,6 +842,9 @@ function Build-ReportData ($notes) {
               <TextBlock Text="Port:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
               <TextBox x:Name="netPort" Width="52" Height="30" VerticalContentAlignment="Center" Text="443" Margin="0,0,8,8"
                        ToolTip="TCP port for Port Test, 1-65535. Empty defaults to 443 (HTTPS)."/>
+              <TextBlock Text="UNC:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
+              <TextBox x:Name="shareUnc" Width="200" Height="30" VerticalContentAlignment="Center" Margin="0,0,8,8"
+                       ToolTip="UNC path for Share Test, e.g. \\server\share or \\nas.local\media\films. Validated."/>
             </WrapPanel>
             <TextBlock Grid.Row="1" Grid.Column="0" Style="{StaticResource ToolCap}" Text="TEST"/>
             <WrapPanel Grid.Row="1" Grid.Column="1">
@@ -775,6 +855,8 @@ function Build-ReportData ($notes) {
               <Button x:Name="btnDns"   Style="{StaticResource Action}" Content="DNS Lookup" ToolTip="Resolve the target name, or reverse-lookup an IP (Resolve-DnsName)."/>
               <Button x:Name="btnPortTest" Style="{StaticResource Action}" Content="Port Test"
                       ToolTip="TCP reachability of the target on the Port box's port (Test-NetConnection). Filtered ports take ~20s to time out."/>
+              <Button x:Name="btnShareTest" Style="{StaticResource Action}" Content="Share Test"
+                      ToolTip="UNC reachability ladder for the UNC box: DNS resolve, SMB port 445, share access - PASS/FAIL per step. Runs in the background (a dead server can hang for many seconds)."/>
             </WrapPanel>
             <TextBlock Grid.Row="2" Grid.Column="0" Style="{StaticResource ToolCap}" Text="INSPECT"/>
             <WrapPanel Grid.Row="2" Grid.Column="1">
@@ -783,11 +865,15 @@ function Build-ReportData ($notes) {
                       ToolTip="ARP cache - IP-to-MAC mappings on the local subnet (arp -a)."/>
               <Button x:Name="btnRoute" Style="{StaticResource Ghost}" Content="Routes"
                       ToolTip="IPv4 / IPv6 routing table (route print)."/>
+              <Button x:Name="btnMapped" Style="{StaticResource Ghost}" Content="Mapped Drives"
+                      ToolTip="SMB drive mappings with live status (Get-SmbMapping) - first check when a network drive is gone."/>
             </WrapPanel>
             <TextBlock Grid.Row="3" Grid.Column="0" Style="{StaticResource ToolCap}" Text="TOOLS"/>
             <WrapPanel Grid.Row="3" Grid.Column="1">
               <Button x:Name="btnFlush" Style="{StaticResource Ghost}" Content="Flush DNS" ToolTip="Clear the DNS resolver cache (ipconfig /flushdns). Safe; no admin needed."/>
               <Button x:Name="btnWifiPw" Style="{StaticResource Ghost}" Content="WiFi Passwords" ToolTip="Show saved WiFi network names and their passwords (netsh wlan). Home-use convenience."/>
+              <Button x:Name="btnTimeSync" Style="{StaticResource Ghost}" Content="Time Sync"
+                      ToolTip="Windows Time status (w32tm /query /status): source, stratum, last successful sync. Clock skew silently breaks logins and HTTPS."/>
               <Button x:Name="btnPublicIP" Style="{StaticResource Ghost}" Content="Public IP" ToolTip="Look up this machine's public IP address."/>
               <Button x:Name="btnSpeed" Style="{StaticResource Ghost}" Content="Speed Test" ToolTip="Internet speed test via fast.com (needs Node.js/fast-cli). Personal only."/>
             </WrapPanel>
@@ -810,6 +896,8 @@ function Build-ReportData ($notes) {
               <Button x:Name="btnDiskHealth" Style="{StaticResource Action}" Content="Disk Health (SMART)" ToolTip="SMART predictive-failure status per physical disk."/>
               <Button x:Name="btnProblemDev" Style="{StaticResource Action}" Content="Problem Devices" ToolTip="Devices reporting driver errors (Device Manager yellow-bang list)."/>
               <Button x:Name="btnCrashHist"  Style="{StaticResource Action}" Content="Crash History" ToolTip="Recent BSOD / critical and application-crash events."/>
+              <Button x:Name="btnDefender"   Style="{StaticResource Action}" Content="Antivirus Status" ToolTip="Defender posture: real-time protection, tamper protection, signature age, last scan. Third-party AV listed via SecurityCenter2."/>
+              <Button x:Name="btnWinsat"     Style="{StaticResource Action}" Content="Performance Scores" ToolTip="Cached WinSAT hardware scores (1.0-9.9): CPU, memory, graphics, disk - is this machine slow, or just old? Instant read; benchmarks nothing."/>
             </WrapPanel>
             <TextBlock Grid.Row="1" Grid.Column="0" Style="{StaticResource ToolCap}" Text="SYSTEM"/>
             <WrapPanel Grid.Row="1" Grid.Column="1">
@@ -817,6 +905,7 @@ function Build-ReportData ($notes) {
               <Button x:Name="btnSoftware"  Style="{StaticResource Ghost}"  Content="Installed Software" ToolTip="Installed software with version and publisher."/>
               <Button x:Name="btnPowerPlan" Style="{StaticResource Ghost}"  Content="Power Plan" ToolTip="View and switch the active Windows power plan. Personal only (policy-managed on Enterprise)."/>
               <Button x:Name="btnEnvVars"   Style="{StaticResource Ghost}"  Content="Env Vars" ToolTip="View user and system environment variables. Personal only."/>
+              <Button x:Name="btnDrivers"   Style="{StaticResource Ghost}"  Content="Drivers" ToolTip="Driver inventory (driverquery /v): module, type, state, link date. Takes a few seconds; runs in the background."/>
             </WrapPanel>
             <TextBlock Grid.Row="2" Grid.Column="0" Style="{StaticResource ToolCap}" Text="FILTER"/>
             <WrapPanel Grid.Row="2" Grid.Column="1">
@@ -896,6 +985,11 @@ function Build-ReportData ($notes) {
               <ComboBoxItem Content="Application crashes (1000)"/>
             </ComboBox>
             <Button x:Name="btnLogLoad" Style="{StaticResource Action}" Content="Load" Margin="10,0,16,0" ToolTip="Load the selected event-log preset into the grid. Failed logins need admin."/>
+            <TextBlock Text="Around:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
+            <TextBox x:Name="logAroundTime" Width="70" Height="30" VerticalContentAlignment="Center" Margin="0,0,8,0"
+                     ToolTip="'It broke at 14:02' - a time like 14:02 (today) or 2026-07-12 14:02."/>
+            <Button x:Name="btnEventsAround" Style="{StaticResource Action}" Content="Events Around" Margin="0,0,16,0"
+                    ToolTip="System + Application events +/- 5 minutes around the Around box's time, oldest first - correlate a crash with what happened around it."/>
             <TextBlock Text="Filter:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
             <TextBox x:Name="logFilter" Width="240" Height="30" VerticalContentAlignment="Center"/>
             <TextBlock x:Name="logCount" VerticalAlignment="Center" Margin="12,0,0,0" Foreground="{DynamicResource TextMuted}" FontSize="12"/>
@@ -917,6 +1011,7 @@ function Build-ReportData ($notes) {
               <Button x:Name="btnChkdsk"     Style="{StaticResource Action}" Content="chkdsk (scan)"
                       ToolTip="Read-only chkdsk scan of the system drive - reports problems, fixes nothing, schedules no reboot. Needs admin; a few minutes."/>
               <Button x:Name="btnLicense"    Style="{StaticResource Ghost}"  Content="License Status" ToolTip="Windows activation and license status (slmgr /xpr)."/>
+              <Button x:Name="btnDirtyBit"   Style="{StaticResource Ghost}"  Content="Dirty Bit Check" ToolTip="Is the system volume flagged dirty / is a boot-time chkdsk scheduled? (fsutil dirty query + BootExecute). Needs admin for the dirty bit."/>
             </WrapPanel>
             <TextBlock Grid.Row="1" Grid.Column="0" Style="{StaticResource ToolCap}" Text="REPAIR"/>
             <WrapPanel Grid.Row="1" Grid.Column="1">
@@ -1393,6 +1488,39 @@ function Invoke-LongOp {
     $o.ScrollToEnd()
     Set-Status "WiFi profiles: $($wifi.Count)"
 })
+(& $ctl "btnMapped").Add_Click({
+    $o = & $ctl "netOut"
+    $m = @(Get-SmbMapping -ErrorAction SilentlyContinue | Select-Object Status, LocalPath, RemotePath)
+    if ($m.Count) { $o.Text = "MAPPED DRIVES`r`n" + ($m | Format-Table -AutoSize | Out-String).TrimEnd() + "`r`n" }
+    else { $o.Text = "No mapped network drives (Get-SmbMapping returned nothing)." }
+})
+(& $ctl "btnTimeSync").Add_Click({
+    Set-Status "Querying Windows Time..."
+    (& $ctl "netOut").Text = "TIME SYNC (w32tm /query /status)`r`n`r`n" + (w32tm /query /status 2>&1 | Out-String).Trim()
+    Set-Status "Ready"
+})
+(& $ctl "btnShareTest").Add_Click({
+    $unc = (& $ctl "shareUnc").Text.Trim()
+    if (-not (Test-UncPath $unc)) { Set-Status "Enter a UNC path like \\server\share (letters, digits, dots, dashes, spaces)"; return }
+    # Ladder runs in the background runspace - a dead server can hang the SMB
+    # probes for many seconds and must never block the UI thread. $unc is safe to
+    # embed in the single-quoted literal below: Test-UncPath whitelists
+    # [A-Za-z0-9._$&() -] only - no quotes, backticks or newlines get through.
+    $cmd = @"
+`$unc = '$unc'
+`$server = ((`$unc -replace '^\\\\','') -split '\\')[0]
+`$ip = `$null
+try { `$ip = ([System.Net.Dns]::GetHostAddresses(`$server) | Select-Object -First 1).IPAddressToString } catch {}
+'[1] DNS resolve : {0,-26} {1}' -f `$server, `$(if (`$ip) { "PASS (`$ip)" } else { 'FAIL (name does not resolve)' })
+`$tcp = `$false
+if (`$ip) { `$tcp = [bool](Test-NetConnection -ComputerName `$server -Port 445 -WarningAction SilentlyContinue -ErrorAction SilentlyContinue).TcpTestSucceeded }
+'[2] SMB TCP 445 : {0,-26} {1}' -f `$server, `$(if (`$tcp) { 'PASS' } else { 'FAIL (port blocked or host down)' })
+`$ok = `$false
+if (`$tcp) { `$ok = Test-Path -LiteralPath `$unc -ErrorAction SilentlyContinue }
+'[3] Share access: {0,-26} {1}' -f `$unc, `$(if (`$ok) { 'PASS (reachable as this user)' } else { 'FAIL (no access, or path not found)' })
+"@
+    Invoke-LongOp -Command $cmd -OutBox (& $ctl "netOut") -Label "Share test $unc"
+})
 (& $ctl "btnPublicIP").Add_Click({
     Set-Status "Looking up public IP..."
     $o = & $ctl "netOut"
@@ -1538,6 +1666,50 @@ function Show-HealthKv ($cards) { Show-KvCards "healthKvScroll" "healthKv" "heal
     if (-not $c) { Show-HealthText "No bugchecks or unexpected shutdowns found in the System log." }
     else { Show-HealthGrid $c }
     Set-Status "Ready"
+})
+(& $ctl "btnDefender").Add_Click({
+    Set-Status "Reading AV posture..."
+    $d = Get-DefenderStatus
+    if (-not $d) { Show-HealthText "No AV status readable (Defender module and SecurityCenter2 both unavailable)."; Set-Status "Ready"; return }
+    $c = New-KvCard "Antivirus Posture"
+    if ($d.Kind -eq 'ThirdParty') {
+        Add-KvRow $c.Stack "Microsoft Defender" "Not primary (third-party AV registered)" 'mut'
+        foreach ($p in $d.Products) { Add-KvRow $c.Stack "Registered AV" $p $null }
+    } else {
+        Add-KvRow $c.Stack "Antivirus enabled" $d.AntivirusEnabled $(if ($d.AntivirusEnabled) {'ok'} else {'crit'})
+        Add-KvRow $c.Stack "Real-time protection" $d.RealTimeProtection $(if ($d.RealTimeProtection) {'ok'} else {'crit'})
+        Add-KvRow $c.Stack "Tamper protection" $d.TamperProtected $(if ($d.TamperProtected) {'ok'} else {'warn'})
+        Add-KvRow $c.Stack "Signature age" "$($d.SigAgeDays) day(s)" (Get-MetricLevel $d.SigAgeDays 'sigAge')
+        Add-KvRow $c.Stack "Signatures updated" $d.SigLastUpdated $null
+        if ($d.LastQuickScan) { Add-KvRow $c.Stack "Last quick scan" $d.LastQuickScan $null }
+        Add-KvRow $c.Stack "Engine" $d.Engine $null
+    }
+    Show-HealthKv @($c.Card)
+    Set-Status "Ready"
+})
+(& $ctl "btnWinsat").Add_Click({
+    $w = Get-PerfScores
+    if (-not $w -or $w.Base -le 0) {
+        Show-HealthText "No WinSAT assessment stored on this device.`r`n`r`nRun 'winsat formal' from an elevated console (idle maintenance normally keeps this fresh), then check again."
+        return
+    }
+    $c = New-KvCard "Hardware Performance Scores (WinSAT)"
+    Add-KvRow $c.Stack "Assessment" $(if ($w.State -eq 1) {"Valid"} else {"State $($w.State) - may be stale/incomplete"}) $(if ($w.State -eq 1) {'ok'} else {'warn'})
+    if ($w.Assessed) { Add-KvRow $c.Stack "Assessed on" $w.Assessed $null }
+    Add-KvRow $c.Stack "Base score (lowest component)" ("{0:N1}" -f $w.Base) (Get-MetricLevel $w.Base 'winsat')
+    Add-KvRow $c.Stack "CPU"      ("{0:N1}" -f $w.Cpu)      (Get-MetricLevel $w.Cpu 'winsat')
+    Add-KvRow $c.Stack "Memory"   ("{0:N1}" -f $w.Memory)   (Get-MetricLevel $w.Memory 'winsat')
+    Add-KvRow $c.Stack "Graphics" ("{0:N1}" -f $w.Graphics) (Get-MetricLevel $w.Graphics 'winsat')
+    Add-KvRow $c.Stack "Disk"     ("{0:N1}" -f $w.Disk)     (Get-MetricLevel $w.Disk 'winsat')
+    Add-KvRow $c.Stack "Scale" "1.0 (oldest) to 9.9 - capability class, not health" $null
+    Show-HealthKv @($c.Card)
+})
+(& $ctl "btnDrivers").Add_Click({
+    # driverquery /v takes several seconds - stream it into the console pane instead
+    # of blocking the UI. CSV -> table keeps the columns aligned and readable.
+    Show-HealthText ""
+    Invoke-LongOp -Command 'driverquery /v /fo csv 2>$null | ConvertFrom-Csv | Select-Object ''Module Name'',''Display Name'',''Driver Type'',State,''Start Mode'',''Link Date'' | Format-Table -AutoSize | Out-String -Width 220' `
+                  -OutBox (& $ctl "healthOut") -Label "Driver inventory (driverquery /v)"
 })
 (& $ctl "healthFilter").Add_TextChanged({ Apply-HealthFilter })
 
@@ -1690,6 +1862,14 @@ function Apply-LogFilter {
     Apply-LogFilter
     Set-Status "Loaded $(@($script:logData).Count) entries"
 })
+(& $ctl "btnEventsAround").Add_Click({
+    $t = ConvertTo-AroundTime (& $ctl "logAroundTime").Text
+    if (-not $t) { Set-Status "Enter a time like 14:02 (today) or 2026-07-12 14:02"; return }
+    Set-Status "Loading events around $($t.ToString('HH:mm'))..."
+    $script:logData = @(Get-EventsAround $t 5)
+    Apply-LogFilter
+    Set-Status "Loaded $(@($script:logData).Count) events +/- 5 min around $($t.ToString('yyyy-MM-dd HH:mm'))"
+})
 (& $ctl "logFilter").Add_TextChanged({ Apply-LogFilter })
 
 # ------ wire: repair ----------------------------------------------------------
@@ -1712,6 +1892,12 @@ foreach ($op in $repairOps) {
         Invoke-LongOp -Command $op.Cmd -OutBox (& $ctl "repairOut") -Label $op.Label
     }.GetNewClosure())
 }
+(& $ctl "btnDirtyBit").Add_Click({
+    # Instant reads (fsutil + one registry value) - no runspace needed.
+    $o = & $ctl "repairOut"
+    $o.AppendText("`r`n=== Dirty Bit Check ($env:SystemDrive) ===`r`n" + (Get-DirtyBitStatus) + "`r`n")
+    $o.ScrollToEnd()
+})
 
 # ------ wire: cleanup ---------------------------------------------------------
 
