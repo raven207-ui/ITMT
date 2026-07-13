@@ -235,10 +235,7 @@ function Show-HealthKv ($cards) { Show-KvCards 'health' $cards }
     Set-Status "Ready"
 })
 (& $ctl "btnGpu").Add_Click({
-    $g = Get-CimInstance Win32_VideoController | Select-Object Name,
-        @{N="VRAM(MB)";E={[math]::Round($_.AdapterRAM/1MB,0)}}, DriverVersion,
-        @{N="Resolution";E={"$($_.CurrentHorizontalResolution)x$($_.CurrentVerticalResolution)"}}
-    Show-HealthGrid $g
+    Show-HealthGrid (Get-GpuInfo)
 })
 (& $ctl "btnTopProc").Add_Click({
     $p = Get-Process | Sort-Object WorkingSet -Descending | Select-Object -First 25 |

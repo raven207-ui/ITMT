@@ -6,6 +6,17 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Enterprise GUI v5.6.1] + [Personal GUI v1.7.1] - 2026-07-13  (GPU VRAM fix)
+
+### Fixed
+- `[Enterprise GUI]` `[Personal GUI]` **GPU VRAM over 4 GB reported wrong** -
+  `Win32_VideoController.AdapterRAM` is a uint32, so it caps at 4095 MB (an
+  RTX 3090 showed "4095"). New shared read `Get-GpuInfo` takes the true size
+  from the display driver's registry QWORD
+  (`HardwareInformation.qwMemorySize`), matched to the controller by
+  `MatchingDeviceId` prefix, with AdapterRAM as the fallback for drivers that
+  don't publish it. Verified live: RTX 3090 now reports 24576 MB.
+
 ## [Personal GUI v1.7] - 2026-07-13  (maintenance actions pack)
 
 ### Added

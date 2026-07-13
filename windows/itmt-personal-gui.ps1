@@ -10,7 +10,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
 # Shared renderers (report + ticket summary). Lives next to this script.
 . (Join-Path $PSScriptRoot "itmt-lib.ps1")
 
-$VERSION   = "1.7"
+$VERSION   = "1.7.1"
 $MODE      = "Personal GUI"
 
 # ------ theme state ------------------------------------------------------------
@@ -263,6 +263,33 @@ function Get-CrashHistory {
 # ---- v1.5 parity reads: mirrored from itmt-ent-data.ps1 (Enterprise v5.4-v5.6).
 # The Personal GUI is a self-contained monolith by design, so these are copies,
 # not dot-sources - keep them in sync with the Enterprise originals.
+
+function Get-GpuInfo {
+    # Win32_VideoController.AdapterRAM is a uint32 - it caps at 4 GB, so every
+    # modern card lies (an RTX 3090 reports 4095 MB). The display driver stores
+    # the true size as a QWORD (HardwareInformation.qwMemorySize) under its
+    # class key; match it to the controller by MatchingDeviceId prefix.
+    $regRoot = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}'
+    $keys = @(Get-ChildItem $regRoot -ErrorAction SilentlyContinue |
+        Where-Object { $_.PSChildName -match '^\d{4}$' } |
+        ForEach-Object { Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue })
+    @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object {
+        $pnp = "$($_.PNPDeviceID)"
+        $qw = $null
+        foreach ($k in $keys) {
+            if ($k.MatchingDeviceId -and $pnp -like "$($k.MatchingDeviceId)*") {
+                $qw = $k.'HardwareInformation.qwMemorySize'; break
+            }
+        }
+        $mb = if ($qw) { [math]::Round($qw/1MB,0) } else { [math]::Round($_.AdapterRAM/1MB,0) }
+        [PSCustomObject]@{
+            Name          = $_.Name
+            'VRAM(MB)'    = $mb
+            DriverVersion = $_.DriverVersion
+            Resolution    = "$($_.CurrentHorizontalResolution)x$($_.CurrentVerticalResolution)"
+        }
+    })
+}
 
 function Get-DefenderStatus {
     # AV posture. Prefers the Defender module; falls back to SecurityCenter2 so a
@@ -1619,10 +1646,7 @@ function Show-HealthKv ($cards) { Show-KvCards "healthKvScroll" "healthKv" "heal
     Show-HealthKv @($c.Card)
 })
 (& $ctl "btnGpu").Add_Click({
-    $g = Get-CimInstance Win32_VideoController | Select-Object Name,
-        @{N="VRAM(MB)";E={[math]::Round($_.AdapterRAM/1MB,0)}}, DriverVersion,
-        @{N="Resolution";E={"$($_.CurrentHorizontalResolution)x$($_.CurrentVerticalResolution)"}}
-    Show-HealthGrid $g
+    Show-HealthGrid (Get-GpuInfo)
 })
 (& $ctl "btnPowerPlan").Add_Click({
     $plans = @(Get-PowerPlans)

@@ -192,6 +192,33 @@ function _WmiStr ($arr) {
 
 # Connected displays via WmiMonitorID (root\wmi; standard-user ok) - asset-friendly
 # (manufacturer / model / serial / year). Virtual/remote displays may not report EDID.
+function Get-GpuInfo {
+    # Win32_VideoController.AdapterRAM is a uint32 - it caps at 4 GB, so every
+    # modern card lies (an RTX 3090 reports 4095 MB). The display driver stores
+    # the true size as a QWORD (HardwareInformation.qwMemorySize) under its
+    # class key; match it to the controller by MatchingDeviceId prefix.
+    $regRoot = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}'
+    $keys = @(Get-ChildItem $regRoot -ErrorAction SilentlyContinue |
+        Where-Object { $_.PSChildName -match '^\d{4}$' } |
+        ForEach-Object { Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue })
+    @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object {
+        $pnp = "$($_.PNPDeviceID)"
+        $qw = $null
+        foreach ($k in $keys) {
+            if ($k.MatchingDeviceId -and $pnp -like "$($k.MatchingDeviceId)*") {
+                $qw = $k.'HardwareInformation.qwMemorySize'; break
+            }
+        }
+        $mb = if ($qw) { [math]::Round($qw/1MB,0) } else { [math]::Round($_.AdapterRAM/1MB,0) }
+        [PSCustomObject]@{
+            Name          = $_.Name
+            'VRAM(MB)'    = $mb
+            DriverVersion = $_.DriverVersion
+            Resolution    = "$($_.CurrentHorizontalResolution)x$($_.CurrentVerticalResolution)"
+        }
+    })
+}
+
 function Get-DisplayInfo {
     Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorID -ErrorAction SilentlyContinue | ForEach-Object {
         [PSCustomObject]@{

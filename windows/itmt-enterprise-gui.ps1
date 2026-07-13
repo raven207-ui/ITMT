@@ -21,7 +21,7 @@ if (-not (Test-Path $libPath)) {
 }
 . $libPath
 
-$VERSION   = "5.6"
+$VERSION   = "5.6.1"
 $MODE      = "Enterprise GUI"
 
 # ------ theme state ------------------------------------------------------------
