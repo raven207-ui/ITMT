@@ -10,7 +10,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
 # Shared renderers (report + ticket summary). Lives next to this script.
 . (Join-Path $PSScriptRoot "itmt-lib.ps1")
 
-$VERSION   = "1.6"
+$VERSION   = "1.7"
 $MODE      = "Personal GUI"
 
 # ------ theme state ------------------------------------------------------------
@@ -1016,11 +1016,14 @@ function Build-ReportData ($notes) {
                       ToolTip="Read-only chkdsk scan of the system drive - reports problems, fixes nothing, schedules no reboot. Needs admin; a few minutes."/>
               <Button x:Name="btnLicense"    Style="{StaticResource Ghost}"  Content="License Status" ToolTip="Windows activation and license status (slmgr /xpr)."/>
               <Button x:Name="btnDirtyBit"   Style="{StaticResource Ghost}"  Content="Dirty Bit Check" ToolTip="Is the system volume flagged dirty / is a boot-time chkdsk scheduled? (fsutil dirty query + BootExecute). Needs admin for the dirty bit."/>
+              <Button x:Name="btnDismAnalyze" Style="{StaticResource Action}" Content="DISM AnalyzeStore" ToolTip="Analyze the Windows component store (WinSxS): actual size and a 'cleanup recommended: yes/no' verdict. Read-only; a minute or two."/>
+              <Button x:Name="btnMemDiag"    Style="{StaticResource Ghost}"  Content="Memory Diagnostic" ToolTip="Open Windows Memory Diagnostic (mdsched) - its own dialog offers to test RAM at the next restart. For random freezes / BSODs; pairs with Crash History."/>
             </WrapPanel>
             <TextBlock Grid.Row="1" Grid.Column="0" Style="{StaticResource ToolCap}" Text="REPAIR"/>
             <WrapPanel Grid.Row="1" Grid.Column="1">
               <Button x:Name="btnSfc"        Style="{StaticResource Action}" Content="SFC /scannow" ToolTip="System File Checker: scans and repairs protected system files. Needs admin; 5-15 min."/>
               <Button x:Name="btnDismRestore" Style="{StaticResource Danger}" Content="DISM RestoreHealth" ToolTip="Repairs the component store; may download from Windows Update. Needs admin; 10-30 min (asks for confirmation)."/>
+              <Button x:Name="btnDismCleanup" Style="{StaticResource Danger}" Content="Component Cleanup" ToolTip="DISM /StartComponentCleanup: reclaim WinSxS space (often gigabytes on old installs) - the only Microsoft-sanctioned way. No /ResetBase, so update uninstall stays possible. 10-30 min (asks for confirmation)."/>
             </WrapPanel>
             <TextBlock Grid.Row="2" Grid.Column="0" Style="{StaticResource ToolCap}" Text="RESET"/>
             <WrapPanel Grid.Row="2" Grid.Column="1">
@@ -1068,6 +1071,9 @@ function Build-ReportData ($notes) {
             <Button x:Name="btnQuickOpt" Style="{StaticResource Danger}" Content="Quick Optimize (clean caches)" ToolTip="One-click safe cleanup (temp, WU cache, thumbnails, prefetch, recycle bin) plus DNS flush (asks for confirmation)."/>
             <Button x:Name="btnRestartExplorer" Style="{StaticResource Ghost}" Content="Restart Explorer" ToolTip="Restart Windows Explorer (explorer.exe) - fixes a hung taskbar / shell. Personal only."/>
             <Button x:Name="btnFlushDns2" Style="{StaticResource Ghost}" Content="Flush DNS" ToolTip="Clear the DNS resolver cache (ipconfig /flushdns)."/>
+            <Button x:Name="btnWingetList" Style="{StaticResource Action}" Content="Check App Updates" ToolTip="List installed apps with an update available (winget upgrade). Read-only. Outdated apps are the #1 home security gap."/>
+            <Button x:Name="btnWingetAll"  Style="{StaticResource Danger}" Content="Update All Apps" ToolTip="winget upgrade --all: update every app winget can update (asks for confirmation). Installers stream into the console; can take a while."/>
+            <Button x:Name="btnWsreset"    Style="{StaticResource Ghost}"  Content="Reset Store Cache" ToolTip="wsreset.exe - clears the Microsoft Store cache (fixes a broken Store / stuck app installs). Store opens when done, ~30 s (asks for confirmation)."/>
           </WrapPanel>
           <TextBox Grid.Row="1" x:Name="optimizeOut" FontFamily="Consolas" FontSize="12" IsReadOnly="True"
                    VerticalScrollBarVisibility="Auto" Background="{StaticResource ConsoleBg}" Foreground="{StaticResource ConsoleFg}" Padding="10" Margin="0,0,0,14"/>
@@ -1937,6 +1943,9 @@ $repairOps = @(
     @{ Btn='btnTcpReset';   Cmd='netsh int ip reset';                        Label='Reset TCP/IP';      Confirm='Reset TCP/IP stack? Reboot recommended after.' }
     @{ Btn='btnWinsock';    Cmd='netsh winsock reset';                       Label='Reset Winsock';     Confirm='Reset Winsock catalog? Reboot recommended after.' }
     @{ Btn='btnLicense';    Cmd="cscript //Nologo `"$env:SystemRoot\System32\slmgr.vbs`" /xpr"; Label='License Status'; Confirm=$null }
+    @{ Btn='btnDismAnalyze';Cmd='DISM /Online /Cleanup-Image /AnalyzeComponentStore'; Label='DISM AnalyzeComponentStore'; Confirm=$null }
+    # No /ResetBase on purpose: it makes installed updates permanent (uninstall impossible).
+    @{ Btn='btnDismCleanup';Cmd='DISM /Online /Cleanup-Image /StartComponentCleanup'; Label='DISM StartComponentCleanup'; Confirm='Clean up the Windows component store (WinSxS)? Often reclaims gigabytes on older installs. Needs admin; 10-30 min.' }
 )
 foreach ($op in $repairOps) {
     (& $ctl $op.Btn).Add_Click({
@@ -1944,6 +1953,11 @@ foreach ($op in $repairOps) {
         Invoke-LongOp -Command $op.Cmd -OutBox (& $ctl "repairOut") -Label $op.Label
     }.GetNewClosure())
 }
+(& $ctl "btnMemDiag").Add_Click({
+    # mdsched shows its own restart-now-or-later dialog - no ITMT gate needed.
+    try { Start-Process mdsched.exe; Set-Status "Windows Memory Diagnostic opened - it offers to test RAM at the next restart" }
+    catch { Set-Status "Could not open mdsched: $($_.Exception.Message)" }
+})
 (& $ctl "btnDirtyBit").Add_Click({
     # Instant reads (fsutil + one registry value) - no runspace needed.
     $o = & $ctl "repairOut"
@@ -2019,6 +2033,27 @@ function Apply-StartupFilter {
 }
 (& $ctl "startupFilter").Add_TextChanged({ Apply-StartupFilter })
 
+# winget is inbox on Win11 / Store-delivered on Win10 1809+ - detect and degrade
+# gracefully instead of breaking the zero-dependency promise.
+function Test-Winget {
+    if (Get-Command winget -ErrorAction SilentlyContinue) { return $true }
+    (& $ctl "optimizeOut").Text = "winget is not available in this session.`r`n`r`nOn Windows 11 it is inbox; on Windows 10 install 'App Installer' from the Microsoft Store. Elevated sessions on some machines cannot see the per-user winget alias."
+    $false
+}
+(& $ctl "btnWingetList").Add_Click({
+    if (-not (Test-Winget)) { return }
+    Invoke-LongOp -Command 'winget upgrade --include-unknown' -OutBox (& $ctl "optimizeOut") -Label "winget upgrade (list only)"
+})
+(& $ctl "btnWingetAll").Add_Click({
+    if (-not (Test-Winget)) { return }
+    if ([System.Windows.MessageBox]::Show("Update ALL apps winget can update? Installers run one after another and may take a long time. Save your work in open apps first - some installers close the app they update.","Update all apps","YesNo","Warning") -ne "Yes") { return }
+    Invoke-LongOp -Command 'winget upgrade --all --include-unknown --accept-source-agreements' -OutBox (& $ctl "optimizeOut") -Label "winget upgrade --all"
+})
+(& $ctl "btnWsreset").Add_Click({
+    if ([System.Windows.MessageBox]::Show("Reset the Microsoft Store cache? Takes ~30 seconds; the Store opens when done.","Reset Store cache","YesNo","Question") -ne "Yes") { return }
+    try { Start-Process wsreset.exe; Set-Status "wsreset running - the Store opens when the cache is cleared" }
+    catch { Set-Status "Could not run wsreset: $($_.Exception.Message)" }
+})
 (& $ctl "btnTriage").Add_Click({
     Set-Status "Running slowness triage..."
     $o = & $ctl "optimizeOut"; $o.Text = "SLOWNESS TRIAGE  -  $env:COMPUTERNAME  -  $(Get-Date -Format 'yyyy-MM-dd HH:mm')`r`n`r`n"

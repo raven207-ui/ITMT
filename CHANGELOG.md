@@ -6,6 +6,32 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Personal GUI v1.7] - 2026-07-13  (maintenance actions pack)
+
+### Added
+- `[Personal GUI]` **Check App Updates / Update All Apps** (Optimize) - `winget
+  upgrade` list (read-only) + confirm-gated `winget upgrade --all
+  --include-unknown --accept-source-agreements`, both streamed via
+  `Invoke-LongOp`. Outdated apps are the #1 home security gap. winget detected
+  at click time and degraded gracefully (inbox Win11 / Store-delivered Win10;
+  elevated sessions sometimes lack the per-user alias) - the zero-dependency
+  promise holds.
+- `[Personal GUI]` **Reset Store Cache** (Optimize) - confirm-gated
+  `wsreset.exe` for a broken Microsoft Store / stuck app installs.
+- `[Personal GUI]` **DISM AnalyzeStore** (Repair / CHECK) - component-store
+  size + "cleanup recommended" verdict, read-only.
+- `[Personal GUI]` **Component Cleanup** (Repair / REPAIR) - confirm-gated
+  `DISM /StartComponentCleanup`; the only Microsoft-sanctioned WinSxS diet,
+  often gigabytes on older installs. Deliberately no `/ResetBase` (it makes
+  installed updates permanent).
+- `[Personal GUI]` **Memory Diagnostic** (Repair / CHECK) - opens `mdsched`
+  (its own dialog schedules the RAM test at next restart); pairs with Crash
+  History for random freezes / BSODs.
+
+### Verified
+- Parse clean; headless XAML (20 v1.5-v1.7 controls resolve); 95/95 tests;
+  winget presence detection smoke-run.
+
 ## [Personal GUI v1.6] - 2026-07-13  (home health-check pack)
 
 ### Added
