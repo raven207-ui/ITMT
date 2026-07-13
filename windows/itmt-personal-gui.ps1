@@ -10,7 +10,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
 # Shared renderers (report + ticket summary). Lives next to this script.
 . (Join-Path $PSScriptRoot "itmt-lib.ps1")
 
-$VERSION   = "1.5"
+$VERSION   = "1.6"
 $MODE      = "Personal GUI"
 
 # ------ theme state ------------------------------------------------------------
@@ -894,15 +894,19 @@ function Build-ReportData ($notes) {
               <Button x:Name="btnHardware"  Style="{StaticResource Action}" Content="Hardware" ToolTip="Model, serial, CPU, RAM, BIOS."/>
               <Button x:Name="btnGpu"       Style="{StaticResource Action}" Content="GPU" ToolTip="Video adapters: name, driver, VRAM, resolution."/>
               <Button x:Name="btnDiskHealth" Style="{StaticResource Action}" Content="Disk Health (SMART)" ToolTip="SMART predictive-failure status per physical disk."/>
+              <Button x:Name="btnDiskWear"   Style="{StaticResource Action}" Content="Disk Wear" ToolTip="Reliability counters per physical disk (Get-StorageReliabilityCounter): SSD wear %, temperature, read/write errors, power-on hours. Needs admin; some consumer disks report blanks."/>
               <Button x:Name="btnProblemDev" Style="{StaticResource Action}" Content="Problem Devices" ToolTip="Devices reporting driver errors (Device Manager yellow-bang list)."/>
               <Button x:Name="btnCrashHist"  Style="{StaticResource Action}" Content="Crash History" ToolTip="Recent BSOD / critical and application-crash events."/>
               <Button x:Name="btnDefender"   Style="{StaticResource Action}" Content="Antivirus Status" ToolTip="Defender posture: real-time protection, tamper protection, signature age, last scan. Third-party AV listed via SecurityCenter2."/>
+              <Button x:Name="btnFirewall"   Style="{StaticResource Action}" Content="Firewall" ToolTip="Windows Firewall per-profile status (Domain / Private / Public) - a profile switched off by an 'optimizer' or malware is a common home find."/>
+              <Button x:Name="btnBatReport"  Style="{StaticResource Ghost}"  Content="Battery Report" ToolTip="Full battery report (powercfg /batteryreport): capacity history, usage and drain over time - HTML to the Desktop, opened in the browser."/>
               <Button x:Name="btnWinsat"     Style="{StaticResource Action}" Content="Performance Scores" ToolTip="Cached WinSAT hardware scores (1.0-9.9): CPU, memory, graphics, disk - is this machine slow, or just old? Instant read; benchmarks nothing."/>
             </WrapPanel>
             <TextBlock Grid.Row="1" Grid.Column="0" Style="{StaticResource ToolCap}" Text="SYSTEM"/>
             <WrapPanel Grid.Row="1" Grid.Column="1">
               <Button x:Name="btnTopProc"   Style="{StaticResource Ghost}"  Content="Top Processes" ToolTip="Top processes by CPU and memory."/>
               <Button x:Name="btnSoftware"  Style="{StaticResource Ghost}"  Content="Installed Software" ToolTip="Installed software with version and publisher."/>
+              <Button x:Name="btnHotfix"    Style="{StaticResource Ghost}"  Content="Recent Updates" ToolTip="Installed Windows updates (Get-HotFix), newest first - 'it broke after an update' correlation; pairs with Logs > Events Around."/>
               <Button x:Name="btnPowerPlan" Style="{StaticResource Ghost}"  Content="Power Plan" ToolTip="View and switch the active Windows power plan. Personal only (policy-managed on Enterprise)."/>
               <Button x:Name="btnEnvVars"   Style="{StaticResource Ghost}"  Content="Env Vars" ToolTip="View user and system environment variables. Personal only."/>
               <Button x:Name="btnDrivers"   Style="{StaticResource Ghost}"  Content="Drivers" ToolTip="Driver inventory (driverquery /v): module, type, state, link date. Takes a few seconds; runs in the background."/>
@@ -1703,6 +1707,54 @@ function Show-HealthKv ($cards) { Show-KvCards "healthKvScroll" "healthKv" "heal
     Add-KvRow $c.Stack "Disk"     ("{0:N1}" -f $w.Disk)     (Get-MetricLevel $w.Disk 'winsat')
     Add-KvRow $c.Stack "Scale" "1.0 (oldest) to 9.9 - capability class, not health" $null
     Show-HealthKv @($c.Card)
+})
+(& $ctl "btnDiskWear").Add_Click({
+    Set-Status "Reading disk reliability counters..."
+    $rows = @()
+    foreach ($pd in @(Get-PhysicalDisk -ErrorAction SilentlyContinue)) {
+        $c = $pd | Get-StorageReliabilityCounter -ErrorAction SilentlyContinue
+        $rows += [PSCustomObject]@{
+            Disk            = $pd.FriendlyName
+            Media           = "$($pd.MediaType)"
+            'Wear %'        = $(if ($null -ne $c.Wear) { $c.Wear } else { 'n/a' })
+            'Temp C'        = $(if ($c.Temperature) { $c.Temperature } else { 'n/a' })
+            'Max Temp C'    = $(if ($c.TemperatureMax) { $c.TemperatureMax } else { 'n/a' })
+            'Power-on hrs'  = $(if ($c.PowerOnHours) { $c.PowerOnHours } else { 'n/a' })
+            'Read errors'   = $(if ($null -ne $c.ReadErrorsTotal) { $c.ReadErrorsTotal } else { 'n/a' })
+            'Write errors'  = $(if ($null -ne $c.WriteErrorsTotal) { $c.WriteErrorsTotal } else { 'n/a' })
+        }
+    }
+    if ($rows.Count) { Show-HealthGrid $rows }
+    else { Show-HealthText "No physical disks readable - reliability counters need Administrator rights." }
+    Set-Status "Ready"
+})
+(& $ctl "btnFirewall").Add_Click({
+    $profiles = @(Get-NetFirewallProfile -ErrorAction SilentlyContinue)
+    if (-not $profiles.Count) { Show-HealthText "Could not read firewall profiles (Get-NetFirewallProfile returned nothing)."; return }
+    $c = New-KvCard "Windows Firewall"
+    foreach ($p in $profiles) {
+        $on = "$($p.Enabled)" -eq 'True'
+        Add-KvRow $c.Stack "$($p.Name) profile" $(if ($on) { "On" } else { "OFF" }) $(if ($on) { 'ok' } else { 'crit' })
+    }
+    Add-KvRow $c.Stack "Healthy default" "all three profiles On" $null
+    Show-HealthKv @($c.Card)
+})
+(& $ctl "btnBatReport").Add_Click({
+    if (-not (Get-BatteryInfo)) { Show-HealthText "No battery detected (desktop or VM) - report skipped."; return }
+    Set-Status "Generating battery report..."
+    $f = "$env:USERPROFILE\Desktop\ITMT_BatteryReport_$(Get-Date -Format 'yyyyMMdd_HHmmss').html"
+    $out = (powercfg /batteryreport /output "$f" 2>&1 | Out-String).Trim()
+    if (Test-Path $f) { Start-Process $f; Show-HealthText "Battery report saved and opened:`r`n$f`r`n`r`n$out" }
+    else { Show-HealthText "powercfg /batteryreport failed:`r`n$out" }
+    Set-Status "Ready"
+})
+(& $ctl "btnHotfix").Add_Click({
+    Set-Status "Reading installed updates..."
+    $h = @(Get-HotFix -ErrorAction SilentlyContinue | Sort-Object InstalledOn -Descending |
+        Select-Object @{N='Installed';E={if ($_.InstalledOn) { $_.InstalledOn.ToString('yyyy-MM-dd') } else { '' }}},
+                      HotFixID, Description, InstalledBy)
+    if ($h.Count) { Show-HealthGrid $h } else { Show-HealthText "Get-HotFix returned nothing." }
+    Set-Status "Ready"
 })
 (& $ctl "btnDrivers").Add_Click({
     # driverquery /v takes several seconds - stream it into the console pane instead

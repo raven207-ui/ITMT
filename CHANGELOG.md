@@ -6,6 +6,31 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Personal GUI v1.6] - 2026-07-13  (home health-check pack)
+
+### Added
+Four read-only diagnostics from the 2026-07-13 backlog refresh (mined from
+learn.microsoft.com beyond the commands A-Z page):
+
+- `[Personal GUI]` **Disk Wear** (Health / DIAGNOSE) - reliability counters per
+  physical disk (`Get-PhysicalDisk | Get-StorageReliabilityCounter`): SSD wear %,
+  temperature, power-on hours, read/write error totals. Needs admin; disks that
+  report blanks render 'n/a'.
+- `[Personal GUI]` **Firewall** (Health / DIAGNOSE) - per-profile pill card
+  (`Get-NetFirewallProfile`): Domain / Private / Public On (ok) / OFF (crit) -
+  catches the "optimizer turned my firewall off" special.
+- `[Personal GUI]` **Battery Report** (Health / DIAGNOSE) - one-click
+  `powercfg /batteryreport` HTML to the Desktop, opened in the browser; skips
+  cleanly on desktops/VMs.
+- `[Personal GUI]` **Recent Updates** (Health / SYSTEM) - installed Windows
+  updates (`Get-HotFix`) newest-first in the grid - "it broke after an update"
+  correlation; pairs with Logs > Events Around.
+
+### Verified
+- Parse clean; headless XAML (14 new v1.5+v1.6 controls resolve); 95/95 tests;
+  live smoke: hotfix count, firewall profiles, disk enumeration (blank counters
+  unelevated render as designed).
+
 ## [Personal GUI v1.5] - 2026-07-13  (Enterprise parity pass)
 
 ### Added
