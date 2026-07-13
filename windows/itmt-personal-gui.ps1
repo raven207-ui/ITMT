@@ -10,7 +10,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
 # Shared renderers (report + ticket summary). Lives next to this script.
 . (Join-Path $PSScriptRoot "itmt-lib.ps1")
 
-$VERSION   = "1.7.1"
+$VERSION   = "1.8"
 $MODE      = "Personal GUI"
 
 # ------ theme state ------------------------------------------------------------
@@ -461,10 +461,33 @@ function Get-StartupItems {
             }
         }
     }
+    # Packaged-app (UWP/MSIX) startup tasks - Task Manager's extra rows that Run
+    # keys never see (EarTrumpet, 1Password, TranslucentTB...). State enum:
+    # 0/1/3 = disabled (default/by user/by policy), 2/4 = enabled.
+    $sysAppData = 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData'
+    foreach ($pkg in (Get-ChildItem $sysAppData -ErrorAction SilentlyContinue)) {
+        foreach ($t in (Get-ChildItem $pkg.PSPath -ErrorAction SilentlyContinue)) {
+            $st = (Get-ItemProperty $t.PSPath -ErrorAction SilentlyContinue).State
+            if ($null -eq $st) { continue }
+            $items += [PSCustomObject]@{
+                Name=$t.PSChildName
+                Status=$(if ($st -in 2,4) { 'Enabled' } else { 'Disabled' })
+                Location='Packaged app'
+                Command=$pkg.PSChildName
+                _Approved=$null; _ValueName=$null; _Hive='HKCU'; _TaskKey=$t.PSPath
+            }
+        }
+    }
     $items | Sort-Object Status, Name
 }
 
 function Set-StartupItemState ($item, [bool]$enable) {
+    if ($item.PSObject.Properties['_TaskKey'] -and $item._TaskKey) {
+        # Packaged-app task: State DWORD (2 = enabled, 1 = disabled by user) -
+        # the same values Task Manager writes.
+        Set-ItemProperty -Path $item._TaskKey -Name State -Value $(if ($enable) { 2 } else { 1 }) -Type DWord
+        return
+    }
     if (-not (Test-Path $item._Approved)) { New-Item -Path $item._Approved -Force | Out-Null }
     $bytes = if ($enable) { [byte[]](2,0,0,0,0,0,0,0,0,0,0,0) } else { [byte[]](3,0,0,0,0,0,0,0,0,0,0,0) }
     New-ItemProperty -Path $item._Approved -Name $item._ValueName -Value $bytes -PropertyType Binary -Force | Out-Null

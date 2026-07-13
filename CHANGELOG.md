@@ -6,6 +6,21 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Personal GUI v1.8] - 2026-07-13  (Startup Manager: packaged apps)
+
+### Added
+- `[Personal GUI]` **Startup Manager now lists packaged-app (UWP/MSIX) startup
+  tasks** - the rows Task Manager shows that Run keys never see (EarTrumpet,
+  1Password, TranslucentTB, Store-installed apps...). Read from
+  `HKCU\...\AppModel\SystemAppData\<package>\<task>\State`; shown as Location
+  "Packaged app". Enable/Disable writes the same State values Task Manager
+  writes (2 = enabled, 1 = disabled by user). Slowness Triage's enabled-startup
+  count now matches Task Manager too.
+
+### Verified
+- Parse clean; headless XAML; 95/95 tests; live enumeration on RavenPC (8
+  packaged tasks incl. the 4 visible in Task Manager's list, states matching).
+
 ## [Enterprise GUI v5.6.1] + [Personal GUI v1.7.1] - 2026-07-13  (GPU VRAM fix)
 
 ### Fixed
