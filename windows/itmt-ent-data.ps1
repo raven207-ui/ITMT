@@ -192,6 +192,34 @@ function _WmiStr ($arr) {
 
 # Connected displays via WmiMonitorID (root\wmi; standard-user ok) - asset-friendly
 # (manufacturer / model / serial / year). Virtual/remote displays may not report EDID.
+function Get-TopProcessSample ([int]$Seconds = 3, [int]$Top = 30) {
+    # Two-point CPU sample - real CPU %, Task Manager style. Get-Process .CPU is
+    # cumulative seconds since process start and says nothing about "now".
+    # Sleeps for $Seconds, so callers MUST run this off-thread (Invoke-AsyncRead).
+    $cores = [Environment]::ProcessorCount
+    $s1 = @{}
+    foreach ($p in Get-Process) { try { $s1[$p.Id] = $p.TotalProcessorTime.TotalMilliseconds } catch {} }
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    Start-Sleep -Milliseconds ($Seconds * 1000)
+    $elapsed = $sw.Elapsed.TotalMilliseconds
+    $rows = foreach ($p in Get-Process) {
+        $cpu = $null
+        try {
+            if ($s1.ContainsKey($p.Id)) {
+                $cpu = [math]::Max(0, [math]::Round((($p.TotalProcessorTime.TotalMilliseconds - $s1[$p.Id]) / ($elapsed * $cores)) * 100, 1))
+            }
+        } catch {}
+        [PSCustomObject]@{
+            'CPU %'   = $cpu     # null = started mid-sample or access denied
+            'RAM(MB)' = [math]::Round($p.WorkingSet64/1MB,1)
+            Id        = $p.Id
+            Name      = $p.ProcessName
+        }
+    }
+    @($rows | Sort-Object { if ($null -eq $_.'CPU %') { -1.0 } else { [double]$_.'CPU %' } } -Descending |
+        Select-Object -First $Top)
+}
+
 function Get-GpuInfo {
     # Win32_VideoController.AdapterRAM is a uint32 - it caps at 4 GB, so every
     # modern card lies (an RTX 3090 reports 4095 MB). The display driver stores

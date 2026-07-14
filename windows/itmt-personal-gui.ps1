@@ -10,7 +10,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
 # Shared renderers (report + ticket summary). Lives next to this script.
 . (Join-Path $PSScriptRoot "itmt-lib.ps1")
 
-$VERSION   = "1.8"
+$VERSION   = "1.9"
 $MODE      = "Personal GUI"
 
 # ------ theme state ------------------------------------------------------------
@@ -954,7 +954,7 @@ function Build-ReportData ($notes) {
             </WrapPanel>
             <TextBlock Grid.Row="1" Grid.Column="0" Style="{StaticResource ToolCap}" Text="SYSTEM"/>
             <WrapPanel Grid.Row="1" Grid.Column="1">
-              <Button x:Name="btnTopProc"   Style="{StaticResource Ghost}"  Content="Top Processes" ToolTip="Top processes by CPU and memory."/>
+              <Button x:Name="btnTopProc"   Style="{StaticResource Ghost}"  Content="Top Processes" ToolTip="3-second CPU sample: real CPU % right now (Task Manager math), plus RAM - not cumulative CPU seconds. Runs in the background."/>
               <Button x:Name="btnSoftware"  Style="{StaticResource Ghost}"  Content="Installed Software" ToolTip="Installed software with version and publisher."/>
               <Button x:Name="btnHotfix"    Style="{StaticResource Ghost}"  Content="Recent Updates" ToolTip="Installed Windows updates (Get-HotFix), newest first - 'it broke after an update' correlation; pairs with Logs > Events Around."/>
               <Button x:Name="btnPowerPlan" Style="{StaticResource Ghost}"  Content="Power Plan" ToolTip="View and switch the active Windows power plan. Personal only (policy-managed on Enterprise)."/>
@@ -1464,6 +1464,37 @@ function Invoke-LongOp {
     $script:jobTimer = $t; $t.Start()
 }
 
+# Async runner for reads that return OBJECTS (Invoke-LongOp streams text).
+# The script string must be self-contained - the runspace has none of this
+# monolith's functions. Timer tick reads only script-scope state (PS scriptblocks
+# are not lexical closures - the v5.5.1 lesson).
+function Invoke-AsyncGrid {
+    param([string]$Script, $Button, [string]$Label, [scriptblock]$OnResult)
+    if ($script:agPs) { Set-Status "Another background read is running - please wait..."; return }
+    Set-Status "Loading: $Label ..."
+    if ($Button) { $Button.IsEnabled = $false }
+    $rs = [runspacefactory]::CreateRunspace(); $rs.Open()
+    $ps = [powershell]::Create(); $ps.Runspace = $rs
+    $ps.AddScript($Script) | Out-Null
+    $script:agPs = $ps; $script:agRs = $rs; $script:agBtn = $Button
+    $script:agCb = $OnResult; $script:agLabel = $Label
+    $script:agHandle = $ps.BeginInvoke()
+    $t = New-Object System.Windows.Threading.DispatcherTimer
+    $t.Interval = [TimeSpan]::FromMilliseconds(250)
+    $t.Add_Tick({
+        if (-not $script:agHandle.IsCompleted) { return }
+        $script:agTimer.Stop()
+        $result = $null; $err = $null
+        try { $result = $script:agPs.EndInvoke($script:agHandle) } catch { $err = $_.Exception.Message }
+        if (-not $err -and $script:agPs.Streams.Error.Count) { $err = $script:agPs.Streams.Error[0].ToString() }
+        $script:agPs.Dispose(); $script:agRs.Close(); $script:agPs = $null
+        if ($script:agBtn) { $script:agBtn.IsEnabled = $true }
+        if ($err) { Set-Status "Error loading $($script:agLabel): $err" }
+        else { & $script:agCb $result; Set-Status "Ready" }
+    })
+    $script:agTimer = $t; $t.Start()
+}
+
 # ------ wire: navigation ------------------------------------------------------
 
 (& $ctl "navDashboard").Add_Click({ Show-Page "Dashboard"; Refresh-Dashboard })
@@ -1693,9 +1724,37 @@ function Show-HealthKv ($cards) { Show-KvCards "healthKvScroll" "healthKv" "heal
     Show-HealthGrid $vars
 })
 (& $ctl "btnTopProc").Add_Click({
-    $p = Get-Process | Sort-Object WorkingSet -Descending | Select-Object -First 25 |
-        Select-Object Id, ProcessName, @{N="RAM(MB)";E={[math]::Round($_.WorkingSet/1MB,1)}}, CPU
-    Show-HealthGrid $p
+    # Two-point CPU sample - real CPU % (Task Manager math), not cumulative CPU
+    # seconds. Mirrors Get-TopProcessSample in itmt-ent-data.ps1; inlined because
+    # the Invoke-AsyncGrid runspace cannot dot-source this monolith.
+    $sample = @'
+$cores = [Environment]::ProcessorCount
+$s1 = @{}
+foreach ($p in Get-Process) { try { $s1[$p.Id] = $p.TotalProcessorTime.TotalMilliseconds } catch {} }
+$sw = [System.Diagnostics.Stopwatch]::StartNew()
+Start-Sleep -Milliseconds 3000
+$elapsed = $sw.Elapsed.TotalMilliseconds
+$rows = foreach ($p in Get-Process) {
+    $cpu = $null
+    try {
+        if ($s1.ContainsKey($p.Id)) {
+            $cpu = [math]::Max(0, [math]::Round((($p.TotalProcessorTime.TotalMilliseconds - $s1[$p.Id]) / ($elapsed * $cores)) * 100, 1))
+        }
+    } catch {}
+    [PSCustomObject]@{
+        'CPU %'   = $cpu
+        'RAM(MB)' = [math]::Round($p.WorkingSet64/1MB,1)
+        Id        = $p.Id
+        Name      = $p.ProcessName
+    }
+}
+@($rows | Sort-Object { if ($null -eq $_.'CPU %') { -1.0 } else { [double]$_.'CPU %' } } -Descending |
+    Select-Object -First 30)
+'@
+    Invoke-AsyncGrid -Script $sample -Button (& $ctl "btnTopProc") -Label "top processes (3 s CPU sample)" -OnResult {
+        param($result)
+        Show-HealthGrid @($result)
+    }
 })
 (& $ctl "btnSoftware").Add_Click({
     $sw = @(

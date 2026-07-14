@@ -397,7 +397,7 @@
             <TextBlock Grid.Row="2" Grid.Column="0" Style="{StaticResource ToolCap}" Text="SOFTWARE"/>
             <WrapPanel Grid.Row="2" Grid.Column="1">
               <Button x:Name="btnTopProc"   Style="{StaticResource Ghost}"  Content="Top Processes"
-                      ToolTip="Top processes by CPU and memory."/>
+                      ToolTip="3-second CPU sample: real CPU % right now (Task Manager math), plus RAM - not cumulative CPU seconds. Runs in the background."/>
               <Button x:Name="btnSoftware"  Style="{StaticResource Ghost}"  Content="Installed Software"
                       ToolTip="Installed software with version and publisher. Loads in the background."/>
             </WrapPanel>

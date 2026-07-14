@@ -238,9 +238,10 @@ function Show-HealthKv ($cards) { Show-KvCards 'health' $cards }
     Show-HealthGrid (Get-GpuInfo)
 })
 (& $ctl "btnTopProc").Add_Click({
-    $p = Get-Process | Sort-Object WorkingSet -Descending | Select-Object -First 25 |
-        Select-Object Id, ProcessName, @{N="RAM(MB)";E={[math]::Round($_.WorkingSet/1MB,1)}}, CPU
-    Show-HealthGrid $p
+    # 3-second CPU sample runs off-thread (the read sleeps by design).
+    Invoke-AsyncRead -FunctionName 'Get-TopProcessSample' -Label 'top processes (3 s CPU sample)' -Button (& $ctl "btnTopProc") -OnResult {
+        param($d); Show-HealthGrid @($d)
+    }
 })
 (& $ctl "btnSoftware").Add_Click({
     Invoke-AsyncRead -FunctionName 'Get-InstalledSoftware' -Label 'installed software' -Button (& $ctl "btnSoftware") -OnResult {

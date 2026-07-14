@@ -6,6 +6,25 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Enterprise GUI v5.7] + [Personal GUI v1.9] - 2026-07-13  (Top Processes: real CPU %)
+
+### Changed
+- `[Enterprise GUI]` `[Personal GUI]` **Top Processes now takes a 3-second CPU
+  sample** instead of showing `Get-Process` instants. The old CPU column was
+  cumulative processor seconds since process start - meaningless for "what is
+  eating the CPU right now". New read measures two points of
+  `TotalProcessorTime`, divides by elapsed x cores (Task Manager math), and
+  returns the top 30 by CPU % with RAM alongside. Runs off-thread (the sample
+  sleeps by design): Enterprise via `Invoke-AsyncRead`
+  (`Get-TopProcessSample` in ent-data), Personal via the new
+  `Invoke-AsyncGrid` runner (self-contained script in a background runspace,
+  object results to the grid - the monolith's counterpart to the Enterprise
+  async-read engine).
+
+### Verified
+- Parse clean (4 files); headless XAML both editions; 95/95 tests; live smoke
+  of the sampler (2 s window - svchost noise at 0-1%, sane values).
+
 ## [Personal GUI v1.8] - 2026-07-13  (Startup Manager: packaged apps)
 
 ### Added
