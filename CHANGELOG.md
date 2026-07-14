@@ -6,6 +6,18 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Personal GUI v1.11] - 2026-07-14  (Wi-Fi Report)
+
+### Added
+- `[Personal GUI]` **Wi-Fi Report** (Network / TOOLS) - the deep Windows WLAN
+  report (`netsh wlan show wlanreport`: 3-day roam / disconnect / signal /
+  session history with a timeline), copied to the Desktop and opened. Mirrors
+  Enterprise's v5.5 button. Needs admin (Personal is dual-mode - unelevated
+  shows the netsh error). Runs via `Invoke-LongOp`.
+
+### Verified
+- Parse clean; headless XAML (35 controls); 95/95 tests.
+
 ## [Enterprise GUI v5.8.1] - 2026-07-14  (triage in the bundle)
 
 ### Added

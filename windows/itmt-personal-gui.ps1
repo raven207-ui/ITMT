@@ -11,7 +11,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
 . (Join-Path $PSScriptRoot "itmt-lib.ps1")
 . (Join-Path $PSScriptRoot "itmt-triage.ps1")
 
-$VERSION   = "1.10"
+$VERSION   = "1.11"
 $MODE      = "Personal GUI"
 
 # ------ theme state ------------------------------------------------------------
@@ -965,6 +965,7 @@ function Build-ReportData ($notes) {
             <WrapPanel Grid.Row="3" Grid.Column="1">
               <Button x:Name="btnFlush" Style="{StaticResource Ghost}" Content="Flush DNS" ToolTip="Clear the DNS resolver cache (ipconfig /flushdns). Safe; no admin needed."/>
               <Button x:Name="btnWifiPw" Style="{StaticResource Ghost}" Content="WiFi Passwords" ToolTip="Show saved WiFi network names and their passwords (netsh wlan). Home-use convenience."/>
+              <Button x:Name="btnWifiReport" Style="{StaticResource Ghost}" Content="Wi-Fi Report" ToolTip="Generate the deep Windows WLAN report (netsh wlan show wlanreport) - roams, disconnects, signal and session history for the last 3 days - then copy it to the Desktop and open it. Needs admin; takes a few seconds."/>
               <Button x:Name="btnTimeSync" Style="{StaticResource Ghost}" Content="Time Sync"
                       ToolTip="Windows Time status (w32tm /query /status): source, stratum, last successful sync. Clock skew silently breaks logins and HTTPS."/>
               <Button x:Name="btnPublicIP" Style="{StaticResource Ghost}" Content="Public IP" ToolTip="Look up this machine's public IP address."/>
@@ -1689,6 +1690,12 @@ function Run-Triage ($fn, $label, $btn) {
     else { $o.AppendText(($wifi | Format-Table SSID, Security, Password -AutoSize | Out-String)) }
     $o.ScrollToEnd()
     Set-Status "WiFi profiles: $($wifi.Count)"
+})
+(& $ctl "btnWifiReport").Add_Click({
+    # netsh writes wlan-report-latest.html to ProgramData; copy it to the Desktop
+    # (timestamped) and open it. Needs admin - unelevated, netsh prints its own error.
+    $dest = "$env:USERPROFILE\Desktop\wlan-report_$(Get-Date -Format 'yyyyMMdd_HHmmss').html"
+    Invoke-LongOp -Command "netsh wlan show wlanreport; `$src = 'C:\ProgramData\Microsoft\Windows\WlanReport\wlan-report-latest.html'; if (Test-Path `$src) { Copy-Item `$src `"$dest`" -Force; 'Report copied to: $dest'; Start-Process `"$dest`" } else { 'wlan-report-latest.html not found - see the netsh output above (needs admin, or no WLAN adapter).' }" -OutBox (& $ctl "netOut") -Label "Wi-Fi report"
 })
 (& $ctl "btnMapped").Add_Click({
     $o = & $ctl "netOut"
