@@ -216,7 +216,11 @@ function Get-TopProcessSample ([int]$Seconds = 3, [int]$Top = 30) {
             Name      = $p.ProcessName
         }
     }
-    @($rows | Sort-Object { if ($null -eq $_.'CPU %') { -1.0 } else { [double]$_.'CPU %' } } -Descending |
+    # Sort by CPU %, then RAM as tiebreaker - on an idle machine every row ties
+    # at 0% CPU, so without the RAM key the top list is arbitrary small svchosts
+    # instead of the actual memory hogs.
+    @($rows | Sort-Object @{Expression={ if ($null -eq $_.'CPU %') { -1.0 } else { [double]$_.'CPU %' } }; Descending=$true},
+                          @{Expression={ [double]$_.'RAM(MB)' }; Descending=$true} |
         Select-Object -First $Top)
 }
 

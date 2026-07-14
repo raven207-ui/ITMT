@@ -10,7 +10,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
 # Shared renderers (report + ticket summary). Lives next to this script.
 . (Join-Path $PSScriptRoot "itmt-lib.ps1")
 
-$VERSION   = "1.9"
+$VERSION   = "1.9.1"
 $MODE      = "Personal GUI"
 
 # ------ theme state ------------------------------------------------------------
@@ -1748,7 +1748,8 @@ $rows = foreach ($p in Get-Process) {
         Name      = $p.ProcessName
     }
 }
-@($rows | Sort-Object { if ($null -eq $_.'CPU %') { -1.0 } else { [double]$_.'CPU %' } } -Descending |
+@($rows | Sort-Object @{Expression={ if ($null -eq $_.'CPU %') { -1.0 } else { [double]$_.'CPU %' } }; Descending=$true},
+                      @{Expression={ [double]$_.'RAM(MB)' }; Descending=$true} |
     Select-Object -First 30)
 '@
     Invoke-AsyncGrid -Script $sample -Button (& $ctl "btnTopProc") -Label "top processes (3 s CPU sample)" -OnResult {

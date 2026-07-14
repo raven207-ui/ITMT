@@ -6,6 +6,16 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Enterprise GUI v5.7.1] + [Personal GUI v1.9.1] - 2026-07-14  (Top Processes sort fix)
+
+### Fixed
+- `[Enterprise GUI]` `[Personal GUI]` **Top Processes showed tiny idle svchosts
+  instead of the real hogs.** Sort was CPU % only, so on an idle machine every
+  row ties at 0 % and the top 30 became arbitrary small processes. Added RAM as
+  the tiebreaker (CPU % desc, then RAM desc): CPU-active processes still float
+  to the top, and an idle machine now lists the actual memory consumers
+  (browsers, apps) instead of 10-20 MB svchosts.
+
 ## [Tools: collector v1.0] - 2026-07-14  (headless one-click evidence gatherer)
 
 ### Added
