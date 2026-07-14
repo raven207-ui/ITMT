@@ -14,6 +14,7 @@
 (& $ctl "navRepair").Add_Click({ Show-Page "Repair" })
 (& $ctl "navCleanup").Add_Click({ Show-Page "Cleanup" })
 (& $ctl "navOptimize").Add_Click({ Show-Page "Optimize" })
+(& $ctl "navTriage").Add_Click({ Show-Page "Triage" })
 (& $ctl "navReport").Add_Click({ Show-Page "Report" })
 
 # Repair banner: a constant informational line (the app is always elevated - the
@@ -888,6 +889,33 @@ function Export-HandoverBundle ($ticket, $notes) {
 (& $ctl "btnOpenLog").Add_Click({
     if (Test-Path $script:LogFile) { Start-Process notepad.exe $script:LogFile }
     else { Set-Status "No action log yet - created on first action ($script:LogFile)" }
+})
+
+# ------ wire: triage ----------------------------------------------------------
+# Every triage read lives in itmt-triage.ps1 (dot-sourced into the Invoke-AsyncRead
+# runspace too), returns a text block, and is slow enough (event-log heavy) to run
+# off-thread. The OnResult callback prints the returned string into triageOut.
+function Show-TriageText ($text) { (& $ctl "triageOut").Text = ($text -join "`r`n") }
+function Run-TriageRead ($fn, $label, $btn) {
+    Invoke-AsyncRead -FunctionName $fn -Label $label -Button $btn -OnResult {
+        param($result); Show-TriageText $result; Write-ActionLog "Triage: $($script:readLabel)"
+    }
+}
+(& $ctl "btnFullTriage").Add_Click({ (& $ctl "triageOut").Text = "Running full triage (memory, boot, software, errors, crashes, network)...`r`nThis takes a few seconds."; Run-TriageRead 'Get-FullTriageText' 'full triage' (& $ctl "btnFullTriage") })
+(& $ctl "btnMemPressure").Add_Click({ Run-TriageRead 'Get-MemoryPressureText' 'memory pressure' (& $ctl "btnMemPressure") })
+(& $ctl "btnBootPerf").Add_Click({ Run-TriageRead 'Get-BootPerformanceText' 'boot performance' (& $ctl "btnBootPerf") })
+(& $ctl "btnCrashDetail").Add_Click({ Run-TriageRead 'Get-BsodDetailText' 'crash detail' (& $ctl "btnCrashDetail") })
+(& $ctl "btnErrorRollup").Add_Click({ Run-TriageRead 'Get-ErrorRollupText' 'recurring errors' (& $ctl "btnErrorRollup") })
+(& $ctl "btnSoftTimeline").Add_Click({ Run-TriageRead 'Get-SoftwareTimelineText' 'software timeline' (& $ctl "btnSoftTimeline") })
+(& $ctl "btnNetConfig").Add_Click({ Run-TriageRead 'Get-NetworkConfigText' 'network config' (& $ctl "btnNetConfig") })
+(& $ctl "btnSaveTriage").Add_Click({
+    $t = (& $ctl "triageOut").Text
+    if ([string]::IsNullOrWhiteSpace($t)) { Set-Status "Run a triage check first - nothing to save"; return }
+    $f = "$env:USERPROFILE\Desktop\ITMT_Triage_$($env:COMPUTERNAME)_$(Get-Date -Format 'yyyyMMdd_HHmmss').txt"
+    Set-Content -Path $f -Value $t -Encoding UTF8
+    Start-Process notepad.exe $f
+    Write-ActionLog "Saved triage report: $f"
+    Set-Status "Triage saved to $f"
 })
 (& $ctl "btnBaseline").Add_Click({
     Set-Status "Capturing baseline..."

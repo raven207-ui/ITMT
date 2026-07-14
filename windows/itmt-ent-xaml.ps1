@@ -242,6 +242,8 @@
               <Button x:Name="navOptimize"  Style="{StaticResource Nav}" Content="Optimize" Tag="&#xE945;"
                       ToolTip="Slowness triage checklist, one-click safe cleanup and the startup manager."/>
               <TextBlock Style="{StaticResource NavSection}" Text="REPORT"/>
+              <Button x:Name="navTriage"    Style="{StaticResource Nav}" Content="Triage" Tag="&#xE9D9;"
+                      ToolTip="Guided deep diagnostics: memory pressure, slow-boot, software timeline, recurring errors, crash detail, network config - or collect everything at once."/>
               <Button x:Name="navReport"    Style="{StaticResource Nav}" Content="Report" Tag="&#xE9F9;"
                       ToolTip="Collect diagnostics, generate the HTML report, copy a ticket summary, export the handover ZIP."/>
             </StackPanel>
@@ -280,7 +282,48 @@
 
         <!-- Dashboard -->
         <Grid x:Name="pgDashboard">
-          <WrapPanel x:Name="dashCards"/>
+          <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+              <WrapPanel x:Name="dashCards"/>
+              <TextBlock Text="Quick diagnostic guides" FontSize="15" FontWeight="SemiBold"
+                         Foreground="{DynamicResource TextPrimary}" Margin="4,18,0,2"/>
+              <TextBlock Text="Not sure where to look? Follow a checklist - each step names the exact tab and button."
+                         FontSize="12" Foreground="{DynamicResource TextMuted}" Margin="4,0,0,10"/>
+
+              <Expander x:Name="guideSlow" Foreground="{DynamicResource TextPrimary}" Margin="4,0,4,8"
+                        Header="Slow PC / performance">
+                <TextBlock Foreground="{DynamicResource TextMuted}" FontSize="13" TextWrapping="Wrap" Margin="26,6,0,10"
+                           xml:space="preserve">1.  Triage tab &#8594; Run Full Triage - one report: memory, boot, recurring errors, crashes.
+2.  Optimize tab &#8594; Run Slowness Triage - the OK / WARN / FAIL checklist (RAM, disk, uptime, startup count).
+3.  System Health &#8594; Top Processes - what is actually eating CPU and RAM right now.
+4.  Triage tab &#8594; Memory Pressure - is the device paging to disk? (a RAM-upgrade signal)
+5.  Triage tab &#8594; Boot Performance - the app / driver / service that slows startup.
+6.  Report tab &#8594; Export Handover Bundle - attach the evidence to the ticket.</TextBlock>
+              </Expander>
+
+              <Expander x:Name="guideSignin" Foreground="{DynamicResource TextPrimary}" Margin="4,0,4,8"
+                        Header="Can't sign in / SSO / network drive">
+                <TextBlock Foreground="{DynamicResource TextMuted}" FontSize="13" TextWrapping="Wrap" Margin="26,6,0,10"
+                           xml:space="preserve">1.  Device and Compliance &#8594; Enrollment - is the device still joined / enrolled?
+2.  Device and Compliance &#8594; Time Sync - clock skew silently breaks Kerberos and web sign-in.
+3.  Device and Compliance &#8594; Domain Trust - is the machine secure channel healthy?
+4.  Device and Compliance &#8594; Certificates - an expired client cert breaks 802.1x / VPN / SSO.
+5.  Network tab &#8594; Share Test - for a missing mapped drive (DNS &#8594; SMB 445 &#8594; access).
+6.  Triage tab &#8594; Network Config - proxy / DNS / hosts overrides behind 'one site won't load'.</TextBlock>
+              </Expander>
+
+              <Expander x:Name="guideCrash" Foreground="{DynamicResource TextPrimary}" Margin="4,0,4,8"
+                        Header="App crashing / freezing / BSOD">
+                <TextBlock Foreground="{DynamicResource TextMuted}" FontSize="13" TextWrapping="Wrap" Margin="26,6,0,10"
+                           xml:space="preserve">1.  Triage tab &#8594; Crash / Bugcheck Detail - the 0x bugcheck code + minidump count names the culprit.
+2.  Triage tab &#8594; Recurring Errors - which error event repeats most over the last 7 days.
+3.  Logs and Events &#8594; Events Around - type the crash time, read what happened around it.
+4.  Triage tab &#8594; Software Timeline - did it start right after an install or update?
+5.  System Repair &#8594; SFC, then DISM - repair corrupted system files if the OS itself is suspect.
+6.  Report tab &#8594; Export Handover Bundle - hand it to L3 with the evidence attached.</TextBlock>
+              </Expander>
+            </StackPanel>
+          </ScrollViewer>
         </Grid>
 
         <!-- Network -->
@@ -637,6 +680,45 @@
                     ToolTip="One-click safe cleanup (temp, WU cache, thumbnails, prefetch, recycle bin) plus DNS flush. Reports MB freed (asks for confirmation)."/>
           </WrapPanel>
           <TextBox Grid.Row="1" x:Name="optimizeOut" FontFamily="Consolas" FontSize="12" IsReadOnly="True"
+                   VerticalScrollBarVisibility="Auto" Background="{StaticResource ConsoleBg}" Foreground="{StaticResource ConsoleFg}" Padding="10"/>
+        </Grid>
+
+        <!-- Triage -->
+        <Grid x:Name="pgTriage" Visibility="Collapsed">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <Grid Grid.Row="0" Margin="0,0,0,2">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <TextBlock Grid.Row="0" Grid.Column="0" Style="{StaticResource ToolCap}" Text="COLLECT"/>
+            <WrapPanel Grid.Row="0" Grid.Column="1">
+              <Button x:Name="btnFullTriage" Style="{StaticResource Action}" Content="Run Full Triage"
+                      ToolTip="Run every check below in order and print one readable report - the fastest way to understand a device before touching it. Runs in the background."/>
+              <Button x:Name="btnSaveTriage" Style="{StaticResource Ghost}" Content="Save to Desktop"
+                      ToolTip="Save the current triage output to a timestamped .txt on the Desktop, ready to attach to the ticket."/>
+            </WrapPanel>
+            <TextBlock Grid.Row="1" Grid.Column="0" Style="{StaticResource ToolCap}" Text="PERFORMANCE"/>
+            <WrapPanel Grid.Row="1" Grid.Column="1">
+              <Button x:Name="btnMemPressure" Style="{StaticResource Action}" Content="Memory Pressure"
+                      ToolTip="RAM headroom, commit charge, pagefile use and hard-fault rate - the honest 'is this device short on RAM / paging to disk?' read."/>
+              <Button x:Name="btnBootPerf" Style="{StaticResource Action}" Content="Boot Performance"
+                      ToolTip="Recent boot times and the exact app / driver / service that slowed the last startup (Diagnostics-Performance log)."/>
+            </WrapPanel>
+            <TextBlock Grid.Row="2" Grid.Column="0" Style="{StaticResource ToolCap}" Text="STABILITY"/>
+            <WrapPanel Grid.Row="2" Grid.Column="1">
+              <Button x:Name="btnCrashDetail" Style="{StaticResource Action}" Content="Crash / Bugcheck Detail"
+                      ToolTip="BSOD bugcheck codes + unexpected shutdowns, with minidump count - names the crash instead of just noting one happened."/>
+              <Button x:Name="btnErrorRollup" Style="{StaticResource Action}" Content="Recurring Errors"
+                      ToolTip="Top 10 error/critical event IDs by count over 7 days - which fault repeats most, instead of scrolling raw logs."/>
+              <Button x:Name="btnSoftTimeline" Style="{StaticResource Ghost}" Content="Software Timeline"
+                      ToolTip="Installs, removals and updates in the last 30 days - 'it broke after X' gets a date to correlate."/>
+            </WrapPanel>
+            <TextBlock Grid.Row="3" Grid.Column="0" Style="{StaticResource ToolCap}" Text="NETWORK"/>
+            <WrapPanel Grid.Row="3" Grid.Column="1">
+              <Button x:Name="btnNetConfig" Style="{StaticResource Ghost}" Content="Network Config"
+                      ToolTip="hosts-file overrides, WinHTTP proxy and DNS servers - the quiet causes of 'one site won't load' and broken web sign-in."/>
+            </WrapPanel>
+          </Grid>
+          <TextBox Grid.Row="1" x:Name="triageOut" FontFamily="Consolas" FontSize="12" IsReadOnly="True"
                    VerticalScrollBarVisibility="Auto" Background="{StaticResource ConsoleBg}" Foreground="{StaticResource ConsoleFg}" Padding="10"/>
         </Grid>
 

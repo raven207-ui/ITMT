@@ -6,6 +6,34 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Enterprise GUI v5.8] - 2026-07-14  (Triage tab + dashboard guides)
+
+### Added
+- `[Enterprise GUI]` **New `windows/itmt-triage.ps1`** - shared, pure,
+  text-returning deep-diagnostic reads (dot-sourced by both editions and the
+  async runspace): **Memory Pressure** (physical + commit + pagefile + hard
+  faults, with a paging verdict - proof for a RAM-upgrade case), **Boot
+  Performance** (Diagnostics-Performance log: boot times + the exact
+  app/driver/service that slowed startup), **Software Timeline** (installs /
+  removals / updates, 30 days), **Recurring Errors** (top 10 error/critical
+  event IDs by count, 7 days), **Crash / Bugcheck Detail** (WER 1001 bugcheck
+  codes + Kernel-Power 41 + minidump count), **Network Config** (hosts / proxy
+  / DNS). `Get-FullTriageText` runs them all.
+- `[Enterprise GUI]` **New Triage tab** - one self-explanatory place: grouped
+  COLLECT / PERFORMANCE / STABILITY / NETWORK buttons, a **Run Full Triage**
+  that prints one readable report, and **Save to Desktop** (timestamped .txt
+  for the ticket). All reads run off-thread via `Invoke-AsyncRead`.
+- `[Enterprise GUI]` **Dashboard quick guides** - three collapsible
+  step-by-step checklists (Slow PC / Can't sign in-SSO / App crashing), each
+  step naming the exact tab + button, so a tech knows where to look and what to
+  collect before touching the device.
+
+### Verified
+- Parse clean (5 files); headless XAML load (15 triage + guide controls
+  resolve); 95/95 tests; live smoke of all six reads on real data (memory,
+  errors, software, network solid; boot-log-disabled + no-crash paths degrade
+  gracefully).
+
 ## [Enterprise GUI v5.7.1] + [Personal GUI v1.9.1] - 2026-07-14  (Top Processes sort fix)
 
 ### Fixed

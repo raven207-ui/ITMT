@@ -21,7 +21,7 @@ if (-not (Test-Path $libPath)) {
 }
 . $libPath
 
-$VERSION   = "5.7.1"
+$VERSION   = "5.8"
 $MODE      = "Enterprise GUI"
 
 # ------ theme state ------------------------------------------------------------
@@ -87,7 +87,7 @@ function Write-ActionLog ($message) {
 
 
 # ------ modules: data + XAML (dot-sourced; must sit next to this script) -------
-foreach ($m in 'itmt-ent-data.ps1','itmt-ent-xaml.ps1') {
+foreach ($m in 'itmt-triage.ps1','itmt-ent-data.ps1','itmt-ent-xaml.ps1') {
     $mp = Join-Path $PSScriptRoot $m
     if (-not (Test-Path $mp)) {
         [System.Windows.MessageBox]::Show("Required file not found:`r`n$mp`r`n`r`nRe-extract the full ITMT package.","ITMT - missing file","OK","Error") | Out-Null
@@ -125,7 +125,7 @@ $pages = @{
     Dashboard = & $ctl "pgDashboard"; Network = & $ctl "pgNetwork"; Health = & $ctl "pgHealth"
     Device    = & $ctl "pgDevice";    Services = & $ctl "pgServices"; Logs  = & $ctl "pgLogs"
     Repair    = & $ctl "pgRepair";    Cleanup = & $ctl "pgCleanup";  Report = & $ctl "pgReport"
-    Optimize  = & $ctl "pgOptimize";  Printers = & $ctl "pgPrinters"
+    Optimize  = & $ctl "pgOptimize";  Printers = & $ctl "pgPrinters"; Triage = & $ctl "pgTriage"
 }
 
 # ------ grid detail: full-text hover tooltips + hidden helper columns ----------------------------------------------------------------------------------------------------------------------------------------------
@@ -169,12 +169,12 @@ $script:navMap = @{
     Dashboard=(& $ctl "navDashboard"); Network=(& $ctl "navNetwork"); Health=(& $ctl "navHealth")
     Device=(& $ctl "navDevice"); Services=(& $ctl "navServices"); Printers=(& $ctl "navPrinters")
     Logs=(& $ctl "navLogs"); Repair=(& $ctl "navRepair"); Cleanup=(& $ctl "navCleanup")
-    Optimize=(& $ctl "navOptimize"); Report=(& $ctl "navReport")
+    Optimize=(& $ctl "navOptimize"); Report=(& $ctl "navReport"); Triage=(& $ctl "navTriage")
 }
 $script:titleMap = @{
     Dashboard='Dashboard'; Network='Network'; Health='System Health'; Device='Device and Compliance'
     Services='Services'; Printers='Printers'; Logs='Logs and Events'; Repair='System Repair'
-    Cleanup='Disk Cleanup'; Optimize='Optimize'; Report='Report'
+    Cleanup='Disk Cleanup'; Optimize='Optimize'; Report='Report'; Triage='Triage'
 }
 $script:currentPage = 'Dashboard'
 
@@ -454,6 +454,7 @@ function Invoke-AsyncRead {
     $runner = @'
 param($moduleDir, $fn, $fnArgs)
 . (Join-Path $moduleDir 'itmt-lib.ps1')
+. (Join-Path $moduleDir 'itmt-triage.ps1')
 . (Join-Path $moduleDir 'itmt-ent-data.ps1')
 & $fn @fnArgs
 '@

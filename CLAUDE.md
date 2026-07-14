@@ -16,6 +16,7 @@ windows/
   itmt-ent-data.ps1          Enterprise data-gathering functions (pure reads; no WPF)
   itmt-ent-handlers.ps1      Enterprise event wiring + tab-local helpers
   itmt-lib.ps1               Shared pure-renderer library + UI palette/level mappers (dot-sourced by both GUIs)
+  itmt-triage.ps1            Shared deep triage reads (boot perf, memory pressure, software timeline, error rollup, bugcheck, net config) - text-returning, dot-sourced by both GUIs
   itmt-collect.ps1           Headless one-click collector: full handover ZIP to Desktop, no GUI (end-user trigger via shortcut/Rainmeter)
   ITMT-Personal-GUI (Admin).bat     One-click elevated launcher (personal)
   ITMT-Enterprise-GUI (Admin).bat   One-click elevated launcher (enterprise)
@@ -122,7 +123,7 @@ Use `_enc` from `itmt-lib.ps1` for any user-visible strings in the report — ne
 
 Editions version independently. CHANGELOG entries are tagged: `[Personal GUI]` `[Enterprise GUI]`
 
-Current versions: Enterprise GUI v5.7.1 · Personal GUI v1.9.1
+Current versions: Enterprise GUI v5.8 · Personal GUI v1.9.1
 
 ## What NOT to do
 
