@@ -6,6 +6,23 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Tools: collector v1.0] - 2026-07-14  (headless one-click evidence gatherer)
+
+### Added
+- `[Tools]` **`windows/itmt-collect.ps1`** - headless collector for end users:
+  dot-sources lib + ent-data (both WPF-free), runs `Get-FullDiagnostics`,
+  renders report.html + summary.txt, captures dsregcmd / gpresult / ipconfig /
+  netstat / route / recent System+Application errors, rides the GUI action log
+  along when present, and drops one `ITMT_Bundle_*.zip` on the Desktop
+  (`-OutDir` to override; `-Open` selects it in Explorer; `-Ticket`/`-Notes`
+  flow into the report). Runs as standard user on purpose - no self-elevation,
+  no UAC surprise; elevated runs simply yield fuller data. Header documents the
+  desktop-shortcut and Rainmeter `LeftMouseUpAction` one-click triggers.
+
+### Verified
+- Live end-to-end run: exit 0, 10-artifact zip (14 KB), ticket number and
+  notes present in summary.txt, report renders.
+
 ## [Enterprise GUI v5.7] + [Personal GUI v1.9] - 2026-07-13  (Top Processes: real CPU %)
 
 ### Changed

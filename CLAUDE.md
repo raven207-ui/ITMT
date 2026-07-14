@@ -16,6 +16,7 @@ windows/
   itmt-ent-data.ps1          Enterprise data-gathering functions (pure reads; no WPF)
   itmt-ent-handlers.ps1      Enterprise event wiring + tab-local helpers
   itmt-lib.ps1               Shared pure-renderer library + UI palette/level mappers (dot-sourced by both GUIs)
+  itmt-collect.ps1           Headless one-click collector: full handover ZIP to Desktop, no GUI (end-user trigger via shortcut/Rainmeter)
   ITMT-Personal-GUI (Admin).bat     One-click elevated launcher (personal)
   ITMT-Enterprise-GUI (Admin).bat   One-click elevated launcher (enterprise)
 tools/
