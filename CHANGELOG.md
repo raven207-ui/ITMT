@@ -6,6 +6,17 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Enterprise GUI v5.8.1] - 2026-07-14  (triage in the bundle)
+
+### Added
+- `[Enterprise GUI]` `[Tools]` **Handover Bundle and the collector now include
+  `triage.txt`** - the full deep-triage report (`Get-FullTriageText`: memory
+  pressure, boot performance, software timeline, recurring errors, bugcheck
+  detail, network config) drops into every ZIP, so L3 gets the deep reads
+  without the tech running them by hand. `itmt-collect.ps1` dot-sources
+  `itmt-triage.ps1` for the same. Verified live: collector emits an 11-artifact
+  zip with a populated triage.txt.
+
 ## [Personal GUI v1.10] - 2026-07-14  (Triage tab + dashboard guides)
 
 ### Added

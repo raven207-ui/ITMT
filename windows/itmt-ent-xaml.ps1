@@ -743,7 +743,7 @@
                 <Button x:Name="btnGenReport"   Style="{StaticResource Action}" Content="Generate HTML Report"
                         ToolTip="Build the styled HTML report on the Desktop and open it in the browser."/>
                 <Button x:Name="btnBundle"      Style="{StaticResource Action}" Content="Export Handover Bundle (ZIP)"
-                        ToolTip="One ZIP on the Desktop: report + dsregcmd + gpresult + ipconfig + connections + recent errors + action log, for the ticket."/>
+                        ToolTip="One ZIP on the Desktop: report + dsregcmd + gpresult + ipconfig + connections + recent errors + deep triage + action log, for the ticket."/>
                 <Button x:Name="btnCopySummary" Style="{StaticResource Action}" Content="Copy Summary to Clipboard"
                         ToolTip="Copy a plain-text, ticket-ready summary of the collected diagnostics."/>
               </WrapPanel>

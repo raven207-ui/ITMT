@@ -26,6 +26,7 @@ $VERSION = 'collector-1.0'
 
 try {
     . (Join-Path $PSScriptRoot 'itmt-lib.ps1')
+    . (Join-Path $PSScriptRoot 'itmt-triage.ps1')
     . (Join-Path $PSScriptRoot 'itmt-ent-data.ps1')
 } catch {
     Write-Host "ITMT collector: cannot load modules next to this script: $($_.Exception.Message)"
@@ -66,6 +67,9 @@ try {
                 Set-Content -Path (Join-Path $work "$($lg.ToLower())-errors.txt") -Encoding UTF8
         } catch {}
     }
+
+    Write-Host "ITMT collector: running deep triage (memory, boot, errors, crashes)..."
+    try { (Get-FullTriageText) | Set-Content -Path (Join-Path $work 'triage.txt') -Encoding UTF8 } catch {}
 
     # Ride the GUI's per-device action log along when it exists (same path the
     # Enterprise GUI writes) - L3 sees what was already tried.

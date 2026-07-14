@@ -813,6 +813,9 @@ function Export-HandoverBundle ($ticket, $notes) {
         } catch {}
     }
     if (Test-Path $script:LogFile) { Copy-Item $script:LogFile (Join-Path $work 'itmt-actions.log') -ErrorAction SilentlyContinue }
+    # Deep triage reads (memory/boot/software/errors/crashes/network) - itmt-triage.ps1
+    # is dot-sourced by the entry, so Get-FullTriageText is available on this thread.
+    try { (Get-FullTriageText) | Set-Content -Path (Join-Path $work 'triage.txt') -Encoding UTF8 } catch {}
 
     $zip = "$env:USERPROFILE\Desktop\ITMT_Bundle_$stamp.zip"
     if (Test-Path $zip) { Remove-Item $zip -Force -ErrorAction SilentlyContinue }
@@ -865,7 +868,7 @@ function Export-HandoverBundle ($ticket, $notes) {
 (& $ctl "btnBundle").Add_Click({
     (& $ctl "btnBundle").IsEnabled = $false
     Set-Status "Building handover bundle..."
-    (& $ctl "reportOut").Text = "Building handover bundle (report, dsregcmd, gpresult, ipconfig, connections, recent errors, action log)...`r`nThis can take ~10-20s while gpresult / dsregcmd run.`r`n"
+    (& $ctl "reportOut").Text = "Building handover bundle (report, dsregcmd, gpresult, ipconfig, connections, recent errors, deep triage, action log)...`r`nThis can take ~15-25s while gpresult / dsregcmd and the triage reads run.`r`n"
     # Deferred off the click so the status paints and the window stays responsive
     # while the native captures run; true off-thread is still the roadmap item.
     # NOTE: the deferred [action] scriptblock does NOT see this handler's locals

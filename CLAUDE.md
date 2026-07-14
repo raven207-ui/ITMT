@@ -123,7 +123,7 @@ Use `_enc` from `itmt-lib.ps1` for any user-visible strings in the report — ne
 
 Editions version independently. CHANGELOG entries are tagged: `[Personal GUI]` `[Enterprise GUI]`
 
-Current versions: Enterprise GUI v5.8 · Personal GUI v1.10
+Current versions: Enterprise GUI v5.8.1 · Personal GUI v1.10
 
 ## What NOT to do
 
