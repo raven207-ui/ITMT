@@ -7,10 +7,11 @@
 
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml | Out-Null
 
-# Shared renderers (report + ticket summary). Lives next to this script.
+# Shared renderers (report + ticket summary) + deep triage reads. Live next to this script.
 . (Join-Path $PSScriptRoot "itmt-lib.ps1")
+. (Join-Path $PSScriptRoot "itmt-triage.ps1")
 
-$VERSION   = "1.9.1"
+$VERSION   = "1.10"
 $MODE      = "Personal GUI"
 
 # ------ theme state ------------------------------------------------------------
@@ -842,6 +843,7 @@ function Build-ReportData ($notes) {
               <Button x:Name="navCleanup"   Style="{StaticResource Nav}" Content="Disk Cleanup" Tag="&#xE74D;" ToolTip="Reclaim disk space: temp files, WU cache, thumbnails, prefetch, browser caches, recycle bin."/>
               <Button x:Name="navOptimize"  Style="{StaticResource Nav}" Content="Optimize" Tag="&#xE945;" ToolTip="Slowness triage, one-click cleanup, restart Explorer, and the startup manager."/>
               <TextBlock Style="{StaticResource NavSection}" Text="REPORT"/>
+              <Button x:Name="navTriage"    Style="{StaticResource Nav}" Content="Triage" Tag="&#xE9D9;" ToolTip="Guided deep diagnostics: memory pressure, slow-boot, software timeline, recurring errors, crash detail, network config - or collect everything at once."/>
               <Button x:Name="navReport"    Style="{StaticResource Nav}" Content="Report" Tag="&#xE9F9;" ToolTip="Collect diagnostics, generate the HTML report, copy a ticket summary, before/after baseline."/>
             </StackPanel>
           </ScrollViewer>
@@ -875,7 +877,48 @@ function Build-ReportData ($notes) {
 
         <!-- Dashboard -->
         <Grid x:Name="pgDashboard">
-          <WrapPanel x:Name="dashCards"/>
+          <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+              <WrapPanel x:Name="dashCards"/>
+              <TextBlock Text="Quick diagnostic guides" FontSize="15" FontWeight="SemiBold"
+                         Foreground="{DynamicResource TextPrimary}" Margin="4,18,0,2"/>
+              <TextBlock Text="Not sure where to look? Follow a checklist - each step names the exact tab and button."
+                         FontSize="12" Foreground="{DynamicResource TextMuted}" Margin="4,0,0,10"/>
+
+              <Expander x:Name="guideSlow" Foreground="{DynamicResource TextPrimary}" Margin="4,0,4,8"
+                        Header="Slow PC / performance">
+                <TextBlock Foreground="{DynamicResource TextMuted}" FontSize="13" TextWrapping="Wrap" Margin="26,6,0,10"
+                           xml:space="preserve">1.  Triage tab &#8594; Run Full Triage - one report: memory, boot, recurring errors, crashes.
+2.  Optimize tab &#8594; Run Slowness Triage - the OK / WARN / FAIL checklist (RAM, disk, uptime, startup count).
+3.  System Health &#8594; Top Processes - what is actually eating CPU and RAM right now.
+4.  Triage tab &#8594; Memory Pressure - is the PC paging to disk? (a sign it needs more RAM)
+5.  Triage tab &#8594; Boot Performance - the app / driver / service that slows startup.
+6.  Optimize tab &#8594; Startup Manager - disable what you don't need at boot.</TextBlock>
+              </Expander>
+
+              <Expander x:Name="guideSignin" Foreground="{DynamicResource TextPrimary}" Margin="4,0,4,8"
+                        Header="Can't reach a website / network drive">
+                <TextBlock Foreground="{DynamicResource TextMuted}" FontSize="13" TextWrapping="Wrap" Margin="26,6,0,10"
+                           xml:space="preserve">1.  Network tab &#8594; Ping (try 1.1.1.1) - is the internet reachable at all?
+2.  Network tab &#8594; DNS Lookup - can names resolve? (works by IP but not by name = DNS)
+3.  Triage tab &#8594; Network Config - proxy / DNS / hosts overrides behind 'one site won't load'.
+4.  Network tab &#8594; Mapped Drives, then Share Test - for a missing network drive.
+5.  Network tab &#8594; Flush DNS - clear stale / wrong cached lookups.
+6.  Network tab &#8594; Time Sync - a wrong clock breaks HTTPS and sign-in.</TextBlock>
+              </Expander>
+
+              <Expander x:Name="guideCrash" Foreground="{DynamicResource TextPrimary}" Margin="4,0,4,8"
+                        Header="App crashing / freezing / BSOD">
+                <TextBlock Foreground="{DynamicResource TextMuted}" FontSize="13" TextWrapping="Wrap" Margin="26,6,0,10"
+                           xml:space="preserve">1.  Triage tab &#8594; Crash / Bugcheck Detail - the 0x bugcheck code + minidump count names the culprit.
+2.  Triage tab &#8594; Recurring Errors - which error event repeats most over the last 7 days.
+3.  Logs and Events &#8594; Events Around - type the crash time, read what happened around it.
+4.  Triage tab &#8594; Software Timeline - did it start right after an install or update?
+5.  System Repair &#8594; SFC, then DISM - repair corrupted system files if Windows itself is suspect.
+6.  System Health &#8594; Disk Health / Disk Wear - a failing disk causes freezes and crashes.</TextBlock>
+              </Expander>
+            </StackPanel>
+          </ScrollViewer>
         </Grid>
 
         <!-- Network -->
@@ -1146,6 +1189,45 @@ function Build-ReportData ($notes) {
           </DataGrid>
         </Grid>
 
+        <!-- Triage -->
+        <Grid x:Name="pgTriage" Visibility="Collapsed">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <Grid Grid.Row="0" Margin="0,0,0,2">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <TextBlock Grid.Row="0" Grid.Column="0" Style="{StaticResource ToolCap}" Text="COLLECT"/>
+            <WrapPanel Grid.Row="0" Grid.Column="1">
+              <Button x:Name="btnFullTriage" Style="{StaticResource Action}" Content="Run Full Triage"
+                      ToolTip="Run every check below in order and print one readable report - the fastest way to understand this PC. Runs in the background."/>
+              <Button x:Name="btnSaveTriage" Style="{StaticResource Ghost}" Content="Save to Desktop"
+                      ToolTip="Save the current triage output to a timestamped .txt on the Desktop, ready to attach to a support request."/>
+            </WrapPanel>
+            <TextBlock Grid.Row="1" Grid.Column="0" Style="{StaticResource ToolCap}" Text="PERFORMANCE"/>
+            <WrapPanel Grid.Row="1" Grid.Column="1">
+              <Button x:Name="btnMemPressure" Style="{StaticResource Action}" Content="Memory Pressure"
+                      ToolTip="RAM headroom, commit charge, pagefile use and hard-fault rate - the honest 'is this PC short on RAM / paging to disk?' read."/>
+              <Button x:Name="btnBootPerf" Style="{StaticResource Action}" Content="Boot Performance"
+                      ToolTip="Recent boot times and the exact app / driver / service that slowed the last startup (Diagnostics-Performance log)."/>
+            </WrapPanel>
+            <TextBlock Grid.Row="2" Grid.Column="0" Style="{StaticResource ToolCap}" Text="STABILITY"/>
+            <WrapPanel Grid.Row="2" Grid.Column="1">
+              <Button x:Name="btnCrashDetail" Style="{StaticResource Action}" Content="Crash / Bugcheck Detail"
+                      ToolTip="BSOD bugcheck codes + unexpected shutdowns, with minidump count - names the crash instead of just noting one happened."/>
+              <Button x:Name="btnErrorRollup" Style="{StaticResource Action}" Content="Recurring Errors"
+                      ToolTip="Top 10 error/critical event IDs by count over 7 days - which fault repeats most, instead of scrolling raw logs."/>
+              <Button x:Name="btnSoftTimeline" Style="{StaticResource Ghost}" Content="Software Timeline"
+                      ToolTip="Installs, removals and updates in the last 30 days - 'it broke after X' gets a date to correlate."/>
+            </WrapPanel>
+            <TextBlock Grid.Row="3" Grid.Column="0" Style="{StaticResource ToolCap}" Text="NETWORK"/>
+            <WrapPanel Grid.Row="3" Grid.Column="1">
+              <Button x:Name="btnNetConfig" Style="{StaticResource Ghost}" Content="Network Config"
+                      ToolTip="hosts-file overrides, WinHTTP proxy and DNS servers - the quiet causes of 'one site won't load' and broken web sign-in."/>
+            </WrapPanel>
+          </Grid>
+          <TextBox Grid.Row="1" x:Name="triageOut" FontFamily="Consolas" FontSize="12" IsReadOnly="True"
+                   VerticalScrollBarVisibility="Auto" Background="{StaticResource ConsoleBg}" Foreground="{StaticResource ConsoleFg}" Padding="10"/>
+        </Grid>
+
         <!-- Report -->
         <Grid x:Name="pgReport" Visibility="Collapsed">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
@@ -1198,7 +1280,7 @@ $pages = @{
     Dashboard = & $ctl "pgDashboard"; Network = & $ctl "pgNetwork"; Health = & $ctl "pgHealth"
     Services  = & $ctl "pgServices";  Apps    = & $ctl "pgApps";    Logs   = & $ctl "pgLogs"
     Repair    = & $ctl "pgRepair";    Cleanup = & $ctl "pgCleanup"; Report = & $ctl "pgReport"
-    Optimize  = & $ctl "pgOptimize";  Printers = & $ctl "pgPrinters"
+    Optimize  = & $ctl "pgOptimize";  Printers = & $ctl "pgPrinters"; Triage = & $ctl "pgTriage"
 }
 
 # ------ grid detail: full-text hover tooltips + hidden helper columns ----------
@@ -1242,12 +1324,12 @@ $script:navMap = @{
     Dashboard=(& $ctl "navDashboard"); Network=(& $ctl "navNetwork"); Health=(& $ctl "navHealth")
     Services=(& $ctl "navServices"); Apps=(& $ctl "navApps"); Printers=(& $ctl "navPrinters")
     Logs=(& $ctl "navLogs"); Repair=(& $ctl "navRepair"); Cleanup=(& $ctl "navCleanup")
-    Optimize=(& $ctl "navOptimize"); Report=(& $ctl "navReport")
+    Optimize=(& $ctl "navOptimize"); Report=(& $ctl "navReport"); Triage=(& $ctl "navTriage")
 }
 $script:titleMap = @{
     Dashboard='Dashboard'; Network='Network'; Health='System Health'; Services='Services'
     Apps='Apps'; Printers='Printers'; Logs='Logs and Events'; Repair='System Repair'
-    Cleanup='Disk Cleanup'; Optimize='Optimize'; Report='Report'
+    Cleanup='Disk Cleanup'; Optimize='Optimize'; Report='Report'; Triage='Triage'
 }
 $script:currentPage = 'Dashboard'
 
@@ -1512,7 +1594,36 @@ function Invoke-AsyncGrid {
 })
 (& $ctl "navCleanup").Add_Click({ Show-Page "Cleanup" })
 (& $ctl "navOptimize").Add_Click({ Show-Page "Optimize" })
+(& $ctl "navTriage").Add_Click({ Show-Page "Triage" })
 (& $ctl "navReport").Add_Click({ Show-Page "Report" })
+
+# ------ wire: triage ----------------------------------------------------------
+# The triage reads live in itmt-triage.ps1. Invoke-AsyncGrid runs a self-contained
+# script in a background runspace (no monolith functions available), so the script
+# dot-sources the triage file by absolute path, then calls the read - which returns
+# a text block the callback prints into triageOut.
+$script:TriagePath = Join-Path $PSScriptRoot 'itmt-triage.ps1'
+function Run-Triage ($fn, $label, $btn) {
+    $s = ". '$script:TriagePath'`r`n$fn"
+    Invoke-AsyncGrid -Script $s -Button $btn -Label $label -OnResult {
+        param($result); (& $ctl "triageOut").Text = ($result -join "`r`n")
+    }
+}
+(& $ctl "btnFullTriage").Add_Click({ (& $ctl "triageOut").Text = "Running full triage (memory, boot, software, errors, crashes, network)...`r`nThis takes a few seconds."; Run-Triage 'Get-FullTriageText' 'full triage' (& $ctl "btnFullTriage") })
+(& $ctl "btnMemPressure").Add_Click({ Run-Triage 'Get-MemoryPressureText' 'memory pressure' (& $ctl "btnMemPressure") })
+(& $ctl "btnBootPerf").Add_Click({ Run-Triage 'Get-BootPerformanceText' 'boot performance' (& $ctl "btnBootPerf") })
+(& $ctl "btnCrashDetail").Add_Click({ Run-Triage 'Get-BsodDetailText' 'crash detail' (& $ctl "btnCrashDetail") })
+(& $ctl "btnErrorRollup").Add_Click({ Run-Triage 'Get-ErrorRollupText' 'recurring errors' (& $ctl "btnErrorRollup") })
+(& $ctl "btnSoftTimeline").Add_Click({ Run-Triage 'Get-SoftwareTimelineText' 'software timeline' (& $ctl "btnSoftTimeline") })
+(& $ctl "btnNetConfig").Add_Click({ Run-Triage 'Get-NetworkConfigText' 'network config' (& $ctl "btnNetConfig") })
+(& $ctl "btnSaveTriage").Add_Click({
+    $t = (& $ctl "triageOut").Text
+    if ([string]::IsNullOrWhiteSpace($t)) { Set-Status "Run a triage check first - nothing to save"; return }
+    $f = "$env:USERPROFILE\Desktop\ITMT_Triage_$($env:COMPUTERNAME)_$(Get-Date -Format 'yyyyMMdd_HHmmss').txt"
+    Set-Content -Path $f -Value $t -Encoding UTF8
+    Start-Process notepad.exe $f
+    Set-Status "Triage saved to $f"
+})
 
 # ------ wire: network ---------------------------------------------------------
 

@@ -6,6 +6,23 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Personal GUI v1.10] - 2026-07-14  (Triage tab + dashboard guides)
+
+### Added
+- `[Personal GUI]` **Triage tab + Dashboard quick guides** - the Enterprise
+  v5.8 feature mirrored to the home edition via the shared `itmt-triage.ps1`
+  (dot-sourced; the async runspace dot-sources it by absolute path so the reads
+  are available off-thread through `Invoke-AsyncGrid`). Same six reads
+  (Memory Pressure, Boot Performance, Crash Detail, Recurring Errors, Software
+  Timeline, Network Config), **Run Full Triage** and **Save to Desktop**.
+  Dashboard guides adapted for home: Slow PC, "Can't reach a website / network
+  drive" (Ping/DNS/Network Config/Share Test instead of the managed SSO flow),
+  and App crashing - each step naming the exact tab + button.
+
+### Verified
+- Parse clean; headless XAML (34 controls incl. the triage tab + 3 guides);
+  95/95 tests; live smoke of the read + the async-runspace dot-source path.
+
 ## [Enterprise GUI v5.8] - 2026-07-14  (Triage tab + dashboard guides)
 
 ### Added
