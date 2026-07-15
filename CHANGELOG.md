@@ -120,6 +120,38 @@ Because the editions version independently, entries are tagged with the affected
 - Parse clean (4 files); headless XAML both editions; 95/95 tests; live smoke
   of the sampler (2 s window - svchost noise at 0-1%, sane values).
 
+## [Enterprise GUI v5.9] + [Personal GUI v1.12] - 2026-07-15  (Dashboard: button colour legend)
+
+### Added
+- `[Enterprise GUI]` `[Personal GUI]` **"Button colours" legend on the Dashboard**, under the
+  quick diagnostic guides. The three button fills have always been a safety code; nothing said
+  so out loud. Now each is documented with a swatch and what clicking it does:
+  - **Gray - supporting.** Read-only look-ups and low-impact helpers (Adapters, Top Processes,
+    Certificates/Firewall, Flush DNS, Clear, theme). Nothing the signed-in user notices.
+  - **Blue - primary action.** The main step of each group - what you came to run (Ping,
+    Battery, Disk Health, SFC, Collect Full Diagnostics). Mostly reads; the few that act
+    (service Start / Stop / Restart) confirm first.
+  - **Red - disruptive / changes your PC.** Resets, cleanup, restart, credential and ticket
+    deletion, app removal. **All ten red actions are confirm-gated** (verified in the handlers).
+    Enterprise's Stop / Stop Task are red but cancel immediately - stated explicitly.
+  Each edition's legend names its own buttons: Personal cites Remove Selected / Component
+  Cleanup / Update All Apps and omits Stop (Personal has no `Stop-LongOp`).
+
+### Changed
+- `[Enterprise GUI]` `[Personal GUI]` **New `BtnGhost` design token** (`#5B6472`) next to
+  `BtnPrimary` / `BtnDanger`. The `Ghost` style hardcoded that hex; the legend swatches now bind
+  the same `StaticResource` brushes the buttons do, so the legend cannot drift from reality.
+  Continues the v5.3 "one source for the palette" pass.
+
+### Verified
+- Parse clean (7 modules); **95/95 tests**; new headless harness loads each edition's XAML through
+  `XamlReader` and asserts the swatch brushes are reference-equal to the button brushes, the
+  legend text is present on `pgDashboard`, the guides survive, and the ghost hex appears exactly
+  once per file - **22/22 checks, both editions**.
+- Layout confirmed by rendering `pgDashboard` offscreen (`RenderTargetBitmap`) at 700px - the
+  window's MinWidth minus the nav rail, i.e. the tightest real case: swatches correct, no clipping,
+  text wraps cleanly. (The workstation was locked, so a live screenshot wasn't possible.)
+
 ## [Personal GUI v1.8] - 2026-07-13  (Startup Manager: packaged apps)
 
 ### Added

@@ -11,7 +11,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
 . (Join-Path $PSScriptRoot "itmt-lib.ps1")
 . (Join-Path $PSScriptRoot "itmt-triage.ps1")
 
-$VERSION   = "1.11"
+$VERSION   = "1.12"
 $MODE      = "Personal GUI"
 
 # ------ theme state ------------------------------------------------------------
@@ -631,9 +631,12 @@ function Build-ReportData ($notes) {
     <SolidColorBrush x:Key="SideDivider"   Color="#1B1F2A"/>
     <SolidColorBrush x:Key="Accent"        Color="#4F8EF7"/>
     <SolidColorBrush x:Key="AccentTint"    Color="#172238"/>
-    <!-- button fills: darker than Accent so 13px white text passes WCAG 4.5:1 -->
+    <!-- button fills: darker than Accent so 13px white text passes WCAG 4.5:1.
+         The three fills ARE the safety code the Dashboard legend documents:
+         BtnGhost = supporting, BtnPrimary = primary action, BtnDanger = changes your PC. -->
     <SolidColorBrush x:Key="BtnPrimary"    Color="#3565D6"/>
     <SolidColorBrush x:Key="BtnDanger"     Color="#C0392B"/>
+    <SolidColorBrush x:Key="BtnGhost"      Color="#5B6472"/>
     <!-- sidebar dot states (on the always-dark rail, so they stay static) -->
     <SolidColorBrush x:Key="Ok"            Color="#2D9D78"/>
     <SolidColorBrush x:Key="Warn"          Color="#C08A1E"/>
@@ -728,7 +731,7 @@ function Build-ReportData ($notes) {
       <Setter Property="Background" Value="{StaticResource BtnDanger}"/>
     </Style>
     <Style x:Key="Ghost" TargetType="Button" BasedOn="{StaticResource Action}">
-      <Setter Property="Background" Value="#5B6472"/>
+      <Setter Property="Background" Value="{StaticResource BtnGhost}"/>
     </Style>
     <!-- themed tooltip: dark/light card following Apply-Theme via DynamicResource tokens.
          Implicit style, so grid full-text tooltips pick it up too. (Ported from Enterprise v4.13.) -->
@@ -917,6 +920,55 @@ function Build-ReportData ($notes) {
 5.  System Repair &#8594; SFC, then DISM - repair corrupted system files if Windows itself is suspect.
 6.  System Health &#8594; Disk Health / Disk Wear - a failing disk causes freezes and crashes.</TextBlock>
               </Expander>
+
+              <!-- Button colour legend: the three button fills are a safety code.
+                   Swatches bind the same StaticResource brushes the buttons use,
+                   so this legend cannot drift from the real buttons. -->
+              <TextBlock Text="Button colours" FontSize="15" FontWeight="SemiBold"
+                         Foreground="{DynamicResource TextPrimary}" Margin="4,10,0,2"/>
+              <TextBlock Text="Every button is coloured by what clicking it does to your PC."
+                         FontSize="12" Foreground="{DynamicResource TextMuted}" Margin="4,0,0,10"/>
+              <Border Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource CardBorder}"
+                      BorderThickness="1" CornerRadius="8" Padding="16,14,16,14" Margin="4,0,4,12">
+                <StackPanel>
+                  <Grid Margin="0,0,0,13">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Border Grid.Column="0" Background="{StaticResource BtnGhost}" CornerRadius="8"
+                            Width="54" Height="26" Margin="0,2,14,0" VerticalAlignment="Top"/>
+                    <StackPanel Grid.Column="1">
+                      <TextBlock Text="Gray - supporting" FontSize="13" FontWeight="SemiBold"
+                                 Foreground="{DynamicResource TextPrimary}"/>
+                      <TextBlock TextWrapping="Wrap" FontSize="12" Margin="0,3,0,0"
+                                 Foreground="{DynamicResource TextMuted}"
+                                 Text="Read-only look-ups and low-impact helpers - Adapters, Top Processes, Firewall, Flush DNS, Clear, theme. Safe to click: they show you things, they don't change your PC."/>
+                    </StackPanel>
+                  </Grid>
+                  <Grid Margin="0,0,0,13">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Border Grid.Column="0" Background="{StaticResource BtnPrimary}" CornerRadius="8"
+                            Width="54" Height="26" Margin="0,2,14,0" VerticalAlignment="Top"/>
+                    <StackPanel Grid.Column="1">
+                      <TextBlock Text="Blue - primary action" FontSize="13" FontWeight="SemiBold"
+                                 Foreground="{DynamicResource TextPrimary}"/>
+                      <TextBlock TextWrapping="Wrap" FontSize="12" Margin="0,3,0,0"
+                                 Foreground="{DynamicResource TextMuted}"
+                                 Text="The main step of each group - what you came to run: Ping, Battery, Disk Health, SFC, Collect Full Diagnostics, Generate Report. Most only read; the few that act (service Start / Stop / Restart) confirm first."/>
+                    </StackPanel>
+                  </Grid>
+                  <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Border Grid.Column="0" Background="{StaticResource BtnDanger}" CornerRadius="8"
+                            Width="54" Height="26" Margin="0,2,14,0" VerticalAlignment="Top"/>
+                    <StackPanel Grid.Column="1">
+                      <TextBlock Text="Red - changes your PC, think first" FontSize="13" FontWeight="SemiBold"
+                                 Foreground="{DynamicResource TextPrimary}"/>
+                      <TextBlock TextWrapping="Wrap" FontSize="12" Margin="0,3,0,0"
+                                 Foreground="{DynamicResource TextMuted}"
+                                 Text="Removes, resets or rewrites something - Remove Selected (apps), Reset TCP/IP, Reset Winsock, DISM RestoreHealth, Component Cleanup, Clean Selected, Quick Optimize, Update All Apps, Clear Stuck Jobs. Every one asks for confirmation first, and several need a reboot afterwards."/>
+                    </StackPanel>
+                  </Grid>
+                </StackPanel>
+              </Border>
             </StackPanel>
           </ScrollViewer>
         </Grid>
