@@ -11,7 +11,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
 . (Join-Path $PSScriptRoot "itmt-lib.ps1")
 . (Join-Path $PSScriptRoot "itmt-triage.ps1")
 
-$VERSION   = "1.12"
+$VERSION   = "1.12.1"
 $MODE      = "Personal GUI"
 
 # ------ theme state ------------------------------------------------------------
@@ -952,7 +952,7 @@ function Build-ReportData ($notes) {
                                  Foreground="{DynamicResource TextPrimary}"/>
                       <TextBlock TextWrapping="Wrap" FontSize="12" Margin="0,3,0,0"
                                  Foreground="{DynamicResource TextMuted}"
-                                 Text="The main step of each group - what you came to run: Ping, Battery, Disk Health, SFC, Collect Full Diagnostics, Generate Report. Most only read; the few that act (service Start / Stop / Restart) confirm first."/>
+                                 Text="The main step of each group - what you came to run: Ping, Battery, Disk Health, SFC, Collect Full Diagnostics, Generate Report. Most only read; a few act on the spot (Start a service, Restart Spooler) - none destructive."/>
                     </StackPanel>
                   </Grid>
                   <Grid>
@@ -964,7 +964,7 @@ function Build-ReportData ($notes) {
                                  Foreground="{DynamicResource TextPrimary}"/>
                       <TextBlock TextWrapping="Wrap" FontSize="12" Margin="0,3,0,0"
                                  Foreground="{DynamicResource TextMuted}"
-                                 Text="Removes, resets or rewrites something - Remove Selected (apps), Reset TCP/IP, Reset Winsock, DISM RestoreHealth, Component Cleanup, Clean Selected, Quick Optimize, Update All Apps, Clear Stuck Jobs. Every one asks for confirmation first, and several need a reboot afterwards."/>
+                                 Text="Removes, resets or rewrites something - stop or restart a service, Remove Selected (apps), Reset TCP/IP, Reset Winsock, DISM RestoreHealth, Component Cleanup, Clean Selected, Quick Optimize, Update All Apps, Clear Stuck Jobs. Every one asks for confirmation first, and several need a reboot afterwards."/>
                     </StackPanel>
                   </Grid>
                 </StackPanel>
@@ -1080,9 +1080,9 @@ function Build-ReportData ($notes) {
             <TextBlock Text="Filter:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
             <TextBox x:Name="svcFilter" Width="200" Height="30" VerticalContentAlignment="Center"/>
             <Button x:Name="btnSvcRefresh" Style="{StaticResource Ghost}"  Content="Load" Margin="10,0,8,0" ToolTip="Load or reload the services list."/>
-            <Button x:Name="btnSvcStart"   Style="{StaticResource Action}" Content="Start" ToolTip="Start the selected service (asks for confirmation)."/>
-            <Button x:Name="btnSvcStop"    Style="{StaticResource Action}" Content="Stop" ToolTip="Stop the selected service (asks for confirmation)."/>
-            <Button x:Name="btnSvcRestart" Style="{StaticResource Action}" Content="Restart" ToolTip="Restart the selected service (asks for confirmation)."/>
+            <Button x:Name="btnSvcStart"   Style="{StaticResource Action}" Content="Start" ToolTip="Start the selected service."/>
+            <Button x:Name="btnSvcStop"    Style="{StaticResource Danger}" Content="Stop" ToolTip="Stop the selected service (disruptive - asks for confirmation)."/>
+            <Button x:Name="btnSvcRestart" Style="{StaticResource Danger}" Content="Restart" ToolTip="Restart the selected service (disruptive - asks for confirmation)."/>
           </WrapPanel>
           <DataGrid Grid.Row="1" x:Name="svcGrid"/>
         </Grid>

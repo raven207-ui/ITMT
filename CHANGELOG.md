@@ -120,6 +120,29 @@ Because the editions version independently, entries are tagged with the affected
 - Parse clean (4 files); headless XAML both editions; 95/95 tests; live smoke
   of the sampler (2 s window - svchost noise at 0-1%, sane values).
 
+## [Enterprise GUI v5.9.1] + [Personal GUI v1.12.1] - 2026-07-15  (Services Stop/Restart go red)
+
+### Changed
+- `[Enterprise GUI]` `[Personal GUI]` **Services Stop and Restart are now red (Danger).** Stopping
+  or restarting a service is disruptive - it belongs in the red tier the v5.9 legend defines, not
+  blue. Both were already confirm-gated, so the "every red action confirms first" invariant holds
+  (Stop/Restart now bring the confirmed-red count to twelve). **Start stays blue** - bringing a
+  service up is low-risk. The Dashboard legend text was updated to match: blue no longer lists
+  service Stop/Restart, and red now names "stop or restart a service". Resolves the inconsistency
+  noted in the v5.9 UI docs.
+
+### Fixed
+- `[Enterprise GUI]` `[Personal GUI]` **Services Start tooltip no longer claims "(asks for
+  confirmation)"** - the Start handler starts the service immediately with no prompt (unlike
+  Stop/Restart), so the tooltip was misleading. Reworded to just "Start the selected service."
+
+### Verified
+- Parse clean; **95/95 tests**; the legend harness gained reference-equality checks that
+  `btnSvcStop`/`btnSvcRestart` resolve to the `Danger` style and `btnSvcStart` to `Action`, that
+  the legend text tracks the recolour, and that no false Start-confirm tooltip remains -
+  **17/17 per edition, 34/34 total**. Services toolbar rendered offscreen (`RenderTargetBitmap`):
+  Load gray, Start blue, Stop/Restart red, both editions.
+
 ## [Enterprise GUI v5.9] + [Personal GUI v1.12] - 2026-07-15  (Dashboard: button colour legend)
 
 ### Added

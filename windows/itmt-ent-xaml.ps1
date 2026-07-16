@@ -357,7 +357,7 @@
                                  Foreground="{DynamicResource TextPrimary}"/>
                       <TextBlock TextWrapping="Wrap" FontSize="12" Margin="0,3,0,0"
                                  Foreground="{DynamicResource TextMuted}"
-                                 Text="The main step of each group - what you came to run: Ping, Battery, Disk Health, SFC, Collect Full Diagnostics, Export Report. Most only read; the few that act (service Start / Stop / Restart) confirm first."/>
+                                 Text="The main step of each group - what you came to run: Ping, Battery, Disk Health, SFC, Collect Full Diagnostics, Export Report. Most only read; a few act on the spot (Start a service, Restart Spooler) - none destructive."/>
                     </StackPanel>
                   </Grid>
                   <Grid>
@@ -369,7 +369,7 @@
                                  Foreground="{DynamicResource TextPrimary}"/>
                       <TextBlock TextWrapping="Wrap" FontSize="12" Margin="0,3,0,0"
                                  Foreground="{DynamicResource TextMuted}"
-                                 Text="Changes the device or interrupts the user - Reset TCP/IP, Reset Winsock, DISM RestoreHealth, Release/Renew IP, Restart Device, Clean Selected, Quick Optimize, Purge Tickets, Delete Credential, Clear Stuck Jobs. Every one asks for confirmation first. Stop and Stop Task are red too, but cancel a running task immediately - no prompt."/>
+                                 Text="Changes the device or interrupts the user - stop or restart a service, Reset TCP/IP, Reset Winsock, DISM RestoreHealth, Release/Renew IP, Restart Device, Clean Selected, Quick Optimize, Purge Tickets, Delete Credential, Clear Stuck Jobs. Every one asks for confirmation first. (The task-cancel buttons - Stop, Stop Task - are red too but end a running job at once, no prompt.)"/>
                     </StackPanel>
                   </Grid>
                 </StackPanel>
@@ -602,11 +602,11 @@
             <Button x:Name="btnSvcRefresh" Style="{StaticResource Ghost}"  Content="Load" Margin="10,0,8,0"
                     ToolTip="Load or reload the services list."/>
             <Button x:Name="btnSvcStart"   Style="{StaticResource Action}" Content="Start"
-                    ToolTip="Start the selected service (asks for confirmation)."/>
-            <Button x:Name="btnSvcStop"    Style="{StaticResource Action}" Content="Stop"
-                    ToolTip="Stop the selected service (asks for confirmation)."/>
-            <Button x:Name="btnSvcRestart" Style="{StaticResource Action}" Content="Restart"
-                    ToolTip="Restart the selected service (asks for confirmation)."/>
+                    ToolTip="Start the selected service."/>
+            <Button x:Name="btnSvcStop"    Style="{StaticResource Danger}" Content="Stop"
+                    ToolTip="Stop the selected service (disruptive - asks for confirmation)."/>
+            <Button x:Name="btnSvcRestart" Style="{StaticResource Danger}" Content="Restart"
+                    ToolTip="Restart the selected service (disruptive - asks for confirmation)."/>
           </WrapPanel>
           <DataGrid Grid.Row="1" x:Name="svcGrid"/>
         </Grid>
