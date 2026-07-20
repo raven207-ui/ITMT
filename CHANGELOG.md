@@ -6,6 +6,31 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Build: packaging] - 2026-07-20  (shared triage module ships in every zip)
+
+### Fixed
+- `[Build]` **`itmt-triage.ps1` was missing from both release zips.** It was added
+  in v5.8 as a *shared* module dot-sourced by both GUIs (Personal at load,
+  Enterprise inside the `Invoke-AsyncRead` runspace), but `build/package.ps1`
+  only ever copied `itmt-lib.ps1` and the `itmt-ent-*.ps1` set - so a technician
+  running from the zip got a Personal GUI that errored on startup and a Triage
+  tab that failed on every read. Source checkouts were unaffected, which is why
+  it went unnoticed. Both editions now bundle it.
+
+### Added
+- `[Build]` **Integrity gate in `package.ps1`** - after staging, every `.ps1` the
+  staged scripts load by path is checked for presence in the package; a missing
+  one throws instead of producing a broken zip. Verified against a
+  reconstructed pre-fix package: it flags `itmt-triage.ps1`.
+- `[Build]` **`itmt-collect.ps1` now ships in the Enterprise zip** - the headless
+  collector (v5.8.1) is Enterprise-only because it dot-sources
+  `itmt-ent-data.ps1`, and previously had to be copied out of the repo by hand.
+
+### Verified
+- Both zips rebuilt (Enterprise 10 files, Personal 6); all packaged scripts parse
+  clean; 95/95 tests; packaged `itmt-lib.ps1` + `itmt-triage.ps1` dot-source
+  standalone from each stage and return live `Get-MemoryPressureText` output.
+
 ## [Personal GUI v1.11] - 2026-07-14  (Wi-Fi Report)
 
 ### Added

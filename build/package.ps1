@@ -33,13 +33,33 @@ foreach ($ed in $editions) {
     # Everything needed to run, flat in one folder (the .bat expects the .ps1 beside it).
     Copy-Item $gui $stage
     Copy-Item (Join-Path $root 'windows\itmt-lib.ps1') $stage
+    # Shared deep-triage reads - dot-sourced by BOTH GUIs (Personal at load, Enterprise inside
+    # the async-read runspace), so it ships with every edition or the Triage tab dies (v5.8).
+    Copy-Item (Join-Path $root 'windows\itmt-triage.ps1') $stage
     Copy-Item (Join-Path $root "windows\ITMT-$ed-GUI (Admin).bat") $stage
     Copy-Item (Join-Path $root 'README.md'), (Join-Path $root 'CHANGELOG.md') $stage
 
-    # Enterprise GUI is split into dot-sourced modules (itmt-ent-*.ps1) - bundle them all.
+    # Enterprise GUI is split into dot-sourced modules (itmt-ent-*.ps1) - bundle them all,
+    # plus the headless collector (it dot-sources itmt-ent-data.ps1, so it is Enterprise-only).
     if ($ed -eq 'Enterprise') {
         Get-ChildItem (Join-Path $root 'windows') -Filter 'itmt-ent-*.ps1' |
             ForEach-Object { Copy-Item $_.FullName $stage }
+        Copy-Item (Join-Path $root 'windows\itmt-collect.ps1') $stage
+    }
+
+    # Integrity gate: every script the staged files load by path must be in the package.
+    # Cheap insurance - a shared module added to windows\ but not to this script ships a
+    # broken zip that only fails on the technician's machine.
+    $refPattern = @'
+Join-Path\s+\S+\s+['"]([\w.-]+\.ps1)['"]
+'@
+    $referenced = Get-ChildItem $stage -Filter *.ps1 |
+        Select-String -Pattern $refPattern -AllMatches |
+        ForEach-Object { $_.Matches } | ForEach-Object { $_.Groups[1].Value } |
+        Sort-Object -Unique
+    $missing = @($referenced | Where-Object { -not (Test-Path (Join-Path $stage $_)) })
+    if ($missing.Count) {
+        throw "ITMT $ed package is incomplete - staged scripts load these by path but they are not in the package: $($missing -join ', ')"
     }
 
     Compress-Archive -Path "$stage\*" -DestinationPath $zip
