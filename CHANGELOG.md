@@ -1,4 +1,4 @@
-# Changelog
+﻿# Changelog
 
 All notable changes to ITMT are recorded here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
@@ -30,6 +30,61 @@ Because the editions version independently, entries are tagged with the affected
 - Both zips rebuilt (Enterprise 10 files, Personal 6); all packaged scripts parse
   clean; 95/95 tests; packaged `itmt-lib.ps1` + `itmt-triage.ps1` dot-source
   standalone from each stage and return live `Get-MemoryPressureText` output.
+
+## [Enterprise GUI v5.9.1] + [Personal GUI v1.12.1] - 2026-07-15  (Services Stop/Restart go red)
+
+### Changed
+- `[Enterprise GUI]` `[Personal GUI]` **Services Stop and Restart are now red (Danger).** Stopping
+  or restarting a service is disruptive - it belongs in the red tier the v5.9 legend defines, not
+  blue. Both were already confirm-gated, so the "every red action confirms first" invariant holds
+  (Stop/Restart now bring the confirmed-red count to twelve). **Start stays blue** - bringing a
+  service up is low-risk. The Dashboard legend text was updated to match: blue no longer lists
+  service Stop/Restart, and red now names "stop or restart a service". Resolves the inconsistency
+  noted in the v5.9 UI docs.
+
+### Fixed
+- `[Enterprise GUI]` `[Personal GUI]` **Services Start tooltip no longer claims "(asks for
+  confirmation)"** - the Start handler starts the service immediately with no prompt (unlike
+  Stop/Restart), so the tooltip was misleading. Reworded to just "Start the selected service."
+
+### Verified
+- Parse clean; **95/95 tests**; the legend harness gained reference-equality checks that
+  `btnSvcStop`/`btnSvcRestart` resolve to the `Danger` style and `btnSvcStart` to `Action`, that
+  the legend text tracks the recolour, and that no false Start-confirm tooltip remains -
+  **17/17 per edition, 34/34 total**. Services toolbar rendered offscreen (`RenderTargetBitmap`):
+  Load gray, Start blue, Stop/Restart red, both editions.
+
+## [Enterprise GUI v5.9] + [Personal GUI v1.12] - 2026-07-15  (Dashboard: button colour legend)
+
+### Added
+- `[Enterprise GUI]` `[Personal GUI]` **"Button colours" legend on the Dashboard**, under the
+  quick diagnostic guides. The three button fills have always been a safety code; nothing said
+  so out loud. Now each is documented with a swatch and what clicking it does:
+  - **Gray - supporting.** Read-only look-ups and low-impact helpers (Adapters, Top Processes,
+    Certificates/Firewall, Flush DNS, Clear, theme). Nothing the signed-in user notices.
+  - **Blue - primary action.** The main step of each group - what you came to run (Ping,
+    Battery, Disk Health, SFC, Collect Full Diagnostics). Mostly reads; the few that act
+    (service Start / Stop / Restart) confirm first.
+  - **Red - disruptive / changes your PC.** Resets, cleanup, restart, credential and ticket
+    deletion, app removal. **All ten red actions are confirm-gated** (verified in the handlers).
+    Enterprise's Stop / Stop Task are red but cancel immediately - stated explicitly.
+  Each edition's legend names its own buttons: Personal cites Remove Selected / Component
+  Cleanup / Update All Apps and omits Stop (Personal has no `Stop-LongOp`).
+
+### Changed
+- `[Enterprise GUI]` `[Personal GUI]` **New `BtnGhost` design token** (`#5B6472`) next to
+  `BtnPrimary` / `BtnDanger`. The `Ghost` style hardcoded that hex; the legend swatches now bind
+  the same `StaticResource` brushes the buttons do, so the legend cannot drift from reality.
+  Continues the v5.3 "one source for the palette" pass.
+
+### Verified
+- Parse clean (7 modules); **95/95 tests**; new headless harness loads each edition's XAML through
+  `XamlReader` and asserts the swatch brushes are reference-equal to the button brushes, the
+  legend text is present on `pgDashboard`, the guides survive, and the ghost hex appears exactly
+  once per file - **22/22 checks, both editions**.
+- Layout confirmed by rendering `pgDashboard` offscreen (`RenderTargetBitmap`) at 700px - the
+  window's MinWidth minus the nav rail, i.e. the tightest real case: swatches correct, no clipping,
+  text wraps cleanly. (The workstation was locked, so a live screenshot wasn't possible.)
 
 ## [Personal GUI v1.11] - 2026-07-14  (Wi-Fi Report)
 
@@ -144,61 +199,6 @@ Because the editions version independently, entries are tagged with the affected
 ### Verified
 - Parse clean (4 files); headless XAML both editions; 95/95 tests; live smoke
   of the sampler (2 s window - svchost noise at 0-1%, sane values).
-
-## [Enterprise GUI v5.9.1] + [Personal GUI v1.12.1] - 2026-07-15  (Services Stop/Restart go red)
-
-### Changed
-- `[Enterprise GUI]` `[Personal GUI]` **Services Stop and Restart are now red (Danger).** Stopping
-  or restarting a service is disruptive - it belongs in the red tier the v5.9 legend defines, not
-  blue. Both were already confirm-gated, so the "every red action confirms first" invariant holds
-  (Stop/Restart now bring the confirmed-red count to twelve). **Start stays blue** - bringing a
-  service up is low-risk. The Dashboard legend text was updated to match: blue no longer lists
-  service Stop/Restart, and red now names "stop or restart a service". Resolves the inconsistency
-  noted in the v5.9 UI docs.
-
-### Fixed
-- `[Enterprise GUI]` `[Personal GUI]` **Services Start tooltip no longer claims "(asks for
-  confirmation)"** - the Start handler starts the service immediately with no prompt (unlike
-  Stop/Restart), so the tooltip was misleading. Reworded to just "Start the selected service."
-
-### Verified
-- Parse clean; **95/95 tests**; the legend harness gained reference-equality checks that
-  `btnSvcStop`/`btnSvcRestart` resolve to the `Danger` style and `btnSvcStart` to `Action`, that
-  the legend text tracks the recolour, and that no false Start-confirm tooltip remains -
-  **17/17 per edition, 34/34 total**. Services toolbar rendered offscreen (`RenderTargetBitmap`):
-  Load gray, Start blue, Stop/Restart red, both editions.
-
-## [Enterprise GUI v5.9] + [Personal GUI v1.12] - 2026-07-15  (Dashboard: button colour legend)
-
-### Added
-- `[Enterprise GUI]` `[Personal GUI]` **"Button colours" legend on the Dashboard**, under the
-  quick diagnostic guides. The three button fills have always been a safety code; nothing said
-  so out loud. Now each is documented with a swatch and what clicking it does:
-  - **Gray - supporting.** Read-only look-ups and low-impact helpers (Adapters, Top Processes,
-    Certificates/Firewall, Flush DNS, Clear, theme). Nothing the signed-in user notices.
-  - **Blue - primary action.** The main step of each group - what you came to run (Ping,
-    Battery, Disk Health, SFC, Collect Full Diagnostics). Mostly reads; the few that act
-    (service Start / Stop / Restart) confirm first.
-  - **Red - disruptive / changes your PC.** Resets, cleanup, restart, credential and ticket
-    deletion, app removal. **All ten red actions are confirm-gated** (verified in the handlers).
-    Enterprise's Stop / Stop Task are red but cancel immediately - stated explicitly.
-  Each edition's legend names its own buttons: Personal cites Remove Selected / Component
-  Cleanup / Update All Apps and omits Stop (Personal has no `Stop-LongOp`).
-
-### Changed
-- `[Enterprise GUI]` `[Personal GUI]` **New `BtnGhost` design token** (`#5B6472`) next to
-  `BtnPrimary` / `BtnDanger`. The `Ghost` style hardcoded that hex; the legend swatches now bind
-  the same `StaticResource` brushes the buttons do, so the legend cannot drift from reality.
-  Continues the v5.3 "one source for the palette" pass.
-
-### Verified
-- Parse clean (7 modules); **95/95 tests**; new headless harness loads each edition's XAML through
-  `XamlReader` and asserts the swatch brushes are reference-equal to the button brushes, the
-  legend text is present on `pgDashboard`, the guides survive, and the ghost hex appears exactly
-  once per file - **22/22 checks, both editions**.
-- Layout confirmed by rendering `pgDashboard` offscreen (`RenderTargetBitmap`) at 700px - the
-  window's MinWidth minus the nav rail, i.e. the tightest real case: swatches correct, no clipping,
-  text wraps cleanly. (The workstation was locked, so a live screenshot wasn't possible.)
 
 ## [Personal GUI v1.8] - 2026-07-13  (Startup Manager: packaged apps)
 
@@ -764,18 +764,18 @@ Personal never had them and targets unmanaged home devices.
 ### Changed
 - `[Enterprise GUI]` **Split the ~1990-line monolith into focused, dot-sourced modules** (no
   behaviour change) for readability and to make adding tools easy:
-  - `itmt-enterprise-gui.ps1` — thin **entry**: bootstrap, theme/UI/async core, window build, startup.
-  - `itmt-ent-data.ps1` — **data gathering** (WMI/CIM/registry/native reads; no UI).
-  - `itmt-ent-xaml.ps1` — the **window definition** (`$xaml`).
-  - `itmt-ent-handlers.ps1` — **event wiring** + tab-local helpers (loaded after the window/`$ctl`).
+  - `itmt-enterprise-gui.ps1` â€” thin **entry**: bootstrap, theme/UI/async core, window build, startup.
+  - `itmt-ent-data.ps1` â€” **data gathering** (WMI/CIM/registry/native reads; no UI).
+  - `itmt-ent-xaml.ps1` â€” the **window definition** (`$xaml`).
+  - `itmt-ent-handlers.ps1` â€” **event wiring** + tab-local helpers (loaded after the window/`$ctl`).
   - Entry dot-sources the modules in order with a friendly guard if any is missing.
 - `build/package.ps1` now bundles all `itmt-ent-*.ps1` modules into the Enterprise zip (flat layout,
   as the launcher expects). `tools/sign.ps1` already signs every `.ps1`, so the signed/AllSigned
-  deployment story is unchanged — just more files, all shipped and signed together.
+  deployment story is unchanged â€” just more files, all shipped and signed together.
 
 ### Verified
-- Parse-clean (all 4 files) · 51/51 tests · GUI loads and cross-module paths work (Dashboard,
-  System Health grid) · **packaged flat-layout copy launches** (deployment integrity).
+- Parse-clean (all 4 files) Â· 51/51 tests Â· GUI loads and cross-module paths work (Dashboard,
+  System Health grid) Â· **packaged flat-layout copy launches** (deployment integrity).
 
 ## [Enterprise GUI v4.6] - 2026-07-03  (ticket documentation: action log + handover bundle)
 
@@ -867,7 +867,7 @@ Personal never had them and targets unmanaged home devices.
 - `[Enterprise GUI]` `[Personal GUI]` **Command injection** in Network ping / traceroute / DNS:
   `netTarget` text was interpolated directly into the `Invoke-LongOp` command string and executed
   via `AddScript`. PoC confirmed arbitrary PowerShell ran; elevated = RCE as admin.
-  Added `Test-NetTarget` validator (allows only `[A-Za-z0-9._:\-]`, ≤253 chars); ping/tracert
+  Added `Test-NetTarget` validator (allows only `[A-Za-z0-9._:\-]`, â‰¤253 chars); ping/tracert
   now receive the target as a bare validated token; `Resolve-DnsName -Name $t` (positional arg
   with a leading `-` would have been parsed as a flag).
 - `[Enterprise GUI]` `[Personal GUI]` **HTML injection** in the shared report: `itmt-lib.ps1`
@@ -1042,9 +1042,9 @@ Personal never had them and targets unmanaged home devices.
   reliability counters), problem devices (ConfigManagerErrorCode), crash history (bugchecks + Kernel-Power 41).
 - `[Enterprise GUI]` **Report & Ticket** tab rework:
   - Ticket # field + notes box.
-  - **Collect Full Diagnostics** — one button gathers system/enrollment/BitLocker/updates/disk-health/problem-devices/crashes.
-  - **Copy Summary to Clipboard** — ticket-ready plain-text summary for ServiceNow/Jira/Freshservice.
-  - **Capture Baseline / Compare Now** — before/after snapshot (disk, RAM, processes, services, temp, reboot).
+  - **Collect Full Diagnostics** â€” one button gathers system/enrollment/BitLocker/updates/disk-health/problem-devices/crashes.
+  - **Copy Summary to Clipboard** â€” ticket-ready plain-text summary for ServiceNow/Jira/Freshservice.
+  - **Capture Baseline / Compare Now** â€” before/after snapshot (disk, RAM, processes, services, temp, reboot).
   - HTML report extended with all diagnostic sections + ticket/notes header.
 
 ### Fixed
@@ -1054,25 +1054,25 @@ Personal never had them and targets unmanaged home devices.
 ## [v3.1] - 2026-06-04
 
 ### Added
-- `[Enterprise GUI]` Live filter box on the Logs & Events grid — filters loaded entries
+- `[Enterprise GUI]` Live filter box on the Logs & Events grid â€” filters loaded entries
   instantly with an "n / total shown" counter.
 
 ### Changed
-- `[Enterprise GUI]` Dropped session tracking — no audit `.txt` written on exit, no
+- `[Enterprise GUI]` Dropped session tracking â€” no audit `.txt` written on exit, no
   session-actions report. Replaced by the on-demand HTML system snapshot.
 
 ## [v3.0] - 2026-06-04
 
 ### Added
-- `[Enterprise GUI]` New WPF front-end (`itmt-enterprise-gui.ps1`) — zero-install, ships
+- `[Enterprise GUI]` New WPF front-end (`itmt-enterprise-gui.ps1`) â€” zero-install, ships
   with .NET on every Win10/11.
   - Dark sidebar nav + light content, flat modern styling.
   - Dashboard with colour-coded stat cards (host, OS, CPU, RAM, disk, battery health, uptime, admin).
   - Network, System Health, Services, Logs, Repair, Cleanup, Report tabs.
-  - Long ops (SFC/DISM/ping) run in background runspaces — UI never freezes, output streams live.
+  - Long ops (SFC/DISM/ping) run in background runspaces â€” UI never freezes, output streams live.
   - HTML system-snapshot report (summary, disk, battery health, cleanup results) saved to Desktop.
-  - "Run as Admin" header button — relaunches elevated via UAC when not already elevated.
-- `[Enterprise GUI]` `ITMT-Enterprise-GUI (Admin).bat` — one-click elevated launcher.
+  - "Run as Admin" header button â€” relaunches elevated via UAC when not already elevated.
+- `[Enterprise GUI]` `ITMT-Enterprise-GUI (Admin).bat` â€” one-click elevated launcher.
 
 ## [v2.1] - 2026-06-04
 
@@ -1080,14 +1080,14 @@ Personal never had them and targets unmanaged home devices.
 - `[Personal]` `[Enterprise]` Arrow-key TUI navigation (Up/Down, Enter, Esc) replacing numbered menus.
 - `[Personal]` `[Enterprise]` `Out-GridView` for list-heavy screens with multi-select; falls back
   to paged table when unavailable.
-- `[Personal]` `[Enterprise]` Battery capacity readout — design/full charge capacity, health %,
+- `[Personal]` `[Enterprise]` Battery capacity readout â€” design/full charge capacity, health %,
   wear %, cycle count (WMI with `powercfg /batteryreport` fallback).
 - `[Personal]` Many new actions: route table, flush DNS, WiFi profiles/signal, GPU info,
   installed software, startup programs, power plan switch, env vars, set service startup type,
   process CSV export, logon/logoff history, BSOD/app-crash events, clear event log, chkdsk,
   reset TCP-IP/Winsock, license & Windows Update status, more cleanup targets.
 - `[Personal]` Exit report (actions + cleanup summary) with optional save to Desktop.
-- `[Personal]` `[Enterprise]` Deletion feedback — files deleted / skipped / MB freed.
+- `[Personal]` `[Enterprise]` Deletion feedback â€” files deleted / skipped / MB freed.
 
 ### Changed
 - `[Enterprise]` Battery status added (laptop fleet); disk cleanup section added (no browser caches).
@@ -1095,7 +1095,7 @@ Personal never had them and targets unmanaged home devices.
 ## [v1.0] - initial
 
 ### Added
-- `[Personal]` `[Enterprise]` Windows PowerShell consoles — numbered menu, colour-coded output.
+- `[Personal]` `[Enterprise]` Windows PowerShell consoles â€” numbered menu, colour-coded output.
 - `[Enterprise]` Session audit log written to Desktop on exit; confirmation gates on destructive ops.
 - `[Linux]` Personal + Enterprise Bash CLI equivalents.
 
