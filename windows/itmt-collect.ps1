@@ -9,6 +9,8 @@
 #                    autostart via install-collect-button.ps1 -StartTray)
 #   Rainmeter skin : tools\rainmeter\ITMT Collect\           (where the estate runs
 #                    Rainmeter - optional, never a dependency)
+#   Scheduled (M2) : tools\itmt-collect-schedule.ps1 -Register (opt-in machine task:
+#                    weekly + after Kernel-Power 41; local-only, keep-last-N)
 #   Manual .lnk    : powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "C:\path\itmt-collect.ps1" -Open
 #
 # Runs fine as a STANDARD USER on purpose (no self-elevation, no UAC surprise for
@@ -24,7 +26,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$VERSION = 'collector-1.2'
+$VERSION = 'collector-1.3'
 
 try {
     . (Join-Path $PSScriptRoot 'itmt-lib.ps1')

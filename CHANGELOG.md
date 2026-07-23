@@ -6,6 +6,44 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Tools: collector v1.3] - 2026-07-23  (M2: scheduled silent collect)
+
+### Added
+- `[Tools]` **`tools/itmt-collect-schedule.ps1`** (`schedule-1.0`) - opt-in machine
+  task so a machine that crashed yesterday already has the evidence zip when the
+  ticket arrives. Registers `\ITMT\Scheduled Collect` (SYSTEM) from generated
+  task XML: **weekly** CalendarTrigger (default Monday 09:00, `-DayOfWeek`/`-Time`)
+  plus an **on-crash EventTrigger** (Kernel-Power event 41 with a 2-minute settle
+  delay; `-NoCrashTrigger` to skip). The task runs the script's own
+  `-RunScheduledCollect` mode: child-process collector into
+  `%ProgramData%\ITMT\Collect` (`-OutDir`), then **keep-last-N pruning**
+  (`-Keep`, default 5) and a one-line run log (capped). **Local-only by design**:
+  pre-staged evidence, not telemetry - nothing uploads, zips sit until a human
+  attaches one. `-Status` (no admin) shows task state, next run, zip inventory,
+  recent runs; `-Unregister` removes the task and leaves the zips.
+- `[Tools]` **SYSTEM-vs-user-writable-path gate**: registration REFUSES when the
+  schedule script's or collector's directory is writable by any principal
+  outside SYSTEM / Administrators / CREATOR OWNER / service SIDs
+  (allowlist, SID-compared, primitive-write-bits mask) - a SYSTEM task pointing
+  at a user-writable script is a privilege escalation, not a scheduling detail.
+  `-AllowUserWritablePath` overrides for home-lab testing, with a warning.
+  Registering is confirm-gated (typed YES; `-Force` for scripted deploys) and
+  never a GUI default.
+
+### Verified
+- 23/23 unelevated checks (task-XML schema fields incl. Kernel-Power 41
+  subscription + PT2M delay + SYSTEM principal + future-Monday StartBoundary;
+  ACL-gate units: user TEMP false / Program Files true / repo-in-profile false;
+  admin+usage gates; live `-RunScheduledCollect` with real collect, keep-2 prune
+  and log line) and **16/16 elevated end-to-end**: gate refuses the
+  profile-path register, override registers with warning, both triggers +
+  SYSTEM principal confirmed, **task fired once and SYSTEM produced a real
+  bundle in ProgramData** (result 0x0, log written), `-Status` correct,
+  unregister clean, test artifacts removed. Two bugs found and fixed by that
+  loop: the settings element is `MultipleInstancesPolicy` (not the CIM property
+  name `MultipleInstances`), and the ACL mask must use primitive write bits
+  (composite `FullControl` overlaps READ bits and flagged read-only ACEs).
+
 ## [Tools: collector v1.2] - 2026-07-23  (M1: one-button surfaces)
 
 ### Added
