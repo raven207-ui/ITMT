@@ -6,6 +6,35 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Enterprise GUI v5.11] - 2026-07-23  (M5: dashboard auto-refresh)
+
+### Added
+- `[Enterprise GUI]` **The Dashboard tiles now refresh themselves** (roadmap M5):
+  a background poll re-reads RAM / disk / battery / uptime / pending-reboot
+  every ~5 s while the Dashboard page is visible, with an on-by-default
+  **Auto-refresh toggle** and an **"updated HH:mm:ss"** stamp as the heartbeat.
+  New `Get-DashboardSnapshot` in ent-data gathers one dashboard's worth of data
+  in a single call (runspace-safe).
+- `[Enterprise GUI]` **Poll architecture**: a dedicated slot, deliberately
+  SEPARATE from `Invoke-AsyncRead`'s global one-read-at-a-time guard - the
+  background poll never blocks (or is blocked by) a user-triggered read. One
+  2.5 s `DispatcherTimer` tick either starts a poll or harvests the finished
+  one (start-or-harvest), so a slow WMI day skips ticks instead of stacking
+  runspaces. Paused when the page is hidden or the toggle is off; silent (no
+  status-bar churn). `Refresh-Dashboard` and the poll share ONE renderer
+  (`Update-DashboardTiles`), so the two paths cannot drift; `Update-SideDot`
+  takes the poll's snapshot instead of double-reading pending-reboot.
+- *(Personal deferred on purpose: the monolith has no separate data file a
+  poll runspace can dot-source - its parity rides the M6 monitor work.)*
+
+### Verified
+- Parse clean (3 files); 95/95 tests; 13/13 M5 checks (snapshot standalone with
+  sane values, headless XAML - toggle resolves + defaults ON + stamp present,
+  wiring asserts - gate condition, own slot, shared renderer, silent tick);
+  the poll's exact BeginInvoke contract exercised end-to-end (runspace runner
+  -> harvest -> snapshot fields); offscreen render of the new toggle row
+  (toggle left, stamp right, guides intact).
+
 ## [Tools: remote-collect v1.0] - 2026-07-23  (M3: fan-out collect over PS Remoting)
 
 ### Added

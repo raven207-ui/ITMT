@@ -870,6 +870,18 @@ function Build-ReportData ($ticket, $notes) {
     }
 }
 
+# One dashboard's worth of live tile data, gathered in a single call so the
+# auto-refresh runspace (v5.11) fetches everything the tiles + sidebar dot need
+# in one round trip. Pure reads - safe on any thread.
+function Get-DashboardSnapshot {
+    @{
+        System        = Get-SystemSummary
+        DiskC         = (Get-DiskInfo | Where-Object Drive -eq 'C' | Select-Object -First 1)
+        Battery       = Get-BatteryInfo
+        PendingReboot = Get-PendingReboot
+    }
+}
+
 # ------ handover bundle (v5.10) -----------------------------------------------
 # Run an inbox/native command, capturing stdout+stderr to a text file. Never throws
 # (an unavailable/blocked command is recorded in-file), so one bad capture can't

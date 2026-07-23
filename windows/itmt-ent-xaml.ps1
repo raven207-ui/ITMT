@@ -287,6 +287,14 @@
         <Grid x:Name="pgDashboard">
           <ScrollViewer VerticalScrollBarVisibility="Auto">
             <StackPanel>
+              <DockPanel Margin="4,0,4,8" LastChildFill="False">
+                <CheckBox x:Name="chkDashAuto" IsChecked="True" DockPanel.Dock="Left" VerticalAlignment="Center"
+                          Foreground="{DynamicResource TextMuted}" FontSize="12"
+                          Content="Auto-refresh (every ~5 s while this page is visible)"
+                          ToolTip="Re-polls the tiles in a background runspace - never blocks the window and never collides with a running read. Untick to freeze the numbers."/>
+                <TextBlock x:Name="dashUpdated" DockPanel.Dock="Right" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextMuted}" FontSize="12" Text=""/>
+              </DockPanel>
               <WrapPanel x:Name="dashCards"/>
               <TextBlock Text="Quick diagnostic guides" FontSize="15" FontWeight="SemiBold"
                          Foreground="{DynamicResource TextPrimary}" Margin="4,18,0,2"/>
