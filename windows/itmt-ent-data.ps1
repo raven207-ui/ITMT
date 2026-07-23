@@ -870,3 +870,71 @@ function Build-ReportData ($ticket, $notes) {
     }
 }
 
+# ------ handover bundle (v5.10) -----------------------------------------------
+# Run an inbox/native command, capturing stdout+stderr to a text file. Never throws
+# (an unavailable/blocked command is recorded in-file), so one bad capture can't
+# abort the bundle.
+function Save-Native ($path, [scriptblock]$cmd) {
+    try { (& $cmd 2>&1 | Out-String).Trim() | Set-Content -Path $path -Encoding UTF8 -ErrorAction Stop }
+    catch { "Command failed or unavailable: $($_.Exception.Message)" | Set-Content -Path $path -Encoding UTF8 -ErrorAction SilentlyContinue }
+}
+
+# Handover bundle: a timestamped diagnostics ZIP for ticket attachment. Inbox only -
+# System.IO.Compression (.NET) + inbox commands. ONE builder for every caller (the
+# GUI's async runspace AND the headless collector) so the artifact lists can't drift
+# apart again - that drift is how itmt-triage.ps1 went missing from the zips.
+# All state arrives as parameters: the async runspace has no UI or script state, so
+# $Diag/$CleanupStats rehydrate the script-scope vars Build-ReportData reads, and
+# $Version feeds the report footer (Build-ReportData resolves $VERSION dynamically,
+# which finds this function's local). Runs standard-user; admin-only reads degrade
+# gracefully rather than failing. Returns the zip path.
+function Export-HandoverBundle {
+    param(
+        [string]$Ticket = '',
+        [string]$Notes  = '',
+        $Diag = $null,
+        $CleanupStats = @(),
+        [string]$LogFile = '',
+        [string]$OutDir  = "$env:USERPROFILE\Desktop",
+        [string]$Version = ''
+    )
+    Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue | Out-Null
+    $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
+    $work  = Join-Path $env:TEMP "ITMT_Bundle_$stamp"
+    New-Item -ItemType Directory -Path $work -Force | Out-Null
+
+    $script:DIAG          = $Diag
+    $script:CLEANUP_STATS = @($CleanupStats)
+    $VERSION              = $Version    # read dynamically by Build-ReportData
+
+    $D = Build-ReportData $Ticket $Notes
+    (New-ItmtHtmlReport    $D) | Set-Content -Path (Join-Path $work 'report.html')  -Encoding UTF8
+    (New-ItmtTicketSummary $D) | Set-Content -Path (Join-Path $work 'summary.txt')  -Encoding UTF8
+
+    Save-Native (Join-Path $work 'dsregcmd.txt')        { dsregcmd /status }
+    Save-Native (Join-Path $work 'gpresult.txt')        { gpresult /r }
+    Save-Native (Join-Path $work 'ipconfig-all.txt')    { ipconfig /all }
+    Save-Native (Join-Path $work 'tcp-connections.txt') { netstat -ano }
+    Save-Native (Join-Path $work 'route.txt')           { route print }
+
+    foreach ($lg in 'System','Application') {
+        try {
+            Get-WinEvent -FilterHashtable @{LogName=$lg; Level=1,2} -MaxEvents 100 -ErrorAction Stop |
+                Select-Object TimeCreated, Id, ProviderName, LevelDisplayName, Message |
+                Format-List | Out-String |
+                Set-Content -Path (Join-Path $work "$($lg.ToLower())-errors.txt") -Encoding UTF8
+        } catch {}
+    }
+    # Deep triage reads (memory/boot/software/errors/crashes/network) - itmt-triage.ps1
+    # is dot-sourced by every caller (GUI entry, the async-read runner, the collector).
+    try { (Get-FullTriageText) | Set-Content -Path (Join-Path $work 'triage.txt') -Encoding UTF8 } catch {}
+    if ($LogFile -and (Test-Path $LogFile)) { Copy-Item $LogFile (Join-Path $work 'itmt-actions.log') -ErrorAction SilentlyContinue }
+
+    if (-not (Test-Path $OutDir)) { New-Item -ItemType Directory -Path $OutDir -Force | Out-Null }
+    $zip = Join-Path $OutDir "ITMT_Bundle_$stamp.zip"
+    if (Test-Path $zip) { Remove-Item $zip -Force -ErrorAction SilentlyContinue }
+    [System.IO.Compression.ZipFile]::CreateFromDirectory($work, $zip)
+    Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
+    $zip
+}
+

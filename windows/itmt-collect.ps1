@@ -22,7 +22,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$VERSION = 'collector-1.0'
+$VERSION = 'collector-1.1'
 
 try {
     . (Join-Path $PSScriptRoot 'itmt-lib.ps1')
@@ -33,54 +33,18 @@ try {
     exit 1
 }
 
-function Save-Native ($path, [scriptblock]$cmd) {
-    try { (& $cmd 2>&1 | Out-String).Trim() | Set-Content -Path $path -Encoding UTF8 }
-    catch { "capture failed: $($_.Exception.Message)" | Set-Content -Path $path -Encoding UTF8 }
-}
-
 try {
-    Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue | Out-Null
-    $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
-    $work  = Join-Path $env:TEMP "ITMT_Bundle_$stamp"
-    New-Item -ItemType Directory -Path $work -Force | Out-Null
-
     Write-Host "ITMT collector: gathering diagnostics (this takes ~15-30 s)..."
-    $script:DIAG = Get-FullDiagnostics
-    $script:CLEANUP_STATS = @()
+    $diag = Get-FullDiagnostics
 
-    $D = Build-ReportData $Ticket $Notes
-    (New-ItmtHtmlReport    $D) | Set-Content -Path (Join-Path $work 'report.html') -Encoding UTF8
-    (New-ItmtTicketSummary $D) | Set-Content -Path (Join-Path $work 'summary.txt') -Encoding UTF8
-
-    Write-Host "ITMT collector: capturing native artifacts (dsregcmd, gpresult, network)..."
-    Save-Native (Join-Path $work 'dsregcmd.txt')        { dsregcmd /status }
-    Save-Native (Join-Path $work 'gpresult.txt')        { gpresult /r }
-    Save-Native (Join-Path $work 'ipconfig-all.txt')    { ipconfig /all }
-    Save-Native (Join-Path $work 'tcp-connections.txt') { netstat -ano }
-    Save-Native (Join-Path $work 'route.txt')           { route print }
-
-    foreach ($lg in 'System','Application') {
-        try {
-            Get-WinEvent -FilterHashtable @{LogName=$lg; Level=1,2} -MaxEvents 100 -ErrorAction Stop |
-                Select-Object TimeCreated, Id, ProviderName, LevelDisplayName, Message |
-                Format-List | Out-String |
-                Set-Content -Path (Join-Path $work "$($lg.ToLower())-errors.txt") -Encoding UTF8
-        } catch {}
-    }
-
-    Write-Host "ITMT collector: running deep triage (memory, boot, errors, crashes)..."
-    try { (Get-FullTriageText) | Set-Content -Path (Join-Path $work 'triage.txt') -Encoding UTF8 } catch {}
-
-    # Ride the GUI's per-device action log along when it exists (same path the
-    # Enterprise GUI writes) - L3 sees what was already tried.
-    $guiLog = Join-Path $env:LOCALAPPDATA 'ITMT\itmt-actions.log'
-    if (Test-Path $guiLog) { Copy-Item $guiLog (Join-Path $work 'itmt-actions.log') -ErrorAction SilentlyContinue }
-
-    if (-not (Test-Path $OutDir)) { New-Item -ItemType Directory -Path $OutDir -Force | Out-Null }
-    $zip = Join-Path $OutDir "ITMT_Bundle_$stamp.zip"
-    if (Test-Path $zip) { Remove-Item $zip -Force }
-    [System.IO.Compression.ZipFile]::CreateFromDirectory($work, $zip)
-    Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
+    # One shared builder (itmt-ent-data.ps1, v5.10) - the exact zip the Enterprise
+    # GUI's Handover Bundle produces: report, summary, native captures, recent
+    # errors, deep triage, and the GUI's per-device action log when it exists
+    # (same path the Enterprise GUI writes) - L3 sees what was already tried.
+    Write-Host "ITMT collector: building the bundle (report, dsregcmd, gpresult, network, deep triage)..."
+    $zip = Export-HandoverBundle -Ticket $Ticket -Notes $Notes -Diag $diag `
+        -LogFile (Join-Path $env:LOCALAPPDATA 'ITMT\itmt-actions.log') `
+        -OutDir $OutDir -Version $VERSION
 
     Write-Host "ITMT collector: done -> $zip"
     if ($Open) { Start-Process explorer.exe "/select,`"$zip`"" }

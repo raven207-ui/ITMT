@@ -1,6 +1,7 @@
 # ITMT Enterprise - event wiring. Dot-sourced by itmt-enterprise-gui.ps1 AFTER the
 # window + $ctl exist. Also holds tab-local helpers (Resolve-NetTarget, Show-Health*/
-# Device*, Apply-*Filter, Load-*, Export-Report/HandoverBundle, Save-Native).
+# Device*, Apply-*Filter, Load-*, Export-Report). Save-Native + Export-HandoverBundle
+# live in itmt-ent-data.ps1 since v5.10 (shared with the collector, run off-thread).
 
 # ------ wire: navigation ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
@@ -775,54 +776,8 @@ function Export-Report {
     $path
 }
 
-# Run an inbox/native command, capturing stdout+stderr to a text file. Never throws
-# (an unavailable/blocked command is recorded in-file), so one bad capture can't
-# abort the bundle.
-function Save-Native ($path, [scriptblock]$cmd) {
-    try { (& $cmd 2>&1 | Out-String) | Set-Content -Path $path -Encoding UTF8 -ErrorAction Stop }
-    catch { "Command failed or unavailable: $($_.Exception.Message)" | Set-Content -Path $path -Encoding UTF8 -ErrorAction SilentlyContinue }
-}
-
-# Handover bundle: a timestamped diagnostics ZIP on the Desktop for ticket
-# attachment. Inbox only - System.IO.Compression (.NET) + inbox commands. The
-# report/summary (which need ITMT renderers) are built first, then the native
-# captures. Runs standard-user; anything needing admin is captured as-is (the
-# tool notes it) rather than failing. Returns the zip path.
-function Export-HandoverBundle ($ticket, $notes) {
-    Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue | Out-Null
-    $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
-    $work  = Join-Path $env:TEMP "ITMT_Bundle_$stamp"
-    New-Item -ItemType Directory -Path $work -Force | Out-Null
-
-    $D = Build-ReportData $ticket $notes
-    (New-ItmtHtmlReport    $D) | Set-Content -Path (Join-Path $work 'report.html')  -Encoding UTF8
-    (New-ItmtTicketSummary $D) | Set-Content -Path (Join-Path $work 'summary.txt')  -Encoding UTF8
-
-    Save-Native (Join-Path $work 'dsregcmd.txt')        { dsregcmd /status }
-    Save-Native (Join-Path $work 'gpresult.txt')        { gpresult /r }
-    Save-Native (Join-Path $work 'ipconfig-all.txt')    { ipconfig /all }
-    Save-Native (Join-Path $work 'tcp-connections.txt') { netstat -ano }
-    Save-Native (Join-Path $work 'route.txt')           { route print }
-
-    foreach ($lg in 'System','Application') {
-        try {
-            Get-WinEvent -FilterHashtable @{LogName=$lg; Level=1,2} -MaxEvents 100 -ErrorAction Stop |
-                Select-Object TimeCreated, Id, ProviderName, LevelDisplayName, Message |
-                Format-List | Out-String |
-                Set-Content -Path (Join-Path $work "$($lg.ToLower())-errors.txt") -Encoding UTF8
-        } catch {}
-    }
-    if (Test-Path $script:LogFile) { Copy-Item $script:LogFile (Join-Path $work 'itmt-actions.log') -ErrorAction SilentlyContinue }
-    # Deep triage reads (memory/boot/software/errors/crashes/network) - itmt-triage.ps1
-    # is dot-sourced by the entry, so Get-FullTriageText is available on this thread.
-    try { (Get-FullTriageText) | Set-Content -Path (Join-Path $work 'triage.txt') -Encoding UTF8 } catch {}
-
-    $zip = "$env:USERPROFILE\Desktop\ITMT_Bundle_$stamp.zip"
-    if (Test-Path $zip) { Remove-Item $zip -Force -ErrorAction SilentlyContinue }
-    [System.IO.Compression.ZipFile]::CreateFromDirectory($work, $zip)
-    Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
-    $zip
-}
+# (Save-Native + Export-HandoverBundle moved to itmt-ent-data.ps1 in v5.10 - one
+# shared builder for the GUI's async runspace and the headless collector.)
 
 (& $ctl "btnGenReport").Add_Click({
     $path  = Export-Report
@@ -866,27 +821,29 @@ function Export-HandoverBundle ($ticket, $notes) {
 })
 
 (& $ctl "btnBundle").Add_Click({
-    (& $ctl "btnBundle").IsEnabled = $false
-    Set-Status "Building handover bundle..."
-    (& $ctl "reportOut").Text = "Building handover bundle (report, dsregcmd, gpresult, ipconfig, connections, recent errors, deep triage, action log)...`r`nThis can take ~15-25s while gpresult / dsregcmd and the triage reads run.`r`n"
-    # Deferred off the click so the status paints and the window stays responsive
-    # while the native captures run; true off-thread is still the roadmap item.
-    # NOTE: the deferred [action] scriptblock does NOT see this handler's locals
-    # (PS scriptblocks are not lexical closures - the handler's scope is gone when
-    # the dispatcher runs it; v5.5.1 fix). Everything it needs is read fresh via
-    # the script-scope $ctl, which the dispatcher thread resolves fine.
-    $win.Dispatcher.BeginInvoke([System.Windows.Threading.DispatcherPriority]::Background, [action]{
-        try {
-            $zip = Export-HandoverBundle (& $ctl "txtTicket").Text (& $ctl "txtNotes").Text
-            (& $ctl "reportOut").AppendText("`r`nBundle saved to:`r`n$zip`r`n")
-            Write-ActionLog "Exported handover bundle: $zip"
-            Start-Process explorer.exe "/select,`"$zip`""
-            Set-Status "Handover bundle ready"
-        } catch {
-            Set-Status "Bundle failed: $($_.Exception.Message)"
-            (& $ctl "reportOut").AppendText("`r`nFailed: $($_.Exception.Message)`r`n")
-        } finally { (& $ctl "btnBundle").IsEnabled = $true }
-    }) | Out-Null
+    (& $ctl "reportOut").Text = "Building handover bundle (report, dsregcmd, gpresult, ipconfig, connections, recent errors, deep triage, action log)...`r`nThis takes ~15-25s while gpresult / dsregcmd and the triage reads run - the window stays responsive.`r`n"
+    # True off-thread since v5.10: Export-HandoverBundle lives in itmt-ent-data.ps1 and
+    # runs in the Invoke-AsyncRead runspace (replaces the v4.6 Dispatcher deferral,
+    # which still ran on the UI thread and froze the window for the whole build). The
+    # runspace has no UI or script state, so everything the builder needs travels as
+    # positional arguments; Invoke-AsyncRead owns the button disable/re-enable and the
+    # one-read-at-a-time guard. The DIAG snapshot is passed by reference (in-process
+    # runspace) and only read, never mutated.
+    Invoke-AsyncRead -FunctionName 'Export-HandoverBundle' -Arguments @(
+        (& $ctl "txtTicket").Text, (& $ctl "txtNotes").Text,
+        $script:DIAG, @($script:CLEANUP_STATS), $script:LogFile,
+        "$env:USERPROFILE\Desktop", $VERSION
+    ) -Label 'handover bundle' -Button (& $ctl "btnBundle") -OnResult {
+        param($result)
+        $zip = @($result)[0]
+        if (-not $zip -or -not (Test-Path $zip)) {
+            (& $ctl "reportOut").AppendText("`r`nBundle failed - see the status bar.`r`n"); return
+        }
+        (& $ctl "reportOut").AppendText("`r`nBundle saved to:`r`n$zip`r`n")
+        Write-ActionLog "Exported handover bundle: $zip"
+        Start-Process explorer.exe "/select,`"$zip`""
+        Set-Status "Handover bundle ready"
+    }
 })
 
 (& $ctl "btnOpenLog").Add_Click({

@@ -6,6 +6,32 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Enterprise GUI v5.10] + [Tools: collector v1.1] - 2026-07-23  (one bundle builder, off-thread)
+
+### Changed
+- `[Enterprise GUI]` **Handover Bundle now builds fully off-thread** - the last
+  `Dispatcher.BeginInvoke` stopgap is gone. `Export-HandoverBundle` (and
+  `Save-Native`) moved from the handlers file into `itmt-ent-data.ps1` and run in
+  the `Invoke-AsyncRead` background runspace, so the window stays responsive
+  through the whole 15-25 s build (gpresult/dsregcmd + the six triage reads).
+  The runspace has no UI or script state, so everything travels as arguments:
+  ticket, notes, the DIAG snapshot, cleanup stats, the action-log path, output
+  dir and version (`Build-ReportData` resolves `$VERSION` dynamically, which
+  finds the builder's parameter). Closes the roadmap's Phase 0 debt item, open
+  since v5.5.1.
+- `[Tools]` **The collector reuses the shared builder** - `itmt-collect.ps1` no
+  longer carries its own near-copy of the bundle logic (report + captures +
+  triage + zip). Two independent builders drifting apart is exactly how
+  `itmt-triage.ps1` went missing from the release zips; now there is one
+  artifact list, used by the GUI and the collector alike.
+
+### Verified
+- Parse clean (4 files); 95/95 tests; runner-contract smoke (dot-source
+  lib+triage+ent-data, call by name with the positional splat exactly as
+  `Invoke-AsyncRead` does) -> 10-artifact zip, ticket in summary.txt, version
+  in report.html; refactored collector live end-to-end -> exit 0, 11-artifact
+  zip with populated triage.txt (same artifact set as collector v1.0).
+
 ## [Build: packaging] - 2026-07-20  (shared triage module ships in every zip)
 
 ### Fixed
