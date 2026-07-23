@@ -6,6 +6,32 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Deploy: signing verified] - 2026-07-23  (M7: sign -> AllSigned -> launch, for real)
+
+### Changed
+- `[Deploy]` **`tools/sign.ps1` learned to sign what ships**: new `-Path` targets
+  a packaged stage instead of the legacy repo-wide in-place default (which
+  appends a signature block to every tracked `.ps1` and permanently dirties the
+  dev tree - found the moment M7 tried to run it). Also new `-NoTimestamp` for
+  offline labs, a dead-timestamp-server fallback (re-sign without the
+  countersignature instead of aborting half-way), honest per-file status
+  (`UnknownError` = "signed, not yet trusted here" shown yellow, not red), and
+  a real exit code.
+
+### Verified
+- `[Deploy]` **The whole DEPLOYMENT.md chain, exercised end-to-end** with a
+  self-signed cert on the laptop: 14/14 staged scripts signed + timestamped;
+  public cert imported to `LocalMachine\Root` + `TrustedPublisher` -> all
+  signatures flip `Valid`; under `-ExecutionPolicy AllSigned` the **signed
+  collector ran end-to-end** (real bundle) and the **signed Personal GUI
+  launched** (alive after 9 s); an **unsigned script was refused** and a
+  **tampered signed script was refused** (nuance worth recording: PowerShell
+  reports a broken hash as "not digitally signed" - the first test pass
+  misread that message as a failure until the refusal was re-verified
+  directly). Cert removed from all three stores afterwards - no machine state
+  kept. DEPLOYMENT.md now says *verified*, with the sign-the-stage flow,
+  re-zip step and the launcher/GPO Bypass nuance written down.
+
 ## [Tools: remote-collect v1.1] - 2026-07-23  (M4: remote triage)
 
 ### Added
