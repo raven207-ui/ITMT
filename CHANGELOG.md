@@ -6,6 +6,32 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Tools: remote-collect v1.1] - 2026-07-23  (M4: remote triage)
+
+### Added
+- `[Tools]` **`-TriageOnly` on `itmt-remote-collect.ps1`** - the 10-second
+  remote look (roadmap M4): same transport and posture as remote collect, but
+  only the deep-triage reads. Pushes ONE file (`itmt-triage.ps1` - verified
+  standalone: no lib dependency), runs `Get-FullTriageText` **in-session** and
+  returns the text over the wire - no zip, no child process, and NOTHING
+  written on the target (the pushed module is removed as usual). Lands as
+  `ITMT_Triage_<HOST>_<stamp>.txt`; a **single target also prints the whole
+  report to the console** - that is the quick-look feature. Multi-host
+  fan-out, `-ThrottleLimit`, per-host containment, `-RemoteItmtPath` and the
+  audit log (now recording `mode=triage`) all carry over unchanged.
+- Kept as one tool on purpose: a second script would duplicate the transport,
+  the target-list parsing and the security posture - the drift risk this
+  session keeps paying down. The posture is untouched: Kerberos default, no
+  `-Credential` anywhere in code, collect/read-only.
+
+### Verified
+- Parse clean; 10/10 checks: the exact remote-side triage branch simulated
+  locally on the pushed layout (bare runspace, only itmt-triage.ps1 -> 5,956
+  chars with sections), dead-host triage run contained end-to-end (banner,
+  0/1, exit 2, `mode=triage` in the audit), conditional one-file module list,
+  posture asserts still green, collect mode regression-checked. Live remoting
+  E2E shares M3's deferral (estate answer first).
+
 ## [Enterprise GUI v5.12] + [Personal GUI v1.13] - 2026-07-23  (M6: Live Monitor + Personal auto-refresh)
 
 ### Added

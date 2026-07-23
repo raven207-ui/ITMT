@@ -28,6 +28,14 @@
 #   .\itmt-remote-collect.ps1 -ComputerName PC-0231,PC-0232 -Ticket INC0012345
 #   .\itmt-remote-collect.ps1 -ComputerList .\hosts.txt -ThrottleLimit 8
 #   .\itmt-remote-collect.ps1 -ComputerName PC-0231 -RemoteItmtPath 'C:\Program Files\ITMT'
+#   .\itmt-remote-collect.ps1 -ComputerName PC-0231 -TriageOnly        # the 10-second look
+#
+# -TriageOnly (M4, remote-collect-1.1): same transport and posture, but only the
+# deep-triage reads (Get-FullTriageText) - a ~10-second remote look without a
+# full collect. Pushes ONE file (itmt-triage.ps1, standalone by design), the
+# report text returns over the session itself (nothing is written on the
+# target), and lands as ITMT_Triage_<HOST>_<stamp>.txt; a single target also
+# prints straight to the console.
 
 param(
     [string[]]$ComputerName = @(),
@@ -37,13 +45,15 @@ param(
     [string]$Ticket = '',
     [string]$Notes = 'Collected remotely by the service desk.',
     [string]$RemoteItmtPath = '',          # use a pre-deployed ITMT on the target instead of pushing
+    [switch]$TriageOnly,                   # triage text only - no bundle, no remote artifacts
     [switch]$LabAuthNegotiate              # HOME-LAB ONLY: workgroup/TrustedHosts (NTLM)
 )
 
 $ErrorActionPreference = 'Stop'
-$VERSION  = 'remote-collect-1.0'
+$VERSION  = 'remote-collect-1.1'
 $AUDIT    = Join-Path $env:LOCALAPPDATA 'ITMT\itmt-remote-collect.log'
-$MODULES  = 'itmt-lib.ps1','itmt-triage.ps1','itmt-ent-data.ps1','itmt-collect.ps1'
+$MODULES  = if ($TriageOnly) { ,'itmt-triage.ps1' }
+            else { 'itmt-lib.ps1','itmt-triage.ps1','itmt-ent-data.ps1','itmt-collect.ps1' }
 
 function Write-Audit ($line) {
     $dir = Split-Path $AUDIT -Parent
@@ -91,8 +101,9 @@ $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
 if ($LabAuthNegotiate) { Write-Host "WARNING: -LabAuthNegotiate is for workgroup home labs (TrustedHosts/NTLM). The estate default is Kerberos." }
 if (-not (Test-Path $OutDir)) { New-Item -ItemType Directory -Path $OutDir -Force | Out-Null }
 
-Write-Audit "START  targets=$($targets -join ',')  auth=$auth  mode=$(if ($RemoteItmtPath) {'preinstalled'} else {'push'})"
-Write-Host "ITMT remote collect ($VERSION): $($targets.Count) target(s), auth=$auth, throttle=$ThrottleLimit"
+$mode = if ($TriageOnly) { 'triage' } else { 'collect' }
+Write-Audit "START  targets=$($targets -join ',')  auth=$auth  mode=$mode$(if ($RemoteItmtPath) {'/preinstalled'} else {'/push'})"
+Write-Host "ITMT remote $mode ($VERSION): $($targets.Count) target(s), auth=$auth, throttle=$ThrottleLimit"
 
 # Per-host tracker; a host that fails a phase keeps its error and skips the rest.
 $fleet = @($targets | ForEach-Object {
@@ -130,37 +141,57 @@ foreach ($h in $alive) {
     }
 }
 
-# --- phase 3: run the collector on every target in parallel ---------------------
+# --- phase 3: run on every target in parallel -----------------------------------
 # One Invoke-Command over all healthy sessions: -ThrottleLimit gives real
-# concurrency for the slow part (~30-60 s per host). Each host derives its own
-# paths from the shared stamp, so no per-host arguments are needed.
+# concurrency for the slow part (collect ~30-60 s, triage ~10 s per host). Each
+# host derives its own paths from the shared stamp, so no per-host arguments.
+# Triage mode dot-sources the pushed itmt-triage.ps1 (standalone by design) and
+# returns the TEXT over the session - no zip, nothing written on the target.
 $alive = @($fleet | Where-Object { $_.Session -and -not $_.Error })
 if ($alive.Count) {
-    Write-Host "  [collect] running on $($alive.Count) host(s) (this is the ~60 s part)..."
+    Write-Host "  [$mode] running on $($alive.Count) host(s) ($(if ($TriageOnly) {'~10 s'} else {'~60 s'}) part)..."
     $results = Invoke-Command -Session $alive.Session -ThrottleLimit $ThrottleLimit -ScriptBlock {
-        param($stamp, $preinstalled, $ticket, $notes)
+        param($stamp, $preinstalled, $ticket, $notes, $triageOnly)
         $base = Join-Path $env:TEMP "ITMT_Remote_$stamp"
-        $out  = Join-Path $base 'out'
-        New-Item -ItemType Directory -Path $out -Force | Out-Null
-        $script = if ($preinstalled) { Join-Path $preinstalled 'itmt-collect.ps1' } else { Join-Path $base 'itmt-collect.ps1' }
-        & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass `
-            -File $script -OutDir $out -Ticket $ticket -Notes $notes | Out-Null
-        $zip = Get-ChildItem (Join-Path $out 'ITMT_Bundle_*.zip') -ErrorAction SilentlyContinue | Select-Object -First 1
-        [pscustomobject]@{ Exit = $LASTEXITCODE; Zip = if ($zip) { $zip.FullName } else { '' } }
-    } -ArgumentList $stamp, $RemoteItmtPath, $Ticket, $Notes
+        if ($triageOnly) {
+            $mod = if ($preinstalled) { Join-Path $preinstalled 'itmt-triage.ps1' } else { Join-Path $base 'itmt-triage.ps1' }
+            try {
+                . $mod
+                [pscustomobject]@{ Exit = 0; Zip = ''; Text = (Get-FullTriageText | Out-String) }
+            } catch {
+                [pscustomobject]@{ Exit = 1; Zip = ''; Text = "triage failed: $($_.Exception.Message)" }
+            }
+        } else {
+            $out = Join-Path $base 'out'
+            New-Item -ItemType Directory -Path $out -Force | Out-Null
+            $script = if ($preinstalled) { Join-Path $preinstalled 'itmt-collect.ps1' } else { Join-Path $base 'itmt-collect.ps1' }
+            & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass `
+                -File $script -OutDir $out -Ticket $ticket -Notes $notes | Out-Null
+            $zip = Get-ChildItem (Join-Path $out 'ITMT_Bundle_*.zip') -ErrorAction SilentlyContinue | Select-Object -First 1
+            [pscustomobject]@{ Exit = $LASTEXITCODE; Zip = if ($zip) { $zip.FullName } else { '' }; Text = '' }
+        }
+    } -ArgumentList $stamp, $RemoteItmtPath, $Ticket, $Notes, [bool]$TriageOnly
     foreach ($r in @($results)) {
         $h = $fleet | Where-Object { $_.Target -eq $r.PSComputerName } | Select-Object -First 1
         if (-not $h) { continue }
-        if ($r.Exit -eq 0 -and $r.Zip) { $h.RemoteZip = $r.Zip; Write-Host "  [collect] $($h.Target): OK" }
+        if ($TriageOnly) {
+            if ($r.Exit -eq 0 -and $r.Text) {
+                # The text is already local - write it out here; there is no fetch phase.
+                $local = Join-Path $OutDir "ITMT_Triage_$($h.Target)_$stamp.txt"
+                $r.Text | Set-Content -Path $local -Encoding UTF8
+                $h.LocalZip = $local
+                Write-Host "  [triage]  $($h.Target): OK -> $local"
+            } else { $h.Error = "triage: $($r.Text)"; Write-Host "  [triage]  $($h.Target): FAILED - $($h.Error)" }
+        } elseif ($r.Exit -eq 0 -and $r.Zip) { $h.RemoteZip = $r.Zip; Write-Host "  [collect] $($h.Target): OK" }
         else { $h.Error = "collect: collector exit $($r.Exit)"; Write-Host "  [collect] $($h.Target): FAILED - $($h.Error)" }
     }
     # A host that returned nothing at all (session died mid-run) gets marked too.
     foreach ($h in $alive) {
-        if (-not $h.RemoteZip -and -not $h.Error) { $h.Error = 'collect: no result returned' }
+        if (-not $h.RemoteZip -and -not $h.LocalZip -and -not $h.Error) { $h.Error = "${mode}: no result returned" }
     }
 }
 
-# --- phase 4: retrieve the zips -------------------------------------------------
+# --- phase 4: retrieve the zips (collect mode only - triage came back inline) ----
 foreach ($h in @($fleet | Where-Object { $_.RemoteZip -and -not $_.Error })) {
     try {
         $local = Join-Path $OutDir (Get-LocalZipName $h.RemoteZip $h.Target)
@@ -193,6 +224,11 @@ foreach ($h in $fleet) {
     Write-Host ("  {0,-20} {1}" -f $h.Target, $status)
 }
 Write-Audit "END    ok=$($ok.Count)/$($fleet.Count)"
+# The single-target quick look prints the whole triage right here - that IS the feature.
+if ($TriageOnly -and $fleet.Count -eq 1 -and $ok.Count -eq 1) {
+    Write-Host ""
+    Get-Content $ok[0].LocalZip | Write-Host
+}
 Write-Host ""
-Write-Host "Done: $($ok.Count)/$($fleet.Count) bundle(s) on $OutDir. Audit: $AUDIT"
+Write-Host "Done: $($ok.Count)/$($fleet.Count) $(if ($TriageOnly) {'triage report(s)'} else {'bundle(s)'}) on $OutDir. Audit: $AUDIT"
 if ($ok.Count -eq $fleet.Count) { exit 0 } elseif ($ok.Count) { exit 1 } else { exit 2 }
