@@ -16,6 +16,7 @@
 (& $ctl "navCleanup").Add_Click({ Show-Page "Cleanup" })
 (& $ctl "navOptimize").Add_Click({ Show-Page "Optimize" })
 (& $ctl "navTriage").Add_Click({ Show-Page "Triage" })
+(& $ctl "navMonitor").Add_Click({ Show-Page "Monitor" })
 (& $ctl "navReport").Add_Click({ Show-Page "Report" })
 
 # Repair banner: a constant informational line (the app is always elevated - the

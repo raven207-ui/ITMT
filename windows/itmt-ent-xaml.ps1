@@ -228,6 +228,8 @@
                       ToolTip="Ping, traceroute, DNS, adapters, Wi-Fi, VPN, connectivity ladder and active connections."/>
               <Button x:Name="navHealth"    Style="{StaticResource Nav}" Content="System Health" Tag="&#xE95E;"
                       ToolTip="Battery, hardware, GPU, disk SMART, crashes, processes, software and peripherals."/>
+              <Button x:Name="navMonitor"   Style="{StaticResource Nav}" Content="Live Monitor" Tag="&#xE9D2;"
+                      ToolTip="Rolling one-second sparklines: CPU, RAM, disk queue and network - watch a stutter happen instead of reading about it afterwards."/>
               <Button x:Name="navDevice"    Style="{StaticResource Nav}" Content="Device and Compliance" Tag="&#xE977;"
                       ToolTip="Azure AD / domain join, BitLocker, Windows Update, Group Policy, certificates, pending reboot."/>
               <TextBlock Style="{StaticResource NavSection}" Text="MANAGE"/>
@@ -780,6 +782,78 @@
           </Grid>
           <TextBox Grid.Row="1" x:Name="triageOut" FontFamily="Consolas" FontSize="12" IsReadOnly="True"
                    VerticalScrollBarVisibility="Auto" Background="{StaticResource ConsoleBg}" Foreground="{StaticResource ConsoleFg}" Padding="10"/>
+        </Grid>
+
+        <!-- Live Monitor (v5.12, M6) -->
+        <Grid x:Name="pgMonitor" Visibility="Collapsed">
+          <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+              <DockPanel Margin="4,0,4,10" LastChildFill="False">
+                <CheckBox x:Name="chkMonRun" IsChecked="True" DockPanel.Dock="Left" VerticalAlignment="Center"
+                          Foreground="{DynamicResource TextMuted}" FontSize="12"
+                          Content="Sample every second while this page is visible"
+                          ToolTip="One background runspace streams Get-Counter samples; leaving the page stops it. Untick to freeze the charts."/>
+                <TextBlock x:Name="monStatus" DockPanel.Dock="Right" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextMuted}" FontSize="12" Text=""/>
+              </DockPanel>
+              <WrapPanel>
+                <Border Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource CardBorder}" BorderThickness="1"
+                        CornerRadius="12" Width="440" Height="150" Margin="0,0,14,14" Padding="16,12">
+                  <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" LastChildFill="False">
+                      <TextBlock Text="CPU" DockPanel.Dock="Left" Foreground="{DynamicResource TextMuted}" FontSize="11" FontWeight="SemiBold"/>
+                      <TextBlock x:Name="monCpuVal" DockPanel.Dock="Right" Foreground="{DynamicResource TextPrimary}" FontSize="20" FontWeight="SemiBold" Text="--"/>
+                    </DockPanel>
+                    <TextBlock x:Name="monCpuPeak" DockPanel.Dock="Top" Foreground="{DynamicResource TextMuted}" FontSize="10" Text=""/>
+                    <Canvas x:Name="monCpuCanvas" ClipToBounds="True" Margin="0,6,0,0">
+                      <Polyline x:Name="plCpu" Stroke="#3565D6" StrokeThickness="1.6"/>
+                    </Canvas>
+                  </DockPanel>
+                </Border>
+                <Border Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource CardBorder}" BorderThickness="1"
+                        CornerRadius="12" Width="440" Height="150" Margin="0,0,14,14" Padding="16,12">
+                  <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" LastChildFill="False">
+                      <TextBlock Text="RAM USED" DockPanel.Dock="Left" Foreground="{DynamicResource TextMuted}" FontSize="11" FontWeight="SemiBold"/>
+                      <TextBlock x:Name="monRamVal" DockPanel.Dock="Right" Foreground="{DynamicResource TextPrimary}" FontSize="20" FontWeight="SemiBold" Text="--"/>
+                    </DockPanel>
+                    <TextBlock x:Name="monRamPeak" DockPanel.Dock="Top" Foreground="{DynamicResource TextMuted}" FontSize="10" Text=""/>
+                    <Canvas x:Name="monRamCanvas" ClipToBounds="True" Margin="0,6,0,0">
+                      <Polyline x:Name="plRam" Stroke="#3565D6" StrokeThickness="1.6"/>
+                    </Canvas>
+                  </DockPanel>
+                </Border>
+                <Border Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource CardBorder}" BorderThickness="1"
+                        CornerRadius="12" Width="440" Height="150" Margin="0,0,14,14" Padding="16,12">
+                  <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" LastChildFill="False">
+                      <TextBlock Text="DISK QUEUE" DockPanel.Dock="Left" Foreground="{DynamicResource TextMuted}" FontSize="11" FontWeight="SemiBold"/>
+                      <TextBlock x:Name="monDiskVal" DockPanel.Dock="Right" Foreground="{DynamicResource TextPrimary}" FontSize="20" FontWeight="SemiBold" Text="--"/>
+                    </DockPanel>
+                    <TextBlock x:Name="monDiskPeak" DockPanel.Dock="Top" Foreground="{DynamicResource TextMuted}" FontSize="10" Text=""/>
+                    <Canvas x:Name="monDiskCanvas" ClipToBounds="True" Margin="0,6,0,0">
+                      <Polyline x:Name="plDisk" Stroke="#3565D6" StrokeThickness="1.6"/>
+                    </Canvas>
+                  </DockPanel>
+                </Border>
+                <Border Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource CardBorder}" BorderThickness="1"
+                        CornerRadius="12" Width="440" Height="150" Margin="0,0,14,14" Padding="16,12">
+                  <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" LastChildFill="False">
+                      <TextBlock Text="NETWORK" DockPanel.Dock="Left" Foreground="{DynamicResource TextMuted}" FontSize="11" FontWeight="SemiBold"/>
+                      <TextBlock x:Name="monNetVal" DockPanel.Dock="Right" Foreground="{DynamicResource TextPrimary}" FontSize="20" FontWeight="SemiBold" Text="--"/>
+                    </DockPanel>
+                    <TextBlock x:Name="monNetPeak" DockPanel.Dock="Top" Foreground="{DynamicResource TextMuted}" FontSize="10" Text=""/>
+                    <Canvas x:Name="monNetCanvas" ClipToBounds="True" Margin="0,6,0,0">
+                      <Polyline x:Name="plNet" Stroke="#3565D6" StrokeThickness="1.6"/>
+                    </Canvas>
+                  </DockPanel>
+                </Border>
+              </WrapPanel>
+              <TextBlock Foreground="{DynamicResource TextMuted}" FontSize="11" Margin="4,2,4,10" TextWrapping="Wrap"
+                         Text="Rolling 60-second window, one sample per second. CPU and RAM scale 0-100%; disk queue and network auto-scale to their recent peak. Sampling stops the moment you leave this page - it costs nothing while you are elsewhere."/>
+            </StackPanel>
+          </ScrollViewer>
         </Grid>
 
         <!-- Report -->

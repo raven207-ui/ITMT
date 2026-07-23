@@ -21,7 +21,7 @@ if (-not (Test-Path $libPath)) {
 }
 . $libPath
 
-$VERSION   = "5.11"
+$VERSION   = "5.12"
 $MODE      = "Enterprise GUI"
 
 # ------ theme state ------------------------------------------------------------
@@ -126,6 +126,7 @@ $pages = @{
     Device    = & $ctl "pgDevice";    Services = & $ctl "pgServices"; Logs  = & $ctl "pgLogs"
     Repair    = & $ctl "pgRepair";    Cleanup = & $ctl "pgCleanup";  Report = & $ctl "pgReport"
     Optimize  = & $ctl "pgOptimize";  Printers = & $ctl "pgPrinters"; Triage = & $ctl "pgTriage"
+    Monitor   = & $ctl "pgMonitor"
 }
 
 # ------ grid detail: full-text hover tooltips + hidden helper columns ----------------------------------------------------------------------------------------------------------------------------------------------
@@ -170,11 +171,13 @@ $script:navMap = @{
     Device=(& $ctl "navDevice"); Services=(& $ctl "navServices"); Printers=(& $ctl "navPrinters")
     Logs=(& $ctl "navLogs"); Repair=(& $ctl "navRepair"); Cleanup=(& $ctl "navCleanup")
     Optimize=(& $ctl "navOptimize"); Report=(& $ctl "navReport"); Triage=(& $ctl "navTriage")
+    Monitor=(& $ctl "navMonitor")
 }
 $script:titleMap = @{
     Dashboard='Dashboard'; Network='Network'; Health='System Health'; Device='Device and Compliance'
     Services='Services'; Printers='Printers'; Logs='Logs and Events'; Repair='System Repair'
     Cleanup='Disk Cleanup'; Optimize='Optimize'; Report='Report'; Triage='Triage'
+    Monitor='Live Monitor'
 }
 $script:currentPage = 'Dashboard'
 
@@ -187,6 +190,11 @@ function Show-Page ($name) {
         $script:navMap[$k].Style = if ($k -eq $name) { $win.Resources["NavActive"] } else { $win.Resources["Nav"] }
     }
     (& $ctl "pageTitle").Text = $script:titleMap[$name]
+    # Live Monitor samples only while its page is visible (v5.12) - entering
+    # starts the sampler (unless paused), leaving stops it. Functions are
+    # defined later in this file; by first call the window is fully built.
+    if ($name -eq 'Monitor') { if ((& $ctl "chkMonRun").IsChecked) { Start-Monitor } }
+    else { Stop-Monitor }
 }
 
 # Stat card: muted uppercase label, large value, subtitle, threshold-coloured progress bar.
@@ -276,6 +284,92 @@ function Update-SideDot ($pr = $null) {
     if (-not $pr) { $pr = Get-PendingReboot }
     if ($pr.Pending) { $dot.Fill = $win.Resources['Warn']; $dot.ToolTip = "Reboot pending: $($pr.Reasons -join ', ')" }
     else             { $dot.Fill = $win.Resources['Ok'];   $dot.ToolTip = "No reboot pending" }
+}
+
+# ------ live monitor engine (v5.12, M6) ----------------------------------------
+# ONE long-lived background runspace streams a sample object per second into a
+# PSDataCollection (the Invoke-LongOp streaming idea, but object-shaped); a UI
+# timer drains new samples into rolling 60-slot buffers and redraws the four
+# Polyline sparklines. Costs nothing while the page is hidden: leaving the page
+# stops the runspace. English counter names (inbox Windows is EN on this estate);
+# a missing counter degrades that metric to "n/a" instead of killing the loop.
+$script:monPs = $null; $script:monRs = $null; $script:monHandle = $null; $script:monOut = $null
+$script:monTimer = $null
+$MON_SAMPLES = 60
+$script:monBuf = @{}
+foreach ($m in 'Cpu','Ram','Disk','Net') { $script:monBuf[$m] = New-Object 'System.Collections.Generic.List[double]' }
+
+$script:MonRunner = @'
+$totalMB = 0
+try { $totalMB = [math]::Round((Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).TotalPhysicalMemory / 1MB) } catch {}
+$paths = '\Processor(_Total)\% Processor Time', '\Memory\Available MBytes',
+         '\PhysicalDisk(_Total)\Current Disk Queue Length', '\Network Interface(*)\Bytes Total/sec'
+while ($true) {
+    $o = [pscustomobject]@{ Cpu = -1.0; Ram = -1.0; Disk = -1.0; Net = -1.0 }
+    try {
+        $set = Get-Counter -Counter $paths -SampleInterval 1 -MaxSamples 1 -ErrorAction Stop
+        foreach ($cs in $set.CounterSamples) {
+            if     ($cs.Path -like '*% processor time*') { $o.Cpu = [math]::Round($cs.CookedValue, 1) }
+            elseif ($cs.Path -like '*available mbytes*') { if ($totalMB) { $o.Ram = [math]::Round((($totalMB - $cs.CookedValue) / $totalMB) * 100, 1) } }
+            elseif ($cs.Path -like '*disk queue*')       { $o.Disk = [math]::Round($cs.CookedValue, 2) }
+            elseif ($cs.Path -like '*bytes total/sec*')  { if ($o.Net -lt 0) { $o.Net = 0 }; $o.Net = [math]::Round($o.Net + ($cs.CookedValue / 1KB), 1) }
+        }
+    } catch { Start-Sleep -Seconds 1 }   # counters briefly unavailable - keep the beat
+    $o
+}
+'@
+
+function Start-Monitor {
+    if ($script:monPs) { return }
+    $rs = [runspacefactory]::CreateRunspace(); $rs.Open()
+    $ps = [powershell]::Create(); $ps.Runspace = $rs
+    $ps.AddScript($script:MonRunner) | Out-Null
+    $script:monOut = New-Object System.Management.Automation.PSDataCollection[psobject]
+    $inp = New-Object System.Management.Automation.PSDataCollection[psobject]; $inp.Complete()
+    $script:monPs = $ps; $script:monRs = $rs
+    $script:monHandle = $ps.BeginInvoke($inp, $script:monOut)
+    if ($script:monTimer) { $script:monTimer.Start() }
+    (& $ctl "monStatus").Text = "sampling..."
+}
+
+function Stop-Monitor {
+    if ($script:monTimer) { $script:monTimer.Stop() }
+    if (-not $script:monPs) { return }
+    try { $script:monPs.Stop() } catch {}
+    try { $script:monPs.Dispose(); $script:monRs.Close() } catch {}
+    $script:monPs = $null
+    (& $ctl "monStatus").Text = "paused"
+}
+
+# Redraw one card: current value, peak/scale caption, and the sparkline points
+# scaled to the canvas (fixed 0-100 for percentages, recent-peak for the rest).
+function Update-MonitorCard ($metric, $valCtl, $peakCtl, $lineCtl, $canvasCtl, $fixedMax, $format) {
+    $buf = $script:monBuf[$metric]
+    if (-not $buf.Count) { return }
+    $cur  = $buf[$buf.Count - 1]
+    $peak = ($buf | Measure-Object -Maximum).Maximum
+    $max  = if ($fixedMax) { $fixedMax } else { [math]::Max([math]::Ceiling($peak * 1.15), 1) }
+    (& $ctl $valCtl).Text  = if ($cur -lt 0) { 'n/a' } else { $format -f $cur }
+    (& $ctl $peakCtl).Text = if ($cur -lt 0) { 'counter unavailable' } else { "peak $($format -f $peak)  |  scale 0-$max" }
+    $canvas = & $ctl $canvasCtl
+    $w = if ($canvas.ActualWidth -gt 10) { $canvas.ActualWidth } else { 406 }
+    $h = if ($canvas.ActualHeight -gt 10) { $canvas.ActualHeight } else { 66 }
+    $pts = New-Object System.Windows.Media.PointCollection
+    for ($i = 0; $i -lt $buf.Count; $i++) {
+        $v = [math]::Max($buf[$i], 0)
+        $x = $i * ($w / [math]::Max($MON_SAMPLES - 1, 1))
+        $y = $h - [math]::Min(($v / $max), 1) * $h
+        $pts.Add((New-Object System.Windows.Point($x, $y)))
+    }
+    (& $ctl $lineCtl).Points = $pts
+}
+
+function Update-MonitorCards {
+    Update-MonitorCard 'Cpu'  'monCpuVal'  'monCpuPeak'  'plCpu'  'monCpuCanvas'  100   '{0:N1} %'
+    Update-MonitorCard 'Ram'  'monRamVal'  'monRamPeak'  'plRam'  'monRamCanvas'  100   '{0:N1} %'
+    Update-MonitorCard 'Disk' 'monDiskVal' 'monDiskPeak' 'plDisk' 'monDiskCanvas' $null '{0:N2}'
+    Update-MonitorCard 'Net'  'monNetVal'  'monNetPeak'  'plNet'  'monNetCanvas'  $null '{0:N0} KB/s'
+    (& $ctl "monStatus").Text = "sampling - $($script:monBuf['Cpu'].Count)/$MON_SAMPLES samples"
 }
 
 # ------ key-value cards + pills (info panels) ----------------------------------
@@ -563,4 +657,30 @@ Get-DashboardSnapshot
 })
 $script:dashTimer.Start()
 
+# ------ live monitor: drain timer + pause toggle (v5.12) -------------------------
+# The sampler streams into $script:monOut; this timer moves new samples into the
+# rolling buffers and redraws. 700 ms keeps the line moving without wasting ticks.
+$script:monTimer = New-Object System.Windows.Threading.DispatcherTimer
+$script:monTimer.Interval = [TimeSpan]::FromMilliseconds(700)
+$script:monTimer.Add_Tick({
+    if (-not $script:monPs -or -not $script:monOut) { return }
+    $got = $false
+    while ($script:monOut.Count -gt 0) {
+        $s = $script:monOut[0]; $script:monOut.RemoveAt(0); $got = $true
+        foreach ($m in 'Cpu','Ram','Disk','Net') {
+            $script:monBuf[$m].Add([double]$s.$m)
+            if ($script:monBuf[$m].Count -gt $MON_SAMPLES) { $script:monBuf[$m].RemoveAt(0) }
+        }
+    }
+    if ($got) { Update-MonitorCards }
+})
+(& $ctl "chkMonRun").Add_Click({
+    if ((& $ctl "chkMonRun").IsChecked -and $script:currentPage -eq 'Monitor') { Start-Monitor } else { Stop-Monitor }
+})
+
 $win.ShowDialog() | Out-Null
+
+# Window closed: stop the background samplers so no runspace outlives the app.
+Stop-Monitor
+$script:dashTimer.Stop()
+if ($script:dashPollPs) { try { $script:dashPollPs.Stop() } catch {}; try { $script:dashPollPs.Dispose(); $script:dashPollRs.Close() } catch {} }

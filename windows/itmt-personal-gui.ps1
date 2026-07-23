@@ -11,7 +11,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
 . (Join-Path $PSScriptRoot "itmt-lib.ps1")
 . (Join-Path $PSScriptRoot "itmt-triage.ps1")
 
-$VERSION   = "1.12.1"
+$VERSION   = "1.13"
 $MODE      = "Personal GUI"
 
 # ------ theme state ------------------------------------------------------------
@@ -882,6 +882,14 @@ function Build-ReportData ($notes) {
         <Grid x:Name="pgDashboard">
           <ScrollViewer VerticalScrollBarVisibility="Auto">
             <StackPanel>
+              <DockPanel Margin="4,0,4,8" LastChildFill="False">
+                <CheckBox x:Name="chkDashAuto" IsChecked="True" DockPanel.Dock="Left" VerticalAlignment="Center"
+                          Foreground="{DynamicResource TextMuted}" FontSize="12"
+                          Content="Auto-refresh (every ~5 s while this page is visible)"
+                          ToolTip="Re-polls the tiles in a background runspace - never blocks the window. Untick to freeze the numbers."/>
+                <TextBlock x:Name="dashUpdated" DockPanel.Dock="Right" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextMuted}" FontSize="12" Text=""/>
+              </DockPanel>
               <WrapPanel x:Name="dashCards"/>
               <TextBlock Text="Quick diagnostic guides" FontSize="15" FontWeight="SemiBold"
                          Foreground="{DynamicResource TextPrimary}" Margin="4,18,0,2"/>
@@ -1442,12 +1450,22 @@ function Add-StatCard ($title, $value, $subtitle, $pct, $level) {
     (& $ctl "dashCards").Children.Add($border) | Out-Null
 }
 
-function Refresh-Dashboard {
-    Set-Status "Loading dashboard..."
+# One dashboard's worth of tile data in a single call - the shape the v1.13
+# auto-refresh poll marshals back (mirrors Enterprise's ent-data function).
+function Get-DashboardSnapshot {
+    @{
+        System        = Get-SystemSummary
+        DiskC         = (Get-DiskInfo | Where-Object Drive -eq 'C' | Select-Object -First 1)
+        Battery       = Get-BatteryInfo
+        PendingReboot = Get-PendingReboot
+    }
+}
+
+# One renderer for both data paths (v1.13): the synchronous nav-click refresh
+# and the background auto-refresh poll both hand their snapshot here.
+function Update-DashboardTiles ($snap) {
+    $s = $snap.System; $disk = $snap.DiskC; $bat = $snap.Battery
     (& $ctl "dashCards").Children.Clear()
-    $s = Get-SystemSummary
-    $disk = Get-DiskInfo | Where-Object Drive -eq "C" | Select-Object -First 1
-    $bat  = Get-BatteryInfo
     Add-StatCard "Hostname"         $s.Hostname                       $s.Model  $null $null
     Add-StatCard "Operating System" (($s.OS -split '\(')[0].Trim())   $s.BIOS   $null $null
     Add-StatCard "CPU"              $s.Cores  (($s.CPU -replace '\(R\)|\(TM\)','').Trim()) $null $null
@@ -1464,17 +1482,24 @@ function Refresh-Dashboard {
     }
     Add-StatCard "Uptime"       $s.Uptime  "since $($s.LastBoot)"  $null $null
     Add-StatCard "Admin Rights" $(if ($s.IsAdmin){"Yes"}else{"No"})  ""  $null $null
-    Update-SideDot
+    Update-SideDot $snap.PendingReboot
+    (& $ctl "dashUpdated").Text = "updated $(Get-Date -Format 'HH:mm:ss')"
+}
+
+function Refresh-Dashboard {
+    Set-Status "Loading dashboard..."
+    Update-DashboardTiles (Get-DashboardSnapshot)
     Set-Status "Ready"
 }
 
 # Sidebar dot = tiny health beacon (the rail is always dark, so it uses the
 # static Ok/Warn XAML brushes): green = all clear, amber = a reboot is pending.
 # Refreshed with the dashboard; a static always-green dot said nothing.
-function Update-SideDot {
+# Takes the poll's snapshot when given one; falls back to a live read.
+function Update-SideDot ($pr = $null) {
     $dot = & $ctl "sideDot"
     if (-not $dot) { return }
-    $pr = Get-PendingReboot
+    if (-not $pr) { $pr = Get-PendingReboot }
     if ($pr.Pending) { $dot.Fill = $win.Resources['Warn']; $dot.ToolTip = "Reboot pending: $($pr.Reasons -join ', ')" }
     else             { $dot.Fill = $win.Resources['Ok'];   $dot.ToolTip = "No reboot pending" }
 }
@@ -2530,4 +2555,42 @@ Apply-Theme $savedTheme
 
 Refresh-Dashboard
 
+# ------ dashboard auto-refresh (v1.13) ------------------------------------------
+# Same start-or-harvest poll as Enterprise v5.11 (dedicated slot, skip-if-busy,
+# paused off-page/off-toggle, silent) with one monolith twist: there is no
+# separate data file a runspace could dot-source, so the runner is built HERE by
+# serializing the live read functions into the runspace - same code as the
+# nav-click path, zero duplication, nothing to drift.
+$script:DashPollRunner = ((
+    'Test-IsAdmin','Get-SystemSummary','Get-DiskInfo','Get-BatteryInfo','Get-PendingReboot','Get-DashboardSnapshot' |
+        ForEach-Object { "function $_ {`n$((Get-Command $_).ScriptBlock)`n}" }
+) -join "`n") + "`nGet-DashboardSnapshot"
+$script:dashPollPs = $null; $script:dashPollRs = $null; $script:dashPollHandle = $null; $script:dashPollOut = $null
+$script:dashTimer = New-Object System.Windows.Threading.DispatcherTimer
+$script:dashTimer.Interval = [TimeSpan]::FromMilliseconds(2500)
+$script:dashTimer.Add_Tick({
+    if ($script:currentPage -ne 'Dashboard' -or -not (& $ctl "chkDashAuto").IsChecked) { return }
+    if ($script:dashPollPs) {
+        if (-not $script:dashPollHandle.IsCompleted) { return }
+        $snap = $null
+        try { $script:dashPollPs.EndInvoke($script:dashPollHandle); $snap = @($script:dashPollOut)[0] } catch {}
+        try { $script:dashPollPs.Dispose(); $script:dashPollRs.Close() } catch {}
+        $script:dashPollPs = $null
+        if ($snap) { Update-DashboardTiles $snap }
+        return
+    }
+    $rs = [runspacefactory]::CreateRunspace(); $rs.Open()
+    $ps = [powershell]::Create(); $ps.Runspace = $rs
+    $ps.AddScript($script:DashPollRunner) | Out-Null
+    $script:dashPollOut = New-Object System.Management.Automation.PSDataCollection[psobject]
+    $inp = New-Object System.Management.Automation.PSDataCollection[psobject]; $inp.Complete()
+    $script:dashPollPs = $ps; $script:dashPollRs = $rs
+    $script:dashPollHandle = $ps.BeginInvoke($inp, $script:dashPollOut)
+})
+$script:dashTimer.Start()
+
 $win.ShowDialog() | Out-Null
+
+# Window closed: stop the poll so no runspace outlives the app.
+$script:dashTimer.Stop()
+if ($script:dashPollPs) { try { $script:dashPollPs.Stop() } catch {}; try { $script:dashPollPs.Dispose(); $script:dashPollRs.Close() } catch {} }

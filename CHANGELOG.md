@@ -6,6 +6,40 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Enterprise GUI v5.12] + [Personal GUI v1.13] - 2026-07-23  (M6: Live Monitor + Personal auto-refresh)
+
+### Added
+- `[Enterprise GUI]` **New "Live Monitor" nav tab** (roadmap M6) - rolling
+  60-second sparklines for **CPU %, RAM %, disk queue length and network
+  throughput**, one sample per second, drawn as plain WPF `Polyline` (no
+  charting library - zero-dep holds). Each card shows the current value, its
+  recent peak and the scale (CPU/RAM fixed 0-100; disk/network auto-scale to
+  the recent peak). Done-means met: a tech watches a stutter happen instead of
+  reading about it afterwards.
+- `[Enterprise GUI]` **Sampler architecture**: ONE long-lived background
+  runspace streams a shaped sample object per second (`Get-Counter` on inbox
+  English counter paths; a missing counter degrades that metric to "n/a"
+  instead of killing the loop) into a `PSDataCollection`; a 700 ms UI timer
+  drains new samples into 60-slot rolling buffers and redraws. **Sampling runs
+  ONLY while the page is visible** - entering starts it, leaving stops it, the
+  on-by-default toggle pauses it, and window close tears it down. Costs nothing
+  from the other eleven tabs.
+- `[Personal GUI]` **Dashboard auto-refresh parity** (the debt M5 left) - same
+  ~5 s start-or-harvest poll, toggle and "updated HH:mm:ss" stamp as Enterprise
+  v5.11, with one monolith twist: there is no separate data file a runspace
+  could dot-source, so the poll runner is built at startup by **serializing the
+  live read functions** (`Test-IsAdmin` + the four reads + the snapshot) into
+  the runspace - same code as the nav-click path, nothing to drift.
+
+### Verified
+- Parse clean (4 files); 95/95 tests; 10/10 M6 checks: the EXACT sampler
+  runner streamed 3 live samples in a runspace (cpu/ram/diskQ/net all sane) and
+  stopped cleanly, all 14 Monitor controls + both Personal auto-refresh
+  controls resolve headlessly with toggles defaulting ON, and the Personal
+  injected runner returned a live snapshot in a bare runspace. Offscreen render
+  of the Monitor page with synthetic data: four cards lay out, the disk-queue
+  spike scenario reads clearly, nav glyph renders (not a missing-glyph box).
+
 ## [Enterprise GUI v5.11] - 2026-07-23  (M5: dashboard auto-refresh)
 
 ### Added
