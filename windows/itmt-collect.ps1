@@ -1,18 +1,20 @@
 # ITMT Collector - headless one-click evidence gatherer for service-desk handovers.
 # No GUI, no interaction: collects diagnostics, renders the HTML report + ticket
 # summary, captures the native artifacts and drops ONE zip on the Desktop.
-# Designed for END USERS to trigger before anyone remotes in:
+# Designed for END USERS to trigger before anyone remotes in. Button surfaces
+# (collector-1.2, roadmap M1) - pick whichever fits the device:
 #
-#   Desktop shortcut target:
-#     powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "C:\path\itmt-collect.ps1" -Open
-#
-#   Rainmeter skin (button meter):
-#     LeftMouseUpAction=["powershell.exe" "-NoProfile" "-ExecutionPolicy" "Bypass" "-WindowStyle" "Hidden" "-File" "C:\path\itmt-collect.ps1" "-Open"]
+#   Desktop button : tools\install-collect-button.ps1        (creates the .lnk)
+#   Tray icon      : itmt-collect-tray.ps1                   (NotifyIcon companion;
+#                    autostart via install-collect-button.ps1 -StartTray)
+#   Rainmeter skin : tools\rainmeter\ITMT Collect\           (where the estate runs
+#                    Rainmeter - optional, never a dependency)
+#   Manual .lnk    : powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "C:\path\itmt-collect.ps1" -Open
 #
 # Runs fine as a STANDARD USER on purpose (no self-elevation, no UAC surprise for
 # end users) - admin-only reads degrade gracefully exactly like the GUI's
 # defensive fallbacks; an elevated run simply yields a fuller report.
-# Requires itmt-lib.ps1 + itmt-ent-data.ps1 next to this script.
+# Requires itmt-lib.ps1 + itmt-triage.ps1 + itmt-ent-data.ps1 next to this script.
 
 param(
     [string]$Ticket = '',
@@ -22,7 +24,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$VERSION = 'collector-1.1'
+$VERSION = 'collector-1.2'
 
 try {
     . (Join-Path $PSScriptRoot 'itmt-lib.ps1')

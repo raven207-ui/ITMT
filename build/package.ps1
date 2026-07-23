@@ -40,11 +40,15 @@ foreach ($ed in $editions) {
     Copy-Item (Join-Path $root 'README.md'), (Join-Path $root 'CHANGELOG.md') $stage
 
     # Enterprise GUI is split into dot-sourced modules (itmt-ent-*.ps1) - bundle them all,
-    # plus the headless collector (it dot-sources itmt-ent-data.ps1, so it is Enterprise-only).
+    # plus the headless collector (it dot-sources itmt-ent-data.ps1, so it is Enterprise-only)
+    # and its button surfaces (M1): Desktop-shortcut installer, tray companion, Rainmeter skin.
     if ($ed -eq 'Enterprise') {
         Get-ChildItem (Join-Path $root 'windows') -Filter 'itmt-ent-*.ps1' |
             ForEach-Object { Copy-Item $_.FullName $stage }
         Copy-Item (Join-Path $root 'windows\itmt-collect.ps1') $stage
+        Copy-Item (Join-Path $root 'windows\itmt-collect-tray.ps1') $stage
+        Copy-Item (Join-Path $root 'tools\install-collect-button.ps1') $stage
+        Copy-Item (Join-Path $root 'tools\rainmeter') (Join-Path $stage 'rainmeter') -Recurse
     }
 
     # Integrity gate: every script the staged files load by path must be in the package.

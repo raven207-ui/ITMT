@@ -6,6 +6,37 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Tools: collector v1.2] - 2026-07-23  (M1: one-button surfaces)
+
+### Added
+- `[Tools]` **The collector is now clickable by a non-technical user** - roadmap
+  M1, the missing half of the one-button vision ("user clicks once, one file
+  into the ticket, SD understands the device before connecting"). Three
+  surfaces, all zero-dependency, pick per device:
+  - **Desktop button** - `tools/install-collect-button.ps1` writes a
+    `Collect PC Diagnostics.lnk` (WScript.Shell COM, per-user, no HKLM/policy
+    surface; help-book icon; hidden window) pointing at the collector with
+    `-Open`. Verifies its own work by reading the .lnk back before exit 0.
+  - **Tray icon** - `windows/itmt-collect-tray.ps1` (tray-1.0): WinForms
+    `NotifyIcon` + inbox `SystemIcons`; Collect now (menu + double-click),
+    balloon on completion that names the zip and opens Explorer on click,
+    Open-Desktop and Exit items; single-instance via named mutex;
+    standard-user like the collector. Autostart at sign-in via the installer's
+    `-StartTray` (Startup-folder .lnk, per-user).
+  - **Rainmeter skin** - `tools/rainmeter/ITMT Collect/` - an ITMT-dark card
+    button (whole card clickable, tooltip, `CollectorPath` variable). Optional
+    sugar for estates that already run Rainmeter, not for every device;
+    **never a dependency** - the shortcut/tray baseline covers every device.
+- `[Build]` Enterprise zip now ships all three surfaces (installer, tray,
+  `rainmeter/` folder) next to the collector.
+
+### Verified
+- Parse clean (installer, tray, collector, package.ps1); packages rebuild with
+  the integrity gate green (Enterprise 13 entries incl. the skin); installer
+  smoke against a scratch Desktop -> exit 0, .lnk readback shows correct
+  target/args/icon/minimized; tray smoke -> alive after 4 s (message loop up),
+  second instance exits 0 immediately (mutex), clean stop.
+
 ## [Enterprise GUI v5.10] + [Tools: collector v1.1] - 2026-07-23  (one bundle builder, off-thread)
 
 ### Changed
