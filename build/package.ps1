@@ -49,6 +49,7 @@ foreach ($ed in $editions) {
         Copy-Item (Join-Path $root 'windows\itmt-collect-tray.ps1') $stage
         Copy-Item (Join-Path $root 'tools\install-collect-button.ps1') $stage
         Copy-Item (Join-Path $root 'tools\itmt-collect-schedule.ps1') $stage
+        Copy-Item (Join-Path $root 'tools\itmt-remote-collect.ps1') $stage
         Copy-Item (Join-Path $root 'tools\rainmeter') (Join-Path $stage 'rainmeter') -Recurse
     }
 

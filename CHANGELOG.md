@@ -6,6 +6,46 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Tools: remote-collect v1.0] - 2026-07-23  (M3: fan-out collect over PS Remoting)
+
+### Added
+- `[Tools]` **`tools/itmt-remote-collect.ps1`** (`remote-collect-1.0`) - the
+  technician-side fan-out: run from your own machine against one or more
+  hostnames (`-ComputerName a,b` and/or `-ComputerList file` with `#`-comments,
+  case-insensitive dedupe). Five phases with per-host error containment (one
+  dead host never sinks the fleet): **connect** (`New-PSSession`), **push** (the
+  four collector files into the target's TEMP via `Copy-Item -ToSession`;
+  `-RemoteItmtPath` uses a pre-deployed install instead), **collect** (ONE
+  `Invoke-Command` across all healthy sessions with `-ThrottleLimit` - real
+  concurrency for the slow ~60 s part; each host derives its paths from the
+  shared stamp so no per-host arguments), **fetch** (`Copy-Item -FromSession` ->
+  Desktop as `ITMT_Bundle_<HOST>_<remote-stamp>.zip`), **cleanup** (remote temp
+  removed - no trace left on targets). Per-host summary; exit 0/1/2 =
+  all/partial/none.
+- `[Tools]` **Security posture enforced by construction**: current-context
+  **Kerberos only** by default; there is NO `-Credential` parameter and no
+  credential storage of any kind (asserted by tests against the code);
+  **collect-only** - no repair surface exists in the script; every run
+  audit-logged to `%LOCALAPPDATA%\ITMT\itmt-remote-collect.log` (who, when,
+  targets, per-host result, tally). `-LabAuthNegotiate` (loud warning) exists
+  solely for workgroup home labs (TrustedHosts/NTLM) - never the estate default.
+
+### Known gap (deliberate)
+- Live remoting round-trip not yet exercised: WinRM is disabled on both lab
+  Windows machines, and enabling it is a system-config decision, not a build
+  step. The M3 estate question stands: hybrid/domain-joined fleets work with
+  Kerberos out of the box; pure Entra-joined estates may need SSH remoting or
+  platform-team config - ask before assuming.
+
+### Verified
+- Parse clean; 18/18 checks: target-list merge/dedupe/comments, zip-rename
+  stamp+host mapping (incl. fallback), no-targets usage exit 2, dead-host run
+  end-to-end (module resolution -> connect FAILED contained -> 0/1 summary ->
+  exit 2), Kerberos default + lab-switch warning, audit START/RESULT/END lines,
+  and the posture asserts (no `-Credential`, no CredSSP, no repair cmdlets in
+  code). Enterprise zip rebuilds at 15 entries, integrity gate green; 95/95 lib
+  tests unaffected.
+
 ## [Tools: collector v1.3] - 2026-07-23  (M2: scheduled silent collect)
 
 ### Added
