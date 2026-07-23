@@ -6,6 +6,57 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Personal GUI v1.15] - 2026-07-23  (Personal pack part 2: the guarded trio)
+
+### Added
+- `[Personal GUI]` **Three "handle with care" tools** on Optimize, under a
+  dedicated red **CAREFUL** row - each prompts for its target, validates it with
+  a **unit-tested lib function**, refuses unsafe input, then confirms:
+  - **Fix Permissions** - `takeown /f` + `icacls /reset` on a folder you own but
+    can't open (post-reinstall, external drives). `Test-OwnershipTarget` refuses
+    drive roots, `C:\Windows`, Program Files, ProgramData and anything with shell
+    metacharacters.
+  - **Backup Profile** - `robocopy /MIR /XJ` of the user profile to a chosen
+    folder. `Test-BackupDestination` refuses drive roots (where `/MIR` would be
+    catastrophic), system trees, and any destination that is the profile, inside
+    it, or contains it; the confirm dialog also warns when the destination isn't
+    empty (existing item count).
+  - **Wipe Free Space** - `cipher /w` to make already-deleted files
+    unrecoverable before selling/gifting (existing files untouched).
+    `ConvertTo-WipeDrive` normalizes a single drive letter or refuses.
+- `[Personal GUI]` Target prompts use the inbox `Microsoft.VisualBasic.InputBox`
+  (in the .NET Framework GAC on every Windows - zero-dep rule holds).
+
+### Verified
+- **123/123 tests** (95 -> 123: +28 for the three guards, incl. drive-root,
+  system-tree, dest-inside-source and injection-payload cases); parse clean;
+  headless XAML loads with the renumbered Optimize grid, all 3 controls resolve
+  and wire; the real Personal GUI launches and stays up; the safety gate
+  re-confirmed on real paths (`C:\Windows` refused, `D:\Photos` accepted, drive
+  root refused, dest-inside-profile refused).
+
+## [Personal GUI v1.14] - 2026-07-23  (Personal pack part 1: quick wins + reports)
+
+### Added
+- `[Personal GUI]` **Six inbox tools** across Health, Optimize and Repair:
+  - **Benchmark Disk / Benchmark Memory** (Health) - `winsat disk` / `winsat mem`,
+    the live RUN behind Performance Scores' cached read: "is my disk/RAM actually
+    slow?" evidence before/after a cleanup or SSD swap.
+  - **Energy Report / Sleep Study** (Health) - `powercfg /energy` (60-s trace of
+    what blocks sleep / drains battery) and `powercfg /sleepstudy` (modern-standby
+    drain - the "died in my bag overnight" ticket), HTML to Desktop and opened.
+  - **Scheduled-Task Autoruns** (Optimize) - enabled non-Microsoft scheduled
+    tasks, the persistence spot the Startup Manager can't see; read-only.
+  - **Analyze Disk** (Optimize) - `defrag /A` fragmentation + SSD TRIM status
+    (`fsutil`), read-only.
+  - **Restart in 1 hour / Cancel Restart** (Repair) - `shutdown /r /t 3600` +
+    `shutdown /a`, confirm-gated.
+
+### Verified
+- Parse clean; headless XAML (8 controls resolve + wire); live smoke of the
+  read-only commands (6 non-MS autoruns enumerated, TRIM parsed "ENABLED",
+  defrag/winsat/powercfg resolve); 95/95 tests unaffected.
+
 ## [Deploy: signing verified] - 2026-07-23  (M7: sign -> AllSigned -> launch, for real)
 
 ### Changed

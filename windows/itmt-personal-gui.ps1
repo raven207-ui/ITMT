@@ -6,12 +6,15 @@
 # app debloat, WiFi passwords / speed test / public IP, power plans & quick fixes.
 
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml | Out-Null
+# Microsoft.VisualBasic ships in the .NET Framework GAC on every Windows (inbox) -
+# its InputBox is the guarded trio's simple path/drive prompt (v1.15).
+Add-Type -AssemblyName Microsoft.VisualBasic | Out-Null
 
 # Shared renderers (report + ticket summary) + deep triage reads. Live next to this script.
 . (Join-Path $PSScriptRoot "itmt-lib.ps1")
 . (Join-Path $PSScriptRoot "itmt-triage.ps1")
 
-$VERSION   = "1.13"
+$VERSION   = "1.15"
 $MODE      = "Personal GUI"
 
 # ------ theme state ------------------------------------------------------------
@@ -1041,7 +1044,7 @@ function Build-ReportData ($notes) {
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
           <Grid Grid.Row="0" Margin="0,0,0,2">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <TextBlock Grid.Row="0" Grid.Column="0" Style="{StaticResource ToolCap}" Text="DIAGNOSE"/>
             <WrapPanel Grid.Row="0" Grid.Column="1">
               <Button x:Name="btnBattery"   Style="{StaticResource Action}" Content="Battery and Capacity" ToolTip="Charge, design vs full-charge capacity, health and wear %. powercfg fallback needs admin."/>
@@ -1065,8 +1068,15 @@ function Build-ReportData ($notes) {
               <Button x:Name="btnEnvVars"   Style="{StaticResource Ghost}"  Content="Env Vars" ToolTip="View user and system environment variables. Personal only."/>
               <Button x:Name="btnDrivers"   Style="{StaticResource Ghost}"  Content="Drivers" ToolTip="Driver inventory (driverquery /v): module, type, state, link date. Takes a few seconds; runs in the background."/>
             </WrapPanel>
-            <TextBlock Grid.Row="2" Grid.Column="0" Style="{StaticResource ToolCap}" Text="FILTER"/>
+            <TextBlock Grid.Row="2" Grid.Column="0" Style="{StaticResource ToolCap}" Text="BENCHMARK"/>
             <WrapPanel Grid.Row="2" Grid.Column="1">
+              <Button x:Name="btnBenchDisk" Style="{StaticResource Action}" Content="Benchmark Disk" ToolTip="Run a fresh disk speed benchmark (winsat disk) - sequential/random read-write MB/s. This is the RUN behind Performance Scores' cached read; proof of 'is my disk actually slow?' before/after a cleanup or SSD swap. Needs admin; ~1 min."/>
+              <Button x:Name="btnBenchMem"  Style="{StaticResource Action}" Content="Benchmark Memory" ToolTip="Run a fresh memory-bandwidth benchmark (winsat mem) - GB/s. Needs admin; ~30 s."/>
+              <Button x:Name="btnEnergyReport" Style="{StaticResource Ghost}" Content="Energy Report" ToolTip="60-second power trace (powercfg /energy): the drivers and devices that block sleep or drain the battery. HTML to the Desktop, opened. Needs admin; takes ~70 s."/>
+              <Button x:Name="btnSleepStudy"   Style="{StaticResource Ghost}" Content="Sleep Study" ToolTip="Modern-standby drain report (powercfg /sleepstudy) - the 'laptop died in my bag overnight' ticket. HTML to the Desktop, opened. Needs admin; only meaningful on Modern Standby laptops."/>
+            </WrapPanel>
+            <TextBlock Grid.Row="3" Grid.Column="0" Style="{StaticResource ToolCap}" Text="FILTER"/>
+            <WrapPanel Grid.Row="3" Grid.Column="1">
               <TextBox x:Name="healthFilter" Width="200" Height="30" VerticalContentAlignment="Center" Margin="0,0,8,8"
                        ToolTip="Filters the rows of the list views (software, processes, env vars, GPU, disk, devices, crashes)."/>
             </WrapPanel>
@@ -1183,6 +1193,8 @@ function Build-ReportData ($notes) {
             <WrapPanel Grid.Row="2" Grid.Column="1">
               <Button x:Name="btnTcpReset"   Style="{StaticResource Danger}" Content="Reset TCP/IP" ToolTip="netsh int ip reset - rebuilds the TCP/IP stack. Needs admin and a reboot (asks for confirmation)."/>
               <Button x:Name="btnWinsock"    Style="{StaticResource Danger}" Content="Reset Winsock" ToolTip="netsh winsock reset - clears the Winsock catalog. Needs admin and a reboot (asks for confirmation)."/>
+              <Button x:Name="btnRestartTimer" Style="{StaticResource Danger}" Content="Restart in 1 hour" ToolTip="Schedule a restart 60 minutes from now (shutdown /r /t 3600) - a convenient 'reboot after I've left' with a countdown. Asks for confirmation; use Cancel Restart to call it off."/>
+              <Button x:Name="btnCancelRestart" Style="{StaticResource Ghost}" Content="Cancel Restart" ToolTip="Cancel a pending scheduled restart (shutdown /a)."/>
             </WrapPanel>
           </Grid>
           <TextBox Grid.Row="2" x:Name="repairOut" FontFamily="Consolas" FontSize="12" IsReadOnly="True"
@@ -1216,7 +1228,8 @@ function Build-ReportData ($notes) {
         <Grid x:Name="pgOptimize" Visibility="Collapsed">
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="160"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="150"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
           </Grid.RowDefinitions>
@@ -1228,10 +1241,21 @@ function Build-ReportData ($notes) {
             <Button x:Name="btnWingetList" Style="{StaticResource Action}" Content="Check App Updates" ToolTip="List installed apps with an update available (winget upgrade). Read-only. Outdated apps are the #1 home security gap."/>
             <Button x:Name="btnWingetAll"  Style="{StaticResource Danger}" Content="Update All Apps" ToolTip="winget upgrade --all: update every app winget can update (asks for confirmation). Installers stream into the console; can take a while."/>
             <Button x:Name="btnWsreset"    Style="{StaticResource Ghost}"  Content="Reset Store Cache" ToolTip="wsreset.exe - clears the Microsoft Store cache (fixes a broken Store / stuck app installs). Store opens when done, ~30 s (asks for confirmation)."/>
+            <Button x:Name="btnSchTasks"   Style="{StaticResource Ghost}"  Content="Scheduled-Task Autoruns" ToolTip="Non-Microsoft scheduled tasks that are enabled to run - the persistence spot crapware uses that the Startup Manager never shows. Read-only list: name, state, next run. Complements the debloat + startup story."/>
+            <Button x:Name="btnDiskAnalyze" Style="{StaticResource Ghost}" Content="Analyze Disk (defrag/TRIM)" ToolTip="Read-only disk analysis: fragmentation level (defrag /A - HDDs still common on home machines) and whether SSD TRIM is enabled. Reports only; defrags nothing."/>
           </WrapPanel>
-          <TextBox Grid.Row="1" x:Name="optimizeOut" FontFamily="Consolas" FontSize="12" IsReadOnly="True"
+          <Grid Grid.Row="1" Margin="0,0,0,10">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Style="{StaticResource ToolCap}" Text="CAREFUL" VerticalAlignment="Center"/>
+            <WrapPanel Grid.Column="1">
+              <Button x:Name="btnPermFix"   Style="{StaticResource Danger}" Content="Fix Permissions" ToolTip="Take ownership and reset NTFS permissions on a folder you own but can't open/delete (common after a reinstall or on an external drive). Prompts for the folder; refuses system locations; asks for confirmation. Needs admin."/>
+              <Button x:Name="btnProfileBackup" Style="{StaticResource Danger}" Content="Backup Profile" ToolTip="Mirror your user profile to an external/other-drive folder (robocopy /MIR). WARNING: /MIR makes the destination an exact copy - anything already in it that isn't in your profile is deleted. Prompts for the destination; refuses drive roots and system folders; asks for confirmation."/>
+              <Button x:Name="btnFreeWipe"  Style="{StaticResource Danger}" Content="Wipe Free Space" ToolTip="Overwrite the already-deleted files on a drive so they can't be recovered (cipher /w) - privacy before selling or gifting a device. Existing files are untouched. Prompts for the drive; can take a long time; asks for confirmation."/>
+            </WrapPanel>
+          </Grid>
+          <TextBox Grid.Row="2" x:Name="optimizeOut" FontFamily="Consolas" FontSize="12" IsReadOnly="True"
                    VerticalScrollBarVisibility="Auto" Background="{StaticResource ConsoleBg}" Foreground="{StaticResource ConsoleFg}" Padding="10" Margin="0,0,0,14"/>
-          <DockPanel Grid.Row="2" Margin="0,0,0,8" LastChildFill="False">
+          <DockPanel Grid.Row="3" Margin="0,0,0,8" LastChildFill="False">
             <TextBlock Text="Startup Manager" DockPanel.Dock="Left" VerticalAlignment="Center"
                        Foreground="{DynamicResource TextPrimary}" FontWeight="SemiBold" FontSize="15"/>
             <TextBox x:Name="startupFilter" DockPanel.Dock="Left" Width="180" Height="28" Margin="14,0,0,0"
@@ -1240,7 +1264,7 @@ function Build-ReportData ($notes) {
             <Button x:Name="btnStartupDisable" Style="{StaticResource Action}" Content="Disable Selected" DockPanel.Dock="Right" ToolTip="Disable the selected startup entries - reversible (Task Manager's mechanism). HKLM entries need admin."/>
             <Button x:Name="btnStartupLoad"    Style="{StaticResource Ghost}"  Content="Load"             DockPanel.Dock="Right" ToolTip="Load all auto-start entries (Run keys and Startup folders)."/>
           </DockPanel>
-          <DataGrid Grid.Row="3" x:Name="startupGrid" AutoGenerateColumns="False" SelectionMode="Extended">
+          <DataGrid Grid.Row="4" x:Name="startupGrid" AutoGenerateColumns="False" SelectionMode="Extended">
             <DataGrid.Columns>
               <DataGridTextColumn Header="Name"     Binding="{Binding Name}"     Width="190"/>
               <DataGridTextColumn Header="Status"   Binding="{Binding Status}"   Width="90"/>
@@ -2056,6 +2080,26 @@ $rows = foreach ($p in Get-Process) {
     else { Show-HealthText "powercfg /batteryreport failed:`r`n$out" }
     Set-Status "Ready"
 })
+# Benchmark & power (v1.14). winsat streams text; energy/sleepstudy write HTML to
+# a path (like batteryreport/wlanreport) - copied to the Desktop and opened.
+(& $ctl "btnBenchDisk").Add_Click({
+    Invoke-LongOp -Command 'winsat disk' -OutBox (& $ctl "healthOut") -Label 'Disk benchmark (winsat disk)'
+})
+(& $ctl "btnBenchMem").Add_Click({
+    Invoke-LongOp -Command 'winsat mem' -OutBox (& $ctl "healthOut") -Label 'Memory benchmark (winsat mem)'
+})
+(& $ctl "btnEnergyReport").Add_Click({
+    Set-Status "Running energy trace (~70 s)..."
+    $f = "$env:USERPROFILE\Desktop\ITMT_EnergyReport_$(Get-Date -Format 'yyyyMMdd_HHmmss').html"
+    Invoke-LongOp -Command "powercfg /energy /output `"$f`" /duration 60; if (Test-Path `"$f`") { Start-Process `"$f`"; 'Energy report saved and opened:`r`n$f' } else { 'powercfg /energy produced no file - needs an elevated session.' }" `
+        -OutBox (& $ctl "healthOut") -Label 'Energy report (powercfg /energy)'
+})
+(& $ctl "btnSleepStudy").Add_Click({
+    Set-Status "Generating sleep study..."
+    $f = "$env:USERPROFILE\Desktop\ITMT_SleepStudy_$(Get-Date -Format 'yyyyMMdd_HHmmss').html"
+    Invoke-LongOp -Command "powercfg /sleepstudy /output `"$f`"; if (Test-Path `"$f`") { Start-Process `"$f`"; 'Sleep study saved and opened:`r`n$f' } else { 'powercfg /sleepstudy produced no file - needs admin, and only Modern Standby laptops have data.' }" `
+        -OutBox (& $ctl "healthOut") -Label 'Sleep study (powercfg /sleepstudy)'
+})
 (& $ctl "btnHotfix").Add_Click({
     Set-Status "Reading installed updates..."
     $h = @(Get-HotFix -ErrorAction SilentlyContinue | Sort-Object InstalledOn -Descending |
@@ -2260,6 +2304,22 @@ foreach ($op in $repairOps) {
     try { Start-Process mdsched.exe; Set-Status "Windows Memory Diagnostic opened - it offers to test RAM at the next restart" }
     catch { Set-Status "Could not open mdsched: $($_.Exception.Message)" }
 })
+# Restart timer (v1.14): schedule a reboot 60 min out, with a cancel. Confirm-gated.
+(& $ctl "btnRestartTimer").Add_Click({
+    if ([System.Windows.MessageBox]::Show("Schedule a restart in 1 hour (60 min from now)? Save your work before then. Use 'Cancel Restart' to call it off.","Restart in 1 hour","YesNo","Warning") -ne "Yes") { return }
+    $o = & $ctl "repairOut"
+    $out = (shutdown /r /t 3600 /c "ITMT scheduled restart" 2>&1 | Out-String).Trim()
+    if ($LASTEXITCODE -eq 0) { $o.AppendText("`r`nRestart scheduled for $((Get-Date).AddHours(1).ToString('HH:mm')). Cancel with 'Cancel Restart'.`r`n") }
+    else { $o.AppendText("`r`nCould not schedule restart:`r`n$out`r`n") }
+    $o.ScrollToEnd(); Set-Status "Restart scheduled (+1 h)"
+})
+(& $ctl "btnCancelRestart").Add_Click({
+    $o = & $ctl "repairOut"
+    $out = (shutdown /a 2>&1 | Out-String).Trim()
+    if ($LASTEXITCODE -eq 0) { $o.AppendText("`r`nPending restart cancelled.`r`n") }
+    else { $o.AppendText("`r`nNo restart was pending (nothing to cancel).`r`n") }
+    $o.ScrollToEnd(); Set-Status "Restart cancelled"
+})
 (& $ctl "btnDirtyBit").Add_Click({
     # Instant reads (fsutil + one registry value) - no runspace needed.
     $o = & $ctl "repairOut"
@@ -2404,6 +2464,68 @@ function Test-Winget {
 (& $ctl "btnFlushDns2").Add_Click({
     $o = & $ctl "optimizeOut"; $o.AppendText("`r`n"); $o.AppendText((ipconfig /flushdns | Out-String)); $o.ScrollToEnd()
     Set-Status "DNS cache flushed"
+})
+# Scheduled-task autoruns (v1.14): enabled, NON-Microsoft tasks - the persistence
+# spot the Startup Manager can't see. \Microsoft\* is Windows' own; hide it.
+(& $ctl "btnSchTasks").Add_Click({
+    Set-Status "Reading scheduled-task autoruns..."
+    $o = & $ctl "optimizeOut"; $o.Text = "Enabled scheduled tasks outside \Microsoft\ (crapware persistence lives here):`r`n`r`n"
+    try {
+        $rows = @(Get-ScheduledTask -ErrorAction Stop |
+            Where-Object { $_.State -ne 'Disabled' -and $_.TaskPath -notlike '\Microsoft\*' } |
+            ForEach-Object {
+                $inf = $_ | Get-ScheduledTaskInfo -ErrorAction SilentlyContinue
+                [pscustomobject]@{ Task = ($_.TaskPath + $_.TaskName); State = $_.State
+                    Next = if ($inf.NextRunTime) { $inf.NextRunTime.ToString('yyyy-MM-dd HH:mm') } else { '(on event/trigger)' } }
+            } | Sort-Object Task)
+        if ($rows.Count) { $o.AppendText(($rows | Format-Table -AutoSize | Out-String -Width 200)) }
+        else { $o.AppendText("None found - only Windows' own tasks are enabled. (A clean result.)`r`n") }
+        $o.AppendText("`r`nManage these in Task Scheduler (taskschd.msc). ITMT lists them read-only.`r`n")
+    } catch { $o.AppendText("Could not enumerate scheduled tasks: $($_.Exception.Message)`r`n") }
+    $o.ScrollToEnd(); Set-Status "Ready"
+})
+# ------ guarded trio (v1.15): each prompts for a target, validates it with a
+# tested lib function, refuses unsafe input, confirms, then runs. All red. ------
+(& $ctl "btnPermFix").Add_Click({
+    $p = [Microsoft.VisualBasic.Interaction]::InputBox("Folder to take ownership of and reset permissions on.`r`n(A folder you own but can't open/delete - e.g. an external drive or post-reinstall leftovers. System folders are refused.)","Fix Permissions","")
+    if (-not $p) { return }
+    if (-not (Test-OwnershipTarget $p)) { [System.Windows.MessageBox]::Show("That path is empty, a drive root, a system folder, or contains unsafe characters. Pick a normal folder you own.","Refused","OK","Warning") | Out-Null; return }
+    if (-not (Test-Path -LiteralPath $p -PathType Container)) { [System.Windows.MessageBox]::Show("Folder not found:`r`n$p","Not found","OK","Warning") | Out-Null; return }
+    if ([System.Windows.MessageBox]::Show("Take ownership and RESET permissions on:`r`n$p`r`n`r`nThis changes NTFS ACLs on every file underneath. Continue?","Fix Permissions - confirm","YesNo","Warning") -ne "Yes") { return }
+    $o = & $ctl "optimizeOut"; $o.Text = "Fixing permissions on $p ...`r`n"
+    # takeown/icacls take the path as a single validated argument; no shell interpolation of free text.
+    Invoke-LongOp -Command "takeown /f `"$p`" /r /d y; icacls `"$p`" /reset /t /c" -OutBox $o -Label "Fix permissions"
+})
+(& $ctl "btnProfileBackup").Add_Click({
+    $src = $env:USERPROFILE
+    $dest = [Microsoft.VisualBasic.Interaction]::InputBox("Destination folder to MIRROR your profile into.`r`n`r`nProfile: $src`r`n`r`nWARNING: /MIR makes the destination an EXACT copy - anything already in it that is not in your profile will be DELETED. Use an empty or new folder on another drive.","Backup Profile","")
+    if (-not $dest) { return }
+    if (-not (Test-BackupDestination $dest $src)) { [System.Windows.MessageBox]::Show("That destination is unsafe: empty, a drive root, a system folder, inside your profile, or contains your profile. Pick a separate empty folder (ideally on another drive).","Refused","OK","Warning") | Out-Null; return }
+    $existing = if (Test-Path -LiteralPath $dest) { @(Get-ChildItem -LiteralPath $dest -Force -ErrorAction SilentlyContinue).Count } else { 0 }
+    $warn = if ($existing) { "`r`n`r`nThe destination already has $existing item(s) - /MIR will DELETE any that aren't in your profile." } else { "" }
+    if ([System.Windows.MessageBox]::Show("Mirror your profile:`r`n  from  $src`r`n  to    $dest$warn`r`n`r`nContinue?","Backup Profile - confirm","YesNo","Warning") -ne "Yes") { return }
+    $o = & $ctl "optimizeOut"; $o.Text = "Mirroring profile to $dest ...`r`n(this can take a while)`r`n"
+    # /XJ skips junctions (avoids the AppData reparse-loop); /R:1 /W:1 keeps it from hanging on a locked file.
+    Invoke-LongOp -Command "robocopy `"$src`" `"$dest`" /MIR /XJ /R:1 /W:1 /NP" -OutBox $o -Label "Profile backup"
+})
+(& $ctl "btnFreeWipe").Add_Click({
+    $d = [Microsoft.VisualBasic.Interaction]::InputBox("Drive letter to wipe FREE space on (already-deleted files become unrecoverable).`r`nExisting files are NOT touched. Example: C","Wipe Free Space","$($env:SystemDrive.TrimEnd(':'))")
+    $drv = ConvertTo-WipeDrive $d
+    if (-not $drv) { if ($d) { [System.Windows.MessageBox]::Show("Enter a single drive letter (e.g. C).","Refused","OK","Warning") | Out-Null }; return }
+    if (-not (Test-Path -LiteralPath $drv)) { [System.Windows.MessageBox]::Show("Drive not found: $drv","Not found","OK","Warning") | Out-Null; return }
+    if ([System.Windows.MessageBox]::Show("Overwrite all FREE space on $drv so deleted files can't be recovered?`r`n`r`nYour existing files are safe. This can take a long time on a big/slow drive.","Wipe Free Space - confirm","YesNo","Warning") -ne "Yes") { return }
+    $o = & $ctl "optimizeOut"; $o.Text = "Wiping free space on $drv (cipher /w) - this can take a long time...`r`n"
+    Invoke-LongOp -Command "cipher /w:$drv" -OutBox $o -Label "Wipe free space"
+})
+# Analyze disk (v1.14): fragmentation (HDD) + TRIM status (SSD). Read-only.
+(& $ctl "btnDiskAnalyze").Add_Click({
+    $drv = $env:SystemDrive
+    $cmd = "Write-Output '=== Fragmentation ($drv, defrag /A - analyze only) ==='; defrag $drv /A; " +
+           "Write-Output ''; Write-Output '=== SSD TRIM status (fsutil) ==='; " +
+           "`$t = (fsutil behavior query DisableDeleteNotify) -join ' '; " +
+           "if (`$t -match 'DisableDeleteNotify\s*=\s*0|NTFS DisableDeleteNotify = 0') { Write-Output 'TRIM is ENABLED (0 = on) - good for SSDs.' } " +
+           "elseif (`$t -match '= 1') { Write-Output 'TRIM is DISABLED (1) - on an SSD this hurts; on an HDD it is irrelevant.' } else { Write-Output `$t }"
+    Invoke-LongOp -Command $cmd -OutBox (& $ctl "optimizeOut") -Label "Analyze disk ($drv)"
 })
 (& $ctl "btnStartupLoad").Add_Click({ Load-StartupItems })
 (& $ctl "btnStartupDisable").Add_Click({

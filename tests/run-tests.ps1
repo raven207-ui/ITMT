@@ -95,6 +95,40 @@ Assert ($null -eq (ConvertTo-PingCount '10001')) "rejects over 10000"
 Assert ($null -eq (ConvertTo-PingCount 'abc'))   "rejects non-numeric"
 Assert ($null -eq (ConvertTo-PingCount '4; ping evil')) "rejects an injection payload"
 
+Write-Host "`nTest-OwnershipTarget (v1.15 - permission-fixer path guard)" -ForegroundColor Cyan
+Assert (Test-OwnershipTarget 'D:\Photos')                     "accepts a normal data folder"
+Assert (Test-OwnershipTarget 'C:\Users\me\Documents\Old')     "accepts a deep user path"
+Assert (Test-OwnershipTarget 'E:\Backups\2026\')              "accepts trailing backslash"
+Assert (-not (Test-OwnershipTarget ''))                       "rejects empty"
+Assert (-not (Test-OwnershipTarget 'C:\'))                    "rejects a drive root"
+Assert (-not (Test-OwnershipTarget 'C:'))                     "rejects a bare drive"
+Assert (-not (Test-OwnershipTarget 'C:\Windows'))             "rejects C:\Windows"
+Assert (-not (Test-OwnershipTarget 'C:\Windows\System32'))    "rejects under C:\Windows"
+Assert (-not (Test-OwnershipTarget 'C:\Program Files\App'))   "rejects under Program Files"
+Assert (-not (Test-OwnershipTarget 'C:\ProgramData\x'))       "rejects under ProgramData"
+Assert (-not (Test-OwnershipTarget '\\srv\share'))            "rejects a UNC path"
+Assert (-not (Test-OwnershipTarget 'D:\a"; del x'))           "rejects a quote/injection payload"
+
+Write-Host "`nTest-BackupDestination (v1.15 - robocopy /MIR destination guard)" -ForegroundColor Cyan
+Assert (Test-BackupDestination 'E:\ProfileBackup' 'C:\Users\me') "accepts a separate drive folder"
+Assert (Test-BackupDestination 'D:\bk\me' 'C:\Users\me')         "accepts an unrelated path"
+Assert (-not (Test-BackupDestination '' 'C:\Users\me'))          "rejects empty dest"
+Assert (-not (Test-BackupDestination 'E:\' 'C:\Users\me'))       "rejects a drive root (MIR deletes!)"
+Assert (-not (Test-BackupDestination 'C:\Windows\bk' 'C:\Users\me')) "rejects a system tree"
+Assert (-not (Test-BackupDestination 'C:\Users\me' 'C:\Users\me'))   "rejects dest == source"
+Assert (-not (Test-BackupDestination 'C:\Users\me\bk' 'C:\Users\me')) "rejects dest inside source"
+Assert (-not (Test-BackupDestination 'C:\Users' 'C:\Users\me'))       "rejects source inside dest"
+Assert (-not (Test-BackupDestination 'E:\a`| evil' 'C:\Users\me'))    "rejects an injection payload"
+
+Write-Host "`nConvertTo-WipeDrive (v1.15 - cipher /w drive)" -ForegroundColor Cyan
+Assert ((ConvertTo-WipeDrive 'C')     -eq 'C:\')  "bare letter normalizes"
+Assert ((ConvertTo-WipeDrive 'd:')    -eq 'D:\')  "letter+colon normalizes + uppercases"
+Assert ((ConvertTo-WipeDrive 'E:\')   -eq 'E:\')  "full form normalizes"
+Assert ($null -eq (ConvertTo-WipeDrive ''))       "rejects empty"
+Assert ($null -eq (ConvertTo-WipeDrive 'CC'))     "rejects two letters"
+Assert ($null -eq (ConvertTo-WipeDrive '1'))      "rejects a digit"
+Assert ($null -eq (ConvertTo-WipeDrive 'C; evil')) "rejects an injection payload"
+
 Write-Host "`nConvertTo-PortNumber (port test validation)" -ForegroundColor Cyan
 Assert ((ConvertTo-PortNumber '')      -eq 443)   "empty defaults to 443"
 Assert ((ConvertTo-PortNumber '  ')    -eq 443)   "whitespace defaults to 443"

@@ -136,6 +136,58 @@ function ConvertFrom-VssWriters ($text) {
     $out
 }
 
+# v1.15 - guarded validators for the Personal "handle with care" trio. Pure and
+# unit-tested; the GUI refuses to build the command unless these pass.
+
+# Permission fixer target (takeown /f + icacls /reset). Must be a non-empty local
+# path that is NOT a protected system location - resetting ACLs on C:\Windows, a
+# Program Files tree or a drive root can brick the OS. Charset excludes quotes and
+# shell metacharacters so the validated path can't smuggle extra arguments.
+# Existence is checked by the CALLER (pure function, no filesystem here).
+function Test-OwnershipTarget ($p) {
+    if ([string]::IsNullOrWhiteSpace($p)) { return $false }
+    $s = "$p".Trim().TrimEnd('\')
+    if ($s -notmatch '^[A-Za-z]:\\[^"''|&;<>%]*$') { return $false }   # local, drive-lettered, safe charset
+    if ($s -match '^[A-Za-z]:$' -or $s -match '^[A-Za-z]:\\?$') { return $false }  # bare drive root
+    # Reject the protected system trees (case-insensitive, whole-segment).
+    $blocked = @('Windows','Program Files','Program Files (x86)','ProgramData')
+    $seg1 = ($s -replace '^[A-Za-z]:\\', '') -split '\\' | Select-Object -First 1
+    if ($blocked -contains $seg1) { return $false }
+    # Must be deeper than a first-level system-ish folder but at least name something.
+    ($s -match '^[A-Za-z]:\\.+')
+}
+
+# Profile-backup destination for robocopy /MIR. MIR MIRRORS - it DELETES anything
+# in the destination that isn't in the source - so the destination must be a real
+# path that is NOT a drive root, NOT the source or inside it, and NOT a protected
+# system tree. Emptiness/existence is the caller's check; this is the shape+safety
+# gate. Returns $false on any doubt.
+function Test-BackupDestination ($dest, $source) {
+    if ([string]::IsNullOrWhiteSpace($dest)) { return $false }
+    $d = "$dest".Trim().TrimEnd('\')
+    if ($d -notmatch '^[A-Za-z]:\\[^"''|&;<>%]*$') { return $false }
+    if ($d -match '^[A-Za-z]:\\?$') { return $false }               # drive root - MIR there is catastrophic
+    $blocked = @('Windows','Program Files','Program Files (x86)','ProgramData')
+    $seg1 = ($d -replace '^[A-Za-z]:\\', '') -split '\\' | Select-Object -First 1
+    if ($blocked -contains $seg1) { return $false }
+    if ($source) {
+        $s = "$source".Trim().TrimEnd('\')
+        # dest == source, or dest inside source, or source inside dest -> all unsafe for /MIR.
+        if ($d -ieq $s) { return $false }
+        if ($d.ToLower().StartsWith($s.ToLower() + '\')) { return $false }
+        if ($s.ToLower().StartsWith($d.ToLower() + '\')) { return $false }
+    }
+    $true
+}
+
+# Free-space wipe drive (cipher /w:X:\). A single existing-looking drive letter.
+# Returns the normalized 'X:\' form, or $null if the input isn't one letter.
+function ConvertTo-WipeDrive ($text) {
+    $raw = "$text".Trim().TrimEnd('\',':')
+    if ($raw -match '^[A-Za-z]$') { return "$($raw.ToUpper()):\" }
+    $null
+}
+
 # Parse a ping-count text box into a 1-10000 integer. Empty -> default 4.
 # Returns $null for non-numeric / out-of-range input (caller shows an error) so
 # the ping command can only ever contain a validated integer, never free text.
