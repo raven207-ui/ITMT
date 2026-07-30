@@ -33,9 +33,10 @@ build/
   package.ps1                Per-edition self-contained zip builder (bundles the ent-* modules)
 tests/
   run-tests.ps1              Dependency-free renderer test runner (123 assertions)
-presentation/
-  index.html, slides/, vendor/     Offline reveal.js value deck (self-contained; see presentation/README.md)
 ```
+
+`presentation/` (the offline reveal.js value deck) exists on disk but is **gitignored and
+never published** — it is a local-only pitch artifact.
 
 Windows-only (WPF GUIs); the console TUIs and the Linux bash CLIs were both retired. The **GUIs** require a desktop session — no headless mode. The collector (`itmt-collect.ps1`) and the remote/scheduled tools are headless by design and are the only path for SYSTEM, remoting and Server Core scenarios.
 

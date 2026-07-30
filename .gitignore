@@ -7,10 +7,8 @@ ITMT_*.csv
 # Build artifacts
 dist/
 
-# scroll-world generation masters & job logs (prompts stay tracked)
-presentation/world/gen/*.png
-presentation/world/gen/*.json
-presentation/world/gen/*.err
+# Value deck - local only, never published (kept on disk, out of the repo)
+presentation/
 
 # OS / editor cruft
 Thumbs.db

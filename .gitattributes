@@ -6,6 +6,3 @@
 *.html text
 *.css  text
 *.js   text
-
-# Vendored third-party code (reveal.js) - keep out of GitHub language stats
-presentation/vendor/** linguist-vendored

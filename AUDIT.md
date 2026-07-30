@@ -1,5 +1,11 @@
 # ITMT Enterprise — Audit (Phase 1)
 
+> **Historical document — superseded.** This is the v4.5 audit that set the roadmap.
+> Its headline gaps have since shipped: the **action log**, the **handover/diagnostic
+> ZIP**, and **off-thread reads** all landed (see CHANGELOG). Kept as the record of
+> where the project started and why the architecture looks the way it does — read the
+> CHANGELOG for current state, not this file.
+
 **Scope:** Enterprise Windows WPF edition only (`windows/itmt-enterprise-gui.ps1` +
 `windows/itmt-lib.ps1`). Personal edition and all Linux/bash components are out of scope.
 **Version audited:** Enterprise GUI **v4.5**.
