@@ -1,26 +1,36 @@
 # Screenshots
 
-Drop PNGs here and uncomment the image block near the top of the root `README.md`.
-
-## Worth capturing
+Captured from the **Personal** edition (standard user, no elevation), with machine identity
+replaced by demo values before committing.
 
 | File | Shot |
 |---|---|
-| `dashboard.png` | Enterprise Dashboard — the tile grid with the colour legend |
-| `monitor.png` | Live Monitor — sparklines mid-load, ideally with a disk-queue spike |
-| `report.png` | A generated HTML report, or the Report tab before Export Bundle |
+| `dashboard.png` | Dashboard tile grid with auto-refresh and the "updated HH:mm:ss" heartbeat |
+| `triage-mem.png` | Triage → Memory Pressure, ending in a plain-language verdict |
+| `health-hardware.png` | System Health → Hardware card |
+
+## Replacing or adding shots
+
+Capture the window itself rather than the screen — `PrintWindow` with `PW_RENDERFULLCONTENT`
+(flag `2`) reads the window's own render buffer, so nothing else on the desktop can end up in the
+image and the window does not need to be in the foreground. A plain `CopyFromScreen` grabs whatever
+is on top at those coordinates, which is rarely what you want.
+
+Invoke only **read-only** diagnostics for a screenshot run. Anything that writes (Save to Desktop,
+Export Report, Export Bundle) drops files on the Desktop.
 
 ## Scrub before committing
 
-The GUI displays real device identity. **Redact or fake these before the file goes in:**
+The GUI displays real device identity. Replace or redact:
 
-- BIOS serial and machine model (System Health → Hardware)
-- Hostname and username (Dashboard header, action-log lines, status bar)
-- Entra/AD tenant, device ID, and join state (Device & Compliance)
-- BitLocker recovery-key identifiers
+- Hostname and username — the header, the sidebar footer, the Dashboard hostname tile, and the
+  Hardware card all show them
+- BIOS serial (System Health → Hardware, below the fold)
+- Entra/AD tenant, device ID, join state, and BitLocker identifiers (Enterprise → Device & Compliance)
 - IP addresses, MAC addresses, adapter names, Wi-Fi SSIDs (Network)
-- Installed-software lists, if any entry is identifying
+- Process lists and installed software — these expose what the machine is actually used for
 
-Capture with Snipping Tool — WPF's own capture path is unreliable here.
+Motherboard model, CPU, and RAM totals are generic consumer hardware and are fine to leave; they
+make the shot look like a real device rather than a mockup.
 
-A safe alternative: run against a throwaway VM so there is nothing real to redact.
+Cleanest alternative: capture on a throwaway VM, where there is nothing real to redact.

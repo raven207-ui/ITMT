@@ -14,13 +14,24 @@ Built for managed fleets: **zero external dependencies** (WPF ships with .NET on
 | **Tests** | 123 assertions, dependency-free runner |
 | **Scale** | ~8,100 lines across 17 scripts |
 
-<!-- Screenshots: drop PNGs in docs/screenshots/ and uncomment.
-     Scrub first — the GUI displays serial, hostname, and enrollment data.
-     See docs/screenshots/README.md for what to capture and what to redact.
+![ITMT Dashboard — tiles for hostname, OS, CPU, RAM, disk, uptime and admin state, auto-refreshing](docs/screenshots/dashboard.png)
 
-![Dashboard](docs/screenshots/dashboard.png)
-![Live Monitor](docs/screenshots/monitor.png)
--->
+*Dashboard — every tile is colour-classified by one shared, unit-tested threshold function, and the grid re-polls itself in the background while the page is visible.*
+
+<details>
+<summary><b>More screenshots</b> — Triage and System Health</summary>
+
+![Triage — memory pressure output ending in a plain-language verdict](docs/screenshots/triage-mem.png)
+
+*Triage — the runbook is encoded. Reads finish with a verdict in plain language, not a wall of counters for the tech to interpret.*
+
+![System Health — hardware card listing model, OS, BIOS, CPU, cores and RAM](docs/screenshots/health-hardware.png)
+
+*System Health — grouped reads behind consistent buttons; output renders into one filterable surface.*
+
+</details>
+
+<sub>Screenshots are from the Personal edition; machine identity replaced with demo values.</sub>
 
 ## Download
 
