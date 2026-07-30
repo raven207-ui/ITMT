@@ -18,6 +18,10 @@ Built for managed fleets: **zero external dependencies** (WPF ships with .NET on
 
 *Dashboard — every tile is colour-classified by one shared, unit-tested threshold function, and the grid re-polls itself in the background while the page is visible.*
 
+![Live Monitor — rolling 60-second sparklines for CPU, RAM, disk queue and network throughput](docs/screenshots/monitor.png)
+
+*Live Monitor — a rolling 60-second window, one sample per second, drawn as plain WPF `Polyline`. One long-lived sampler runspace feeds it, and sampling stops the moment you leave the page.*
+
 <details>
 <summary><b>More screenshots</b> — Triage and System Health</summary>
 
@@ -31,7 +35,7 @@ Built for managed fleets: **zero external dependencies** (WPF ships with .NET on
 
 </details>
 
-<sub>Screenshots are from the Personal edition; machine identity replaced with demo values.</sub>
+<sub>Machine identity replaced with demo values. Live Monitor is Enterprise; the rest are Personal.</sub>
 
 ## Download
 

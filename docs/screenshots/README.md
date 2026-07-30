@@ -1,13 +1,20 @@
 # Screenshots
 
-Captured from the **Personal** edition (standard user, no elevation), with machine identity
-replaced by demo values before committing.
+Machine identity replaced by demo values before committing.
 
-| File | Shot |
-|---|---|
-| `dashboard.png` | Dashboard tile grid with auto-refresh and the "updated HH:mm:ss" heartbeat |
-| `triage-mem.png` | Triage → Memory Pressure, ending in a plain-language verdict |
-| `health-hardware.png` | System Health → Hardware card |
+| File | Edition | Shot |
+|---|---|---|
+| `dashboard.png` | Personal | Dashboard tile grid with auto-refresh and the "updated HH:mm:ss" heartbeat |
+| `monitor.png` | Enterprise | Live Monitor at a full 60/60 sample buffer |
+| `triage-mem.png` | Personal | Triage → Memory Pressure, ending in a plain-language verdict |
+| `health-hardware.png` | Personal | System Health → Hardware card |
+
+The Personal shots run as a standard user. Enterprise self-elevates, so its capture has to run from
+an already-elevated session — otherwise UIPI blocks both the UI Automation calls and `PrintWindow`
+against the higher-integrity window.
+
+`monitor.png` was taken at 1543x989 (the layout needs that width to keep the cards in 2x2) and
+cropped to 580px tall to drop the empty area below the fold.
 
 ## Replacing or adding shots
 
