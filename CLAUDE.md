@@ -17,22 +17,27 @@ windows/
   itmt-ent-handlers.ps1      Enterprise event wiring + tab-local helpers
   itmt-lib.ps1               Shared pure-renderer library + UI palette/level mappers (dot-sourced by both GUIs)
   itmt-triage.ps1            Shared deep triage reads (boot perf, memory pressure, software timeline, error rollup, bugcheck, net config) - text-returning, dot-sourced by both GUIs
-  itmt-collect.ps1           Headless one-click collector: full handover ZIP to Desktop, no GUI (end-user trigger via shortcut/Rainmeter)
+  itmt-collect.ps1           Headless one-click collector: full handover ZIP to Desktop, no GUI (end-user trigger via shortcut/tray/Rainmeter)
+  itmt-collect-tray.ps1      Tray surface for the collector (WinForms NotifyIcon, single-instance mutex, standard-user)
   ITMT-Personal-GUI (Admin).bat     One-click elevated launcher (personal)
   ITMT-Enterprise-GUI (Admin).bat   One-click elevated launcher (enterprise)
 tools/
   preview-report.ps1         Headless report preview with sample data
   test-admin.ps1             Read-only elevated self-test of admin-sensitive paths
-  sign.ps1                   Authenticode-sign all shipped .ps1 (incl. the dot-sourced modules)
+  sign.ps1                   Authenticode-sign shipped .ps1 - point it at a packaged stage, not the dev tree
+  install-collect-button.ps1 Per-user Desktop shortcut for the collector (-StartTray also adds sign-in autostart)
+  itmt-collect-schedule.ps1  Opt-in SYSTEM scheduled collect (weekly + on-crash), local-only, ACL-gated
+  itmt-remote-collect.ps1    Technician-side fan-out over PS Remoting (-TriageOnly for the 10-second look)
+  rainmeter/ITMT Collect/    Optional Rainmeter card button - never a dependency
 build/
   package.ps1                Per-edition self-contained zip builder (bundles the ent-* modules)
 tests/
-  run-tests.ps1              Dependency-free renderer test runner (95 assertions)
+  run-tests.ps1              Dependency-free renderer test runner (123 assertions)
 presentation/
   index.html, slides/, vendor/     Offline reveal.js value deck (self-contained; see presentation/README.md)
 ```
 
-Windows-only (WPF GUIs); the console TUIs and the Linux bash CLIs were both retired. No headless option — the GUIs require a desktop session.
+Windows-only (WPF GUIs); the console TUIs and the Linux bash CLIs were both retired. The **GUIs** require a desktop session — no headless mode. The collector (`itmt-collect.ps1`) and the remote/scheduled tools are headless by design and are the only path for SYSTEM, remoting and Server Core scenarios.
 
 Generated reports (`ITMT_Report_*.html`) and audit logs are written to the **Desktop** — never to the repo.
 
@@ -110,6 +115,31 @@ $handle = $ps.BeginInvoke()
 # Poll via DispatcherTimer; collect with $ps.EndInvoke($handle) when IsCompleted
 ```
 
+### Live polling (Dashboard v5.11 / Personal v1.13, Live Monitor v5.12)
+Two separate mechanisms — don't merge them, and don't route either through
+`Invoke-AsyncRead`'s global one-read-at-a-time guard:
+- **Dashboard auto-refresh** — a 2.5 s `DispatcherTimer` that either *starts* a poll
+  or *harvests* the finished one (start-or-harvest, so a slow WMI day skips ticks
+  instead of stacking runspaces). Own slot, silent (no status-bar churn), paused
+  when the page is hidden or the toggle is off. `Refresh-Dashboard` and the poll
+  share ONE renderer (`Update-DashboardTiles`) so they can't drift.
+  Enterprise dot-sources `Get-DashboardSnapshot` from ent-data; the Personal
+  monolith has no data file to dot-source, so it **serializes the live read
+  functions into the runspace** at startup — same code as the nav-click path.
+- **Live Monitor** — ONE long-lived runspace streams a shaped sample per second
+  (`Get-Counter`, inbox English counter paths; a missing counter degrades that
+  metric to "n/a" instead of killing the loop) into a `PSDataCollection`; a 700 ms
+  UI timer drains into 60-slot rolling buffers and redraws plain WPF `Polyline`
+  (no charting library — zero-dep holds). Sampling runs **only while the page is
+  visible**; entering starts it, leaving stops it, window close tears it down.
+
+### One bundle builder
+`Export-HandoverBundle` lives in `itmt-ent-data.ps1` and runs in the background
+runspace; `itmt-collect.ps1` calls the same builder. The runspace has no UI or
+script state, so everything travels as arguments (ticket, notes, DIAG snapshot,
+cleanup stats, action-log path, output dir, version). **Never fork a second
+builder** — a near-copy is how `itmt-triage.ps1` went missing from the release zips.
+
 ### Cleanup result object
 ```powershell
 [PSCustomObject]@{ Label=$Label; Deleted=$deleted; Skipped=$after.Count; FreedMB=$sizeMB; Note="" }
@@ -123,7 +153,7 @@ Use `_enc` from `itmt-lib.ps1` for any user-visible strings in the report — ne
 
 Editions version independently. CHANGELOG entries are tagged: `[Personal GUI]` `[Enterprise GUI]`
 
-Current versions: Enterprise GUI v5.8.1 · Personal GUI v1.11
+Current versions: Enterprise GUI v5.12 · Personal GUI v1.15 (tests: 123/123)
 
 ## What NOT to do
 
