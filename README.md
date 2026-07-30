@@ -1,29 +1,35 @@
 # ITMT — IT Maintenance & Troubleshooting Tool
 
-Windows GUI tool for daily IT support, maintenance, troubleshooting, and reporting.
-Two editions: **Personal** (full feature set) and **Enterprise** (curated, safe subset for
-Intune/Autopilot-managed devices). **Windows-only** as of v5.0 — the Linux bash CLIs were
-retired (see CHANGELOG).
+**One Windows console for the work a service desk actually does: diagnose, fix, and document — then hand the evidence to the next person.**
 
-## Front-ends
+A typical Windows support ticket means bouncing between fifteen native tools — Event Viewer, `dsregcmd`, Device Manager, `perfmon`, `manage-bde`, half a dozen `.exe`s — copying fragments into a ticket, and hoping the next tech can reconstruct what you saw. ITMT puts those reads behind consistent buttons, encodes the triage runbooks, and exports the whole picture as one HTML report or a handover ZIP.
 
-| File | Edition | Interface |
-|---|---|---|
-| `windows/itmt-personal-gui.ps1` | Personal | WPF GUI |
-| `windows/itmt-enterprise-gui.ps1` | Enterprise | WPF GUI |
+Built for managed fleets: **zero external dependencies** (WPF ships with .NET on every Windows 10/11 — nothing to install, nothing to deploy via Intune), read-only by default, confirmation gates on everything destructive, and a per-device action log so every change is on the record.
 
-On Windows both editions are WPF GUIs (the console TUIs were retired in favour of the GUIs).
-`windows/ITMT-Personal-GUI (Admin).bat` and `windows/ITMT-Enterprise-GUI (Admin).bat` launch them
-elevated (UAC prompt).
+| | |
+|---|---|
+| **Stack** | PowerShell 5.1 + WPF (XAML), no third-party packages |
+| **Editions** | Enterprise (curated, Intune-safe) · Personal (full home-user set) |
+| **Current** | Enterprise GUI v5.12 · Personal GUI v1.15 |
+| **Tests** | 123 assertions, dependency-free runner |
+| **Scale** | ~8,100 lines across 17 scripts |
+
+<!-- Screenshots: drop PNGs in docs/screenshots/ and uncomment.
+     Scrub first — the GUI displays serial, hostname, and enrollment data.
+     See docs/screenshots/README.md for what to capture and what to redact.
+
+![Dashboard](docs/screenshots/dashboard.png)
+![Live Monitor](docs/screenshots/monitor.png)
+-->
 
 ## Download
 
 Ready-to-run zips are on the [Releases page](https://github.com/raven207-ui/ITMT/releases):
 `ITMT-Personal-<ver>.zip` and `ITMT-Enterprise-<ver>.zip`. Each is self-contained (GUI script +
-shared lib + elevated launcher) — unzip anywhere and double-click the `(Admin).bat`, or run the
+shared modules + elevated launcher) — unzip anywhere and double-click the `(Admin).bat`, or run the
 `.ps1` directly. Rebuild the zips locally with `.\build\package.ps1`.
 
-## Quick start (Windows)
+## Quick start
 
 ```powershell
 # Personal GUI
@@ -38,106 +44,127 @@ The **Personal** GUI runs as a standard user and has a **Run as Admin** button i
 elevation-only actions (SFC, DISM, Winsock/TCP-IP reset, Windows Update cache clear, failed-login
 events, the powercfg battery-report fallback).
 
-## Design notes
+Run the test suite with `.\tests\run-tests.ps1` — no framework required.
 
-- **Zero external dependencies on Enterprise** — the GUI uses WPF (`PresentationFramework`), which ships with
-  .NET on every Windows 10/11 machine. Nothing to deploy via Intune. (Personal's speed test needs Node.js/fast-cli.)
-- **Enterprise targets Autopilot/Intune-managed laptops** — no policy changes, no browser-cache cleanup, no
-  startup-program management or power-plan switching (all managed centrally). Startup management was
-  removed from Enterprise in v5.0; it remains in Personal.
-- The Windows GUIs need a desktop session (WPF) — they do not run over SSH / Server Core.
-- Generated reports are written to the **Desktop**, never the repo.
+## Two editions
 
-## Editions at a glance
+- **Enterprise** — curated safe subset for Autopilot/Intune-managed devices. No policy-owned
+  features (browser caches, startup programs, power plans are all managed centrally), confirmation
+  gates on every destructive op, administrator-only.
+- **Personal** — everything: full network diagnostics, battery capacity, startup programs, power
+  plans, process management, log export, disk cleanup including browser caches, Wi-Fi passwords,
+  speed test, plus a guarded set of home-user repair tools (permissions repair, profile backup,
+  free-space wipe) behind validated safety checks.
 
-- **Personal** — everything: full network diagnostics, system health (battery capacity, startup programs, power
-  plans, env vars), process management (kill by PID, CSV export), log export/clear, disk cleanup incl. browser
-  caches, speed test.
-- **Enterprise** — safe curated subset with confirmation gates on destructive ops; produces an HTML
-  system-snapshot report and ticket-ready summary.
+## Engineering notes
 
-See the full three-way feature comparison in the project note (`Obsidian Vault/Projects/ITMT.md`).
+What the codebase is actually trying to prove:
 
----
+- **Zero external dependencies.** No `Install-Module`, no PSGallery, no npm — only inbox Windows
+  (PowerShell cmdlets, WMI/CIM, in-box .NET, native exes). Nothing to vet, nothing to deploy.
+- **The UI never freezes.** Long operations (SFC, DISM, ping, traceroute) stream from background
+  runspaces; object-returning reads route through a shared `Invoke-AsyncRead`. The Handover Bundle
+  builds fully off-thread despite taking 15–25 seconds.
+- **One source of truth per concern.** Status colours come from a single unit-tested palette shared
+  by both editions; the Dashboard's manual refresh and its background poll share one renderer so
+  they cannot drift; the collector and the GUI call the *same* bundle builder rather than two
+  near-copies.
+- **A pure renderer.** `itmt-lib.ps1` takes one hashtable and produces HTML — no live queries, no
+  GUI code — which is what makes the 123-assertion test suite possible without a framework or a
+  desktop session.
+- **Live Monitor.** Rolling 60-second sparklines for CPU, RAM, disk queue and network, drawn as
+  plain WPF `Polyline` — no charting library. One long-lived sampler runspace, active only while
+  the page is visible.
 
-## Enterprise edition — analyst reference
+## Features by tab (Enterprise)
 
-`windows/itmt-enterprise-gui.ps1` — a WPF diagnostics console for service desk / onsite techs on
-Intune-managed devices. **Zero external dependencies**: only inbox Windows (PowerShell cmdlets,
-WMI/CIM, in-box .NET, native exes). Nothing to install; deploy the scripts + launcher via Intune.
-
-> **Administrator-only (v5.2).** The Enterprise GUI is an IT/technician tool: it **requires elevation
-> and self-elevates at launch** (UAC). It will not run in a standard-user session — if the user
-> cancels UAC or policy blocks elevation, it refuses to start. There is no read-only mode. Scope the
-> Intune assignment to your IT/technician group. (Personal stays dual-mode.)
-
-### Features by tab
-- **Dashboard** — host, model, OS, CPU, RAM, disk C:, battery health, uptime, admin state.
-- **Network** — ping (count / continuous `-t` / Stop), traceroute, DNS lookup, adapters, flush DNS,
-  Reliability Monitor (`perfmon /rel`), clear output.
+- **Dashboard** — host, model, OS, CPU, RAM, disk C:, battery health, uptime, admin state; tiles
+  auto-refresh in the background with a visible heartbeat.
+- **Live Monitor** — 60-second CPU / RAM / disk-queue / network sparklines, one sample per second.
+- **Network** — ping (count / continuous / stop), traceroute, DNS lookup, adapters, flush DNS,
+  Reliability Monitor.
 - **System Health** — battery + capacity, hardware, GPU, disk health (SMART), problem devices,
-  crash history, top processes, installed software; live row filter; full-text hover tooltips.
+  crash history, top processes, installed software; live row filter.
+- **Triage** — boot performance, memory pressure, software timeline, error rollup, bugcheck
+  analysis, network configuration.
 - **Device & Compliance** — Entra/AD join (`dsregcmd`), BitLocker, Windows Update status, pending reboot.
 - **Services** — filterable list; start / stop / restart (confirmation).
 - **Printers** — list + default, spooler status, print queue, test page, restart spooler, clear jobs.
-- **Logs & Events** — System/App errors, warnings, failed logins, BSOD/critical, app crashes; filter.
+- **Logs & Events** — System/App errors, warnings, failed logins, BSOD/critical, app crashes.
 - **System Repair** — SFC, DISM (Check/Scan/Restore), reset TCP/IP, reset Winsock, license status.
-- **Disk Cleanup** — size preview + clean (temp / WU cache / thumbnails / prefetch / recycle) + cleanmgr.
-- **Optimize** — slowness triage, quick optimize. (Startup *management* was removed in v5.0 — policy-owned on managed devices; the read-only startup count stays in triage.)
-- **Report** — ticket # + notes, Collect Full Diagnostics (off-thread since v5.1), **Generate HTML Report**, **Export
-  Handover Bundle (ZIP)**, Copy Summary, Baseline/Compare, **Open Action Log**.
+- **Disk Cleanup** — size preview + clean (temp / WU cache / thumbnails / prefetch / recycle).
+- **Optimize** — slowness triage, quick optimize, scheduled-task autoruns, disk analysis.
+- **Report** — ticket # + notes, Collect Full Diagnostics, Generate HTML Report, **Export Handover
+  Bundle (ZIP)**, Copy Summary, Baseline/Compare, Open Action Log.
+
+### The handover bundle
+
+The feature the rest exists to serve: one ZIP containing the HTML report, native captures
+(`dsregcmd`, `gpresult`), the six triage reads, and the action log — everything the next tech needs
+to understand the device before connecting to it. A headless collector (`windows/itmt-collect.ps1`)
+produces the same bundle with no GUI, so a non-technical user can generate it from a desktop
+shortcut, a tray icon, or a scheduled task that fires weekly and after every crash.
 
 ### Action log
-Every state-changing action is appended to **`%LOCALAPPDATA%\ITMT\itmt-actions.log`**
-(timestamp · user · elevation · action). Hover the status bar to see the path, or use **Report →
-Open Action Log**. The log is included in the Handover Bundle for ticket documentation.
 
-### Elevation
-The Enterprise GUI **always runs elevated** — it self-elevates at launch (UAC) and refuses to run in
-a standard-user session (v5.2). So every action is available once the window opens; there is no
-standard-user/degraded mode to reason about. Launch via `ITMT-Enterprise-GUI (Admin).bat` or run the
-`.ps1` directly (it triggers the UAC prompt itself). The dashboard and action log still record the
-elevation state for the record (always Administrator).
+Every state-changing action is appended to `%LOCALAPPDATA%\ITMT\itmt-actions.log`
+(timestamp · user · elevation · action) and included in the handover bundle.
 
-### Policy & Constrained Language Mode (important)
+## Deployment (Enterprise)
+
+### Constrained Language Mode — read this first
+
 The GUI is a PowerShell-hosted **WPF** app, so it **requires Full Language Mode**. On a device where
-**WDAC/AppLocker** forces PowerShell into **Constrained Language Mode**, the window will not open
-(CLM blocks the `New-Object`/`XamlReader` construction any WPF app needs — this is not fixable in code).
-Also assume a **restricted execution policy**.
+**WDAC/AppLocker** forces PowerShell into **Constrained Language Mode**, the window will not open —
+CLM blocks the `New-Object`/`XamlReader` construction any WPF app needs. This is not fixable in code.
 
-**Deploy so it runs in FLM:**
-1. **Authenticode-sign** all scripts with your code-signing cert (`tools/sign.ps1`) and push that cert
-   as a **Trusted Publisher** — a trusted-signed script runs in Full Language Mode even under WDAC.
-2. Set execution policy to `AllSigned` (or `RemoteSigned`) via Intune, matching your signing posture.
-3. There is **no inline C# (`Add-Type -TypeDefinition`)** anywhere, so nothing else trips CLM.
+To deploy so it runs in FLM:
 
-### Intune deployment
-- Package the Enterprise zip (`build/package.ps1 -Edition Enterprise`) — GUI script + `itmt-lib.ps1`
-  + launcher; nothing to install.
-- Sign first (above). Deliver as a **Win32 app** or platform script; run in the user context (the tool
-  is standard-user by design and self-elevates on demand).
-- No network egress required at runtime (except `DISM /RestoreHealth`, which pulls repair payload from
-  Windows Update / the side-by-side store — expected, not a bundled dependency).
+1. **Authenticode-sign** all scripts (`tools/sign.ps1`) and push that cert as a **Trusted
+   Publisher** — a trusted-signed script runs in Full Language Mode even under WDAC.
+2. Set execution policy to `AllSigned` (or `RemoteSigned`) via Intune.
+3. There is **no inline C#** (`Add-Type -TypeDefinition`) anywhere, so nothing else trips CLM.
 
-### Source layout (v4.7 — modular)
-The Enterprise GUI is split into dot-sourced modules (all must ship together — the
-package/signing tooling handles this):
+The full signing chain is documented and verified end-to-end in [DEPLOYMENT.md](DEPLOYMENT.md).
+
+### Intune
+
+Package with `build/package.ps1 -Edition Enterprise`, sign, and deliver as a Win32 app or platform
+script. No network egress at runtime, except `DISM /RestoreHealth` pulling repair payload from
+Windows Update — expected, not a bundled dependency.
+
+## Repo layout
+
+```
+windows/     both GUIs, the shared renderer + triage libs, the headless collector and tray
+tools/       signing, packaging preview, remote collect, scheduled collect, desktop button
+build/       per-edition self-contained zip builder
+tests/       dependency-free renderer test runner (123 assertions)
+```
+
+The Enterprise GUI is split into dot-sourced modules that must ship together (the packaging and
+signing tooling handles this):
 
 | File | Role |
 |---|---|
 | `itmt-enterprise-gui.ps1` | entry: bootstrap, theme/UI/async core, window build, startup |
 | `itmt-ent-data.ps1` | data gathering (WMI/CIM/registry/native reads; no UI) |
-| `itmt-ent-xaml.ps1` | the WPF window definition (`$xaml`) |
-| `itmt-ent-handlers.ps1` | event wiring + tab-local helpers (loaded after the window) |
-| `itmt-lib.ps1` | shared pure renderers + helpers (also used by `tests/run-tests.ps1`) |
+| `itmt-ent-xaml.ps1` | the WPF window definition |
+| `itmt-ent-handlers.ps1` | event wiring + tab-local helpers |
+| `itmt-lib.ps1` | shared pure renderers + palette (also drives the test suite) |
 
-To add a tool: put the read in `itmt-ent-data.ps1`, add the control to `itmt-ent-xaml.ps1`,
-wire it in `itmt-ent-handlers.ps1`.
+To add a tool: put the read in `itmt-ent-data.ps1`, add the control to `itmt-ent-xaml.ps1`, wire it
+in `itmt-ent-handlers.ps1`.
 
-### Known limitations
-- Several object-returning reads still run on the UI thread (battery fallback, printers, Collect,
-  calc-sizes) and can briefly pause the window; async streaming is used for ping/SFC/DISM. A full
-  off-thread refactor is planned (see `AUDIT.md`, Iter 5).
-- Legacy `Get-WmiObject` (battery) and `Get-EventLog` (some log presets) are used — inbox and fine on
-  Windows PowerShell 5.1, but absent in PowerShell 7.
-- No speed test (would require an external dependency — intentionally excluded).
+## Known limitations
+
+- The GUIs need a desktop session — they do not run over SSH or on Server Core. The collector and
+  the remote/scheduled tools are the headless path.
+- Legacy `Get-WmiObject` (battery) and `Get-EventLog` (some log presets) are used — inbox and fine
+  on Windows PowerShell 5.1, but absent in PowerShell 7.
+- No speed test in Enterprise (would require an external dependency — intentionally excluded).
+- Generated reports and audit logs are written to the **Desktop**, never the repo.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
