@@ -4,7 +4,7 @@
 #
 # It does NOT change anything (read-only checks). Safe to run.
 
-$out  = "$env:USERPROFILE\Desktop\ITMT_AdminTest_$(Get-Date -Format 'yyyyMMdd_HHmmss').txt"
+$out  = "$([Environment]::GetFolderPath('Desktop'))\ITMT_AdminTest_$(Get-Date -Format 'yyyyMMdd_HHmmss').txt"
 $L    = [System.Collections.Generic.List[string]]::new()
 function W($s){ $L.Add($s); Write-Host $s }
 

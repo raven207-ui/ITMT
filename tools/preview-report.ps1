@@ -43,7 +43,7 @@ $sample = @{
 }
 
 $html = New-ItmtHtmlReport $sample
-$path = "$env:USERPROFILE\Desktop\ITMT_Report_PREVIEW.html"
+$path = "$([Environment]::GetFolderPath('Desktop'))\ITMT_Report_PREVIEW.html"
 $html | Set-Content -Path $path -Encoding UTF8
 Write-Host "Preview written: $path"
 Start-Process $path
