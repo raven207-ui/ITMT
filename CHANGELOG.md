@@ -6,6 +6,69 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Enterprise GUI v5.13 / Personal GUI v1.16] - 2026-12-21  (drift fixes, path-guard hardening, real Desktop, CI)
+
+### Security
+- `[Personal GUI]` **The CAREFUL-row path guards could be walked around.**
+  `Test-OwnershipTarget` / `Test-BackupDestination` only checked the first path
+  segment of the raw text, but Windows normalizes the path before
+  takeown/icacls/robocopy see it: `C:\Users\..\Windows` reset ACLs on
+  `C:\Windows`, and `D:\Backup\..` made a drive root the `/MIR` destination
+  (deleting everything else on it). Both now go through `_Test-SafePathShape`:
+  no empty, `.` or `..` segments, no trailing dot/space, no 8.3 aliases, no `$`
+  or backtick. Also refused: the bare `Users` root, `System Volume Information`,
+  `Recovery`, `Boot`, `$Recycle.Bin`.
+- `[Personal GUI]` **No PowerShell expansion of typed paths.** Fix Permissions and
+  Backup Profile embedded the path in a double-quoted command string, so a typed
+  `$(...)` ran in the job runspace. Paths now go in as single-quoted literals,
+  with the trailing `\` trimmed (PS 5.1 would otherwise pass `"D:\my dir\"` with
+  an escaped closing quote).
+- `[Enterprise GUI]` `[Personal GUI]` `Test-NetTarget` refuses a leading `-`, so a
+  "target" like `-t` can't become a ping/tracert option.
+
+### Fixed
+- `[Personal GUI]` **Pending reboot missed a computer rename.** `Get-PendingReboot`
+  now compares `ActiveComputerName` vs `ComputerName`, as Enterprise has done
+  for a while - the copies had drifted.
+- `[Personal GUI]` **Broken WMI no longer takes down the Dashboard/report.**
+  `Get-SystemSummary` gets Enterprise's per-read guards (each CIM class degrades
+  to "unavailable"; no divide-by-zero on RAM %).
+- `[Enterprise GUI]` `[Personal GUI]` **Output lands on the Desktop the user
+  actually sees.** Every report/bundle/triage/CAB/battery path used a hard-coded
+  `"$env:USERPROFILE\Desktop"`, which misses OneDrive Known Folder Move and folder
+  redirection (common on Intune devices). New `Get-ItmtDesktop` in `itmt-lib.ps1`
+  resolves the shell Desktop with a profile-path fallback. The collector
+  (`collector-1.4`), the bundle builder and the tools follow it, so the tray's
+  "Open Desktop folder" and the collector now agree.
+
+### Changed
+- `[Enterprise GUI]` `[Personal GUI]` Logs presets 0-2 (System/Application errors,
+  System warnings) read via `Get-WinEvent` instead of the deprecated
+  `Get-EventLog`. Same grid columns; an empty log now shows "0 entries" instead
+  of erroring.
+
+### Added
+- `tests/check-static.ps1` - parses every script, enforces ASCII-only source, and
+  fails when a function shared by both editions drifts (comments ignored;
+  intentional differences live in `$KnownDiffs` with a reason).
+- `.github/workflows/ci.yml` - Windows PowerShell 5.1 CI: renderer tests, static
+  checks, both packages (zip integrity gate), PSScriptAnalyzer (report-only).
+- `tests/smoke-windows.ps1` (CI) - on a real Windows host: both editions' XAML
+  loads through WPF and every `& $ctl "name"` lookup resolves, the live reads run,
+  and the headless collector produces a complete bundle (report, summary,
+  dsregcmd, ipconfig, triage).
+- `tests/check-static.ps1` also fails on a hard-coded profile Desktop path.
+- `tests/run-tests.ps1`: 123 -> 140 assertions (`Get-ItmtDesktop`, the traversal /
+  8.3 / trailing-dot / `$(` path cases, leading-dash net target).
+
+### Verified
+- **Not yet executed on Windows** - authored without a PowerShell host. Checked
+  offline instead: drift logic (22 shared functions in sync, 4 known
+  differences), the hardened validators re-implemented and run against all 37
+  old + new cases, both XAML blocks extract and are well-formed, every `$ctl`
+  name exists in its XAML, brace balance unchanged. The first CI run on
+  `windows-latest` is the real verification.
+
 ## [Personal GUI v1.15] - 2026-07-23  (Personal pack part 2: the guarded trio)
 
 ### Added

@@ -1,0 +1,55 @@
+# ITMT CI - runs on the real target: Windows PowerShell 5.1 on a Windows runner.
+# CI-only tooling (PSScriptAnalyzer) is installed here and never ships - the
+# zero-dependency rule applies to the product, not to the pipeline.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Renderer tests
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-tests.ps1
+
+      - name: Static checks (parse, ASCII-only, edition drift)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\check-static.ps1
+
+      # Real-Windows checks the pure runner can't do: both XAMLs load in WPF and every
+      # referenced control resolves, live reads don't throw, and the headless collector
+      # produces a complete bundle. -STA because WPF requires it.
+      - name: Windows smoke test (XAML, live reads, collector end-to-end)
+        shell: powershell
+        run: powershell -STA -NoProfile -ExecutionPolicy Bypass -File tests\smoke-windows.ps1
+
+      - name: Package both editions (runs the zip integrity gate)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File build\package.ps1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: itmt-packages
+          path: dist/*.zip
+          retention-days: 14
+
+      # Report-only until the existing baseline is triaged: flip continue-on-error
+      # to false once Error-severity findings are at zero.
+      - name: PSScriptAnalyzer (errors only, report-only for now)
+        shell: powershell
+        continue-on-error: true
+        run: |
+          Install-Module PSScriptAnalyzer -Scope CurrentUser -Force -SkipPublisherCheck
+          # -Path takes ONE path, so analyze each folder and concatenate.
+          $r = @(foreach ($d in 'windows','tools','build','tests') { Invoke-ScriptAnalyzer -Path $d -Recurse -Severity Error })
+          $r | Format-Table RuleName, ScriptName, Line, Message -AutoSize -Wrap | Out-String -Width 220 | Write-Host
+          if ($r.Count) { Write-Host "::warning::PSScriptAnalyzer: $($r.Count) error-severity finding(s)"; exit 1 }

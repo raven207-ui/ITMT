@@ -32,7 +32,10 @@ tools/
 build/
   package.ps1                Per-edition self-contained zip builder (bundles the ent-* modules)
 tests/
-  run-tests.ps1              Dependency-free renderer test runner (123 assertions)
+  run-tests.ps1              Dependency-free renderer test runner (140 assertions)
+  check-static.ps1           Parse + ASCII-only + no hard-coded Desktop + edition-drift check (shared Personal/Enterprise functions must match)
+  smoke-windows.ps1          Real-Windows smoke (CI): both XAMLs load + every $ctl name resolves, live reads, collector end-to-end
+.github/workflows/ci.yml     Windows PowerShell 5.1 CI: tests, static checks, smoke test, package build, PSScriptAnalyzer (report-only)
 ```
 
 `presentation/` (the offline reveal.js value deck) exists on disk but is **gitignored and
@@ -41,6 +44,8 @@ never published** — it is a local-only pitch artifact.
 Windows-only (WPF GUIs); the console TUIs and the Linux bash CLIs were both retired. The **GUIs** require a desktop session — no headless mode. The collector (`itmt-collect.ps1`) and the remote/scheduled tools are headless by design and are the only path for SYSTEM, remoting and Server Core scenarios.
 
 Generated reports (`ITMT_Report_*.html`) and audit logs are written to the **Desktop** — never to the repo.
+Resolve it with `Get-ItmtDesktop` (itmt-lib.ps1), **never** `"$env:USERPROFILE\Desktop"` — the shell
+Desktop follows OneDrive Known Folder Move / folder redirection, the hard-coded path does not.
 
 ## Critical constraints — read before changing anything
 
@@ -154,15 +159,19 @@ Use `_enc` from `itmt-lib.ps1` for any user-visible strings in the report — ne
 
 Editions version independently. CHANGELOG entries are tagged: `[Personal GUI]` `[Enterprise GUI]`
 
-Current versions: Enterprise GUI v5.12 · Personal GUI v1.15 (tests: 123/123)
+Current versions: Enterprise GUI v5.13 · Personal GUI v1.16 (tests: 140 assertions + static checks + Windows smoke in CI)
 
 ## What NOT to do
 
 - Don't add external dependencies to Enterprise (anything requiring `Install-Module`, `npm`, `pip`, etc.)
-- Don't write output files to the repo — Desktop only
+- Don't write output files to the repo — Desktop only (via `Get-ItmtDesktop`)
+- Don't fix a function that exists in both `itmt-personal-gui.ps1` and `itmt-ent-data.ps1` in only one
+  of them — `tests/check-static.ps1` fails on drift; intentional differences go in its `$KnownDiffs` with a reason
 - Don't add policy-managed features to Enterprise (browser caches, startup programs, power plans)
 - Don't run live queries inside `itmt-lib.ps1`
 - Don't block the WPF UI thread — always use background runspaces for anything that takes >1 second
 - Don't skip confirmation dialogs on destructive ops in Enterprise
-- Don't use `Invoke-Expression` or string-interpolated commands with user input
+- Don't use `Invoke-Expression` or string-interpolated commands with user input. Where a validated path
+  must go into an `Invoke-LongOp` command string, embed it as a **single-quoted** literal (validators
+  refuse `'`, `$` and backtick) with the trailing `\` trimmed (PS 5.1 native-arg quoting)
 - Don't re-add the Linux CLIs or the console TUIs — ITMT is Windows-GUI-only as of v5.0
