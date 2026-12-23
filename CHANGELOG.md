@@ -57,7 +57,10 @@ Because the editions version independently, entries are tagged with the affected
   loads through WPF and every `& $ctl "name"` lookup resolves, the live reads run,
   and the headless collector produces a complete bundle (report, summary,
   dsregcmd, ipconfig, triage).
-- `tests/check-static.ps1` also fails on a hard-coded profile Desktop path.
+- `tests/check-static.ps1` also fails on a hard-coded profile Desktop path. Scoped to shipped code
+  (`windows\`, `tools\`, `build\`) after the first CI run failed on the test that
+  deliberately asserts `Get-ItmtDesktop`'s fallback path. CI uses `actions/checkout@v5`
+  (v4 runs on the deprecated Node 20).
 - `tests/run-tests.ps1`: 123 -> 140 assertions (`Get-ItmtDesktop`, the traversal /
   8.3 / trailing-dot / `$(` path cases, leading-dash net target).
 

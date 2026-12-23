@@ -44,7 +44,9 @@ foreach ($f in $scripts) {
 Write-Host "`nNo hard-coded Desktop path" -ForegroundColor Cyan
 $before = $script:fail
 $pattern = 'USERPROFILE[\\/]Desktop|USERPROFILE\s+[''"]Desktop'
-foreach ($f in ($scripts | Where-Object { $_.Extension -eq '.ps1' -and $_.Name -notin @('itmt-lib.ps1', 'check-static.ps1') })) {
+# Shipped code only (windows\, tools\, build\): tests may name the classic path on purpose,
+# e.g. run-tests.ps1 asserts Get-ItmtDesktop's fallback to it. itmt-lib.ps1 owns the fallback.
+foreach ($f in ($scripts | Where-Object { $_.Extension -eq '.ps1' -and $_.FullName -match '\\(windows|tools|build)\\' -and $_.Name -ne 'itmt-lib.ps1' })) {
     $hits = @(Select-String -Path $f.FullName -Pattern $pattern |
         Where-Object { $_.Line.Trim() -notmatch '^#' })
     if ($hits.Count) { foreach ($h in $hits) { Fail "$($f.Name):$($h.LineNumber) hard-coded Desktop - use Get-ItmtDesktop" } }
