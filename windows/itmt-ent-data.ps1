@@ -907,7 +907,7 @@ function Export-HandoverBundle {
         $Diag = $null,
         $CleanupStats = @(),
         [string]$LogFile = '',
-        [string]$OutDir  = "$env:USERPROFILE\Desktop",
+        [string]$OutDir  = '',           # '' = Get-ItmtDesktop (itmt-lib.ps1)
         [string]$Version = ''
     )
     Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue | Out-Null
@@ -942,6 +942,7 @@ function Export-HandoverBundle {
     try { (Get-FullTriageText) | Set-Content -Path (Join-Path $work 'triage.txt') -Encoding UTF8 } catch {}
     if ($LogFile -and (Test-Path $LogFile)) { Copy-Item $LogFile (Join-Path $work 'itmt-actions.log') -ErrorAction SilentlyContinue }
 
+    if (-not $OutDir) { $OutDir = Get-ItmtDesktop }
     if (-not (Test-Path $OutDir)) { New-Item -ItemType Directory -Path $OutDir -Force | Out-Null }
     $zip = Join-Path $OutDir "ITMT_Bundle_$stamp.zip"
     if (Test-Path $zip) { Remove-Item $zip -Force -ErrorAction SilentlyContinue }

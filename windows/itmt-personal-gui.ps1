@@ -14,7 +14,7 @@ Add-Type -AssemblyName Microsoft.VisualBasic | Out-Null
 . (Join-Path $PSScriptRoot "itmt-lib.ps1")
 . (Join-Path $PSScriptRoot "itmt-triage.ps1")
 
-$VERSION   = "1.15"
+$VERSION   = "1.16"
 $MODE      = "Personal GUI"
 
 # ------ theme state ------------------------------------------------------------
@@ -134,28 +134,37 @@ function Clear-BrowserCache ($which) {
 function Get-DownloadsSizeMB { Get-FolderSizeMB "$env:USERPROFILE\Downloads" }
 
 function Get-SystemSummary {
-    $cs   = Get-CimInstance Win32_ComputerSystem
-    $os   = Get-CimInstance Win32_OperatingSystem
-    $cpu  = Get-CimInstance Win32_Processor | Select-Object -First 1
-    $bios = Get-CimInstance Win32_BIOS
-    $totalRam = [math]::Round($os.TotalVisibleMemorySize / 1MB, 1)
-    $freeRam  = [math]::Round($os.FreePhysicalMemory / 1MB, 1)
-    $usedRam  = [math]::Round($totalRam - $freeRam, 1)
-    $ramPct   = [math]::Round(($usedRam / $totalRam) * 100, 0)
-    $uptime   = (Get-Date) - $os.LastBootUpTime
+    # Each CIM read is guarded so a broken WMI repository degrades to "unavailable"
+    # per field instead of throwing and taking down the dashboard / report
+    # (ported from itmt-ent-data.ps1 - keep the two in step).
+    $cs   = try { Get-CimInstance Win32_ComputerSystem -ErrorAction Stop } catch { $null }
+    $os   = try { Get-CimInstance Win32_OperatingSystem -ErrorAction Stop } catch { $null }
+    $cpu  = try { Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1 } catch { $null }
+    $bios = try { Get-CimInstance Win32_BIOS -ErrorAction Stop } catch { $null }
+    if ($os) {
+        $totalRam  = [math]::Round($os.TotalVisibleMemorySize / 1MB, 1)
+        $freeRam   = [math]::Round($os.FreePhysicalMemory / 1MB, 1)
+        $usedRam   = [math]::Round($totalRam - $freeRam, 1)
+        $ramPct    = if ($totalRam -gt 0) { [math]::Round(($usedRam / $totalRam) * 100, 0) } else { 0 }
+        $uptime    = (Get-Date) - $os.LastBootUpTime
+        $uptimeStr = "$($uptime.Days)d $($uptime.Hours)h $($uptime.Minutes)m"
+        $lastBoot  = $os.LastBootUpTime
+    } else {
+        $totalRam = 0; $usedRam = 0; $ramPct = 0; $uptimeStr = 'unavailable'; $lastBoot = $null
+    }
     [PSCustomObject]@{
-        Hostname  = $cs.Name
-        Model     = "$($cs.Manufacturer) $($cs.Model)"
-        OS        = "$($os.Caption) ($($os.Version))"
-        BIOS      = "$($bios.Manufacturer) v$($bios.SMBIOSBIOSVersion)"
-        Domain    = $cs.Domain
-        CPU       = $cpu.Name
-        Cores     = "$($cpu.NumberOfCores)C / $($cpu.NumberOfLogicalProcessors)T"
+        Hostname  = if ($cs)   { $cs.Name } else { $env:COMPUTERNAME }
+        Model     = if ($cs)   { "$($cs.Manufacturer) $($cs.Model)" } else { 'unavailable' }
+        OS        = if ($os)   { "$($os.Caption) ($($os.Version))" } else { 'unavailable' }
+        BIOS      = if ($bios) { "$($bios.Manufacturer) v$($bios.SMBIOSBIOSVersion)" } else { 'unavailable' }
+        Domain    = if ($cs)   { $cs.Domain } else { 'unavailable' }
+        CPU       = if ($cpu)  { $cpu.Name } else { 'unavailable' }
+        Cores     = if ($cpu)  { "$($cpu.NumberOfCores)C / $($cpu.NumberOfLogicalProcessors)T" } else { 'n/a' }
         RamTotal  = $totalRam
         RamUsed   = $usedRam
         RamPct    = $ramPct
-        Uptime    = "$($uptime.Days)d $($uptime.Hours)h $($uptime.Minutes)m"
-        LastBoot  = $os.LastBootUpTime
+        Uptime    = $uptimeStr
+        LastBoot  = $lastBoot
         User      = $env:USERNAME
         IsAdmin   = (Test-IsAdmin)
     }
@@ -216,6 +225,9 @@ function Get-PendingReboot {
     if (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') { $reasons += 'Windows Update' }
     $sm = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -ErrorAction SilentlyContinue
     if ($sm.PendingFileRenameOperations) { $reasons += 'Pending file-rename operations' }
+    $cn1 = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\ComputerName\ActiveComputerName' -ErrorAction SilentlyContinue).ComputerName
+    $cn2 = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\ComputerName\ComputerName' -ErrorAction SilentlyContinue).ComputerName
+    if ($cn1 -and $cn2 -and $cn1 -ne $cn2) { $reasons += 'Pending computer rename' }
     [PSCustomObject]@{ Pending = ($reasons.Count -gt 0); Reasons = $reasons }
 }
 
@@ -1721,7 +1733,7 @@ function Run-Triage ($fn, $label, $btn) {
 (& $ctl "btnSaveTriage").Add_Click({
     $t = (& $ctl "triageOut").Text
     if ([string]::IsNullOrWhiteSpace($t)) { Set-Status "Run a triage check first - nothing to save"; return }
-    $f = "$env:USERPROFILE\Desktop\ITMT_Triage_$($env:COMPUTERNAME)_$(Get-Date -Format 'yyyyMMdd_HHmmss').txt"
+    $f = "$(Get-ItmtDesktop)\ITMT_Triage_$($env:COMPUTERNAME)_$(Get-Date -Format 'yyyyMMdd_HHmmss').txt"
     Set-Content -Path $f -Value $t -Encoding UTF8
     Start-Process notepad.exe $f
     Set-Status "Triage saved to $f"
@@ -1795,7 +1807,7 @@ function Run-Triage ($fn, $label, $btn) {
 (& $ctl "btnWifiReport").Add_Click({
     # netsh writes wlan-report-latest.html to ProgramData; copy it to the Desktop
     # (timestamped) and open it. Needs admin - unelevated, netsh prints its own error.
-    $dest = "$env:USERPROFILE\Desktop\wlan-report_$(Get-Date -Format 'yyyyMMdd_HHmmss').html"
+    $dest = "$(Get-ItmtDesktop)\wlan-report_$(Get-Date -Format 'yyyyMMdd_HHmmss').html"
     Invoke-LongOp -Command "netsh wlan show wlanreport; `$src = 'C:\ProgramData\Microsoft\Windows\WlanReport\wlan-report-latest.html'; if (Test-Path `$src) { Copy-Item `$src `"$dest`" -Force; 'Report copied to: $dest'; Start-Process `"$dest`" } else { 'wlan-report-latest.html not found - see the netsh output above (needs admin, or no WLAN adapter).' }" -OutBox (& $ctl "netOut") -Label "Wi-Fi report"
 })
 (& $ctl "btnMapped").Add_Click({
@@ -2074,7 +2086,7 @@ $rows = foreach ($p in Get-Process) {
 (& $ctl "btnBatReport").Add_Click({
     if (-not (Get-BatteryInfo)) { Show-HealthText "No battery detected (desktop or VM) - report skipped."; return }
     Set-Status "Generating battery report..."
-    $f = "$env:USERPROFILE\Desktop\ITMT_BatteryReport_$(Get-Date -Format 'yyyyMMdd_HHmmss').html"
+    $f = "$(Get-ItmtDesktop)\ITMT_BatteryReport_$(Get-Date -Format 'yyyyMMdd_HHmmss').html"
     $out = (powercfg /batteryreport /output "$f" 2>&1 | Out-String).Trim()
     if (Test-Path $f) { Start-Process $f; Show-HealthText "Battery report saved and opened:`r`n$f`r`n`r`n$out" }
     else { Show-HealthText "powercfg /batteryreport failed:`r`n$out" }
@@ -2090,13 +2102,13 @@ $rows = foreach ($p in Get-Process) {
 })
 (& $ctl "btnEnergyReport").Add_Click({
     Set-Status "Running energy trace (~70 s)..."
-    $f = "$env:USERPROFILE\Desktop\ITMT_EnergyReport_$(Get-Date -Format 'yyyyMMdd_HHmmss').html"
+    $f = "$(Get-ItmtDesktop)\ITMT_EnergyReport_$(Get-Date -Format 'yyyyMMdd_HHmmss').html"
     Invoke-LongOp -Command "powercfg /energy /output `"$f`" /duration 60; if (Test-Path `"$f`") { Start-Process `"$f`"; 'Energy report saved and opened:`r`n$f' } else { 'powercfg /energy produced no file - needs an elevated session.' }" `
         -OutBox (& $ctl "healthOut") -Label 'Energy report (powercfg /energy)'
 })
 (& $ctl "btnSleepStudy").Add_Click({
     Set-Status "Generating sleep study..."
-    $f = "$env:USERPROFILE\Desktop\ITMT_SleepStudy_$(Get-Date -Format 'yyyyMMdd_HHmmss').html"
+    $f = "$(Get-ItmtDesktop)\ITMT_SleepStudy_$(Get-Date -Format 'yyyyMMdd_HHmmss').html"
     Invoke-LongOp -Command "powercfg /sleepstudy /output `"$f`"; if (Test-Path `"$f`") { Start-Process `"$f`"; 'Sleep study saved and opened:`r`n$f' } else { 'powercfg /sleepstudy produced no file - needs admin, and only Modern Standby laptops have data.' }" `
         -OutBox (& $ctl "healthOut") -Label 'Sleep study (powercfg /sleepstudy)'
 })
@@ -2252,9 +2264,9 @@ function Apply-LogFilter {
     $idx = (& $ctl "logType").SelectedIndex
     Set-Status "Loading logs..."
     $data = switch ($idx) {
-        0 { Get-EventLog -LogName System -EntryType Error -Newest 50 | Select-Object TimeGenerated, Source, EventID, @{N='Message';E={($_.Message -replace '\s+',' ').Trim()}}, @{N='_Full';E={$_.Message}} }
-        1 { Get-EventLog -LogName Application -EntryType Error -Newest 50 | Select-Object TimeGenerated, Source, EventID, @{N='Message';E={($_.Message -replace '\s+',' ').Trim()}}, @{N='_Full';E={$_.Message}} }
-        2 { Get-EventLog -LogName System -EntryType Warning -Newest 30 | Select-Object TimeGenerated, Source, EventID, @{N='Message';E={($_.Message -replace '\s+',' ').Trim()}}, @{N='_Full';E={$_.Message}} }
+        0 { Get-WinEvent -FilterHashtable @{LogName='System'; Level=1,2} -MaxEvents 50 -ErrorAction SilentlyContinue | Select-Object @{N='TimeGenerated';E={$_.TimeCreated}}, @{N='Source';E={$_.ProviderName}}, @{N='EventID';E={$_.Id}}, @{N='Message';E={($_.Message -replace '\s+',' ').Trim()}}, @{N='_Full';E={$_.Message}} }
+        1 { Get-WinEvent -FilterHashtable @{LogName='Application'; Level=1,2} -MaxEvents 50 -ErrorAction SilentlyContinue | Select-Object @{N='TimeGenerated';E={$_.TimeCreated}}, @{N='Source';E={$_.ProviderName}}, @{N='EventID';E={$_.Id}}, @{N='Message';E={($_.Message -replace '\s+',' ').Trim()}}, @{N='_Full';E={$_.Message}} }
+        2 { Get-WinEvent -FilterHashtable @{LogName='System'; Level=3} -MaxEvents 30 -ErrorAction SilentlyContinue | Select-Object @{N='TimeGenerated';E={$_.TimeCreated}}, @{N='Source';E={$_.ProviderName}}, @{N='EventID';E={$_.Id}}, @{N='Message';E={($_.Message -replace '\s+',' ').Trim()}}, @{N='_Full';E={$_.Message}} }
         3 { Get-WinEvent -FilterHashtable @{LogName="Security";Id=@(4624,4634)} -MaxEvents 100 -ErrorAction SilentlyContinue |
               Select-Object TimeCreated, @{N="Type";E={if($_.Id -eq 4624){"Logon"}else{"Logoff"}}}, @{N="Info";E={$m=($_.Message -replace '\s+',' ').Trim(); $m.Substring(0,[Math]::Min(160,$m.Length))}}, @{N='_Full';E={$_.Message}} }
         4 { Get-WinEvent -FilterHashtable @{LogName="System";Id=@(41,1001)} -MaxEvents 20 -ErrorAction SilentlyContinue |
@@ -2493,8 +2505,11 @@ function Test-Winget {
     if (-not (Test-Path -LiteralPath $p -PathType Container)) { [System.Windows.MessageBox]::Show("Folder not found:`r`n$p","Not found","OK","Warning") | Out-Null; return }
     if ([System.Windows.MessageBox]::Show("Take ownership and RESET permissions on:`r`n$p`r`n`r`nThis changes NTFS ACLs on every file underneath. Continue?","Fix Permissions - confirm","YesNo","Warning") -ne "Yes") { return }
     $o = & $ctl "optimizeOut"; $o.Text = "Fixing permissions on $p ...`r`n"
-    # takeown/icacls take the path as a single validated argument; no shell interpolation of free text.
-    Invoke-LongOp -Command "takeown /f `"$p`" /r /d y; icacls `"$p`" /reset /t /c" -OutBox $o -Label "Fix permissions"
+    # The path is embedded as a SINGLE-QUOTED literal: Test-OwnershipTarget refuses ' $ and
+    # backtick, so nothing in it can expand or break out of the quotes. Trailing '\' is
+    # trimmed - PS 5.1 would hand "C:\my dir\" to the exe with an escaped closing quote.
+    $q = $p.Trim().TrimEnd('\')
+    Invoke-LongOp -Command "takeown /f '$q' /r /d y; icacls '$q' /reset /t /c" -OutBox $o -Label "Fix permissions"
 })
 (& $ctl "btnProfileBackup").Add_Click({
     $src = $env:USERPROFILE
@@ -2506,7 +2521,11 @@ function Test-Winget {
     if ([System.Windows.MessageBox]::Show("Mirror your profile:`r`n  from  $src`r`n  to    $dest$warn`r`n`r`nContinue?","Backup Profile - confirm","YesNo","Warning") -ne "Yes") { return }
     $o = & $ctl "optimizeOut"; $o.Text = "Mirroring profile to $dest ...`r`n(this can take a while)`r`n"
     # /XJ skips junctions (avoids the AppData reparse-loop); /R:1 /W:1 keeps it from hanging on a locked file.
-    Invoke-LongOp -Command "robocopy `"$src`" `"$dest`" /MIR /XJ /R:1 /W:1 /NP" -OutBox $o -Label "Profile backup"
+    # Paths as SINGLE-QUOTED literals (the validator refuses ' $ and backtick in $dest; the
+    # profile path's quotes are doubled) and without a trailing '\' (PS 5.1 native quoting).
+    $qs = $src.TrimEnd('\') -replace "'", "''"
+    $qd = $dest.Trim().TrimEnd('\')
+    Invoke-LongOp -Command "robocopy '$qs' '$qd' /MIR /XJ /R:1 /W:1 /NP" -OutBox $o -Label "Profile backup"
 })
 (& $ctl "btnFreeWipe").Add_Click({
     $d = [Microsoft.VisualBasic.Interaction]::InputBox("Drive letter to wipe FREE space on (already-deleted files become unrecoverable).`r`nExisting files are NOT touched. Example: C","Wipe Free Space","$($env:SystemDrive.TrimEnd(':'))")
@@ -2553,7 +2572,7 @@ function Test-Winget {
 (& $ctl "btnGenReport").Add_Click({
     $D = Build-ReportData (& $ctl "txtNotes").Text
     $html = New-ItmtHtmlReport $D
-    $path = "$env:USERPROFILE\Desktop\ITMT_Report_$(Get-Date -Format 'yyyyMMdd_HHmmss').html"
+    $path = "$(Get-ItmtDesktop)\ITMT_Report_$(Get-Date -Format 'yyyyMMdd_HHmmss').html"
     $html | Set-Content -Path $path -Encoding UTF8
     $extra = if ($script:DIAG) { " (with full diagnostics)" } else { "" }
     (& $ctl "reportOut").Text = "Report saved$extra to:`r`n$path`r`n`r`nOpening in browser..."
@@ -2630,7 +2649,7 @@ function Test-Winget {
 (& $ctl "btnTopExport").Add_Click({
     $D = Build-ReportData (& $ctl "txtNotes").Text
     $html = New-ItmtHtmlReport $D
-    $path = "$env:USERPROFILE\Desktop\ITMT_Report_$(Get-Date -Format 'yyyyMMdd_HHmmss').html"
+    $path = "$(Get-ItmtDesktop)\ITMT_Report_$(Get-Date -Format 'yyyyMMdd_HHmmss').html"
     $html | Set-Content -Path $path -Encoding UTF8
     Start-Process $path
     Set-Status "Report exported to Desktop"

@@ -21,12 +21,12 @@
 param(
     [string]$Ticket = '',
     [string]$Notes  = 'Collected by the user via the one-click collector.',
-    [string]$OutDir = "$env:USERPROFILE\Desktop",
+    [string]$OutDir = '',     # '' = the real Desktop (Get-ItmtDesktop, resolved once the lib loads)
     [switch]$Open            # open Explorer with the zip selected when done
 )
 
 $ErrorActionPreference = 'Stop'
-$VERSION = 'collector-1.3'
+$VERSION = 'collector-1.4'
 
 try {
     . (Join-Path $PSScriptRoot 'itmt-lib.ps1')
@@ -36,6 +36,7 @@ try {
     Write-Host "ITMT collector: cannot load modules next to this script: $($_.Exception.Message)"
     exit 1
 }
+if (-not $OutDir) { $OutDir = Get-ItmtDesktop }
 
 try {
     Write-Host "ITMT collector: gathering diagnostics (this takes ~15-30 s)..."

@@ -40,7 +40,7 @@
 param(
     [string[]]$ComputerName = @(),
     [string]$ComputerList = '',            # text file: one hostname per line, # = comment
-    [string]$OutDir = "$env:USERPROFILE\Desktop",
+    [string]$OutDir = [Environment]::GetFolderPath('Desktop'),
     [ValidateRange(1,32)][int]$ThrottleLimit = 5,
     [string]$Ticket = '',
     [string]$Notes = 'Collected remotely by the service desk.',

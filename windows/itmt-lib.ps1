@@ -25,6 +25,20 @@ function _bar ($pct, $cls) {
     "<div class='bar'><span class='$cls' style='width:$pct%'></span></div>"
 }
 
+# ---- output location ------------------------------------------------------------
+# The ONE place generated files go. Not a data read (nothing here reaches a report):
+# [Environment]::GetFolderPath follows OneDrive Known Folder Move and folder
+# redirection - common on Intune devices - which a hard-coded
+# "$env:USERPROFILE\Desktop" misses (files landed in a folder the user never sees).
+# Falls back to the classic path when the shell has no Desktop (e.g. SYSTEM).
+function Get-ItmtDesktop {
+    $d = [Environment]::GetFolderPath('Desktop')
+    if ([string]::IsNullOrWhiteSpace($d) -or -not (Test-Path -LiteralPath $d)) {
+        $d = Join-Path $env:USERPROFILE 'Desktop'
+    }
+    $d
+}
+
 # ---- pure helpers (shared by the GUIs; unit-tested in tests/run-tests.ps1) ----
 
 # Threshold classifier: returns 'ok' | 'warn' | 'crit' for a metric value.
@@ -93,7 +107,9 @@ function Get-LevelColor ([string]$level) {
 function Test-NetTarget ($t) {
     if ([string]::IsNullOrWhiteSpace($t)) { return $false }
     $t = $t.Trim()
-    ($t.Length -le 253) -and ($t -match '^[A-Za-z0-9._:\-]+$')
+    # First char may not be '-': a target like "-t" or "-n" would be parsed as a
+    # ping/tracert OPTION, not a host (no real host name or IP starts with a dash).
+    ($t.Length -le 253) -and ($t -match '^[A-Za-z0-9._:][A-Za-z0-9._:\-]*$')
 }
 
 # v5.4: UNC path for the Share Test button - \\server\share[\folder...]. Conservative
@@ -139,6 +155,38 @@ function ConvertFrom-VssWriters ($text) {
 # v1.15 - guarded validators for the Personal "handle with care" trio. Pure and
 # unit-tested; the GUI refuses to build the command unless these pass.
 
+# v1.16 - shared shape check for the two path guards below. The first-segment
+# blocklist alone was bypassable because Windows NORMALIZES the path before
+# takeown/icacls/robocopy see it:
+#   C:\Users\..\Windows   -> C:\Windows      ('..' walks out of a harmless segment)
+#   D:\Backup\..           -> D:\             (drive root - /MIR there wipes the drive)
+#   C:\\Windows            -> C:\Windows      (empty segment)
+#   C:\Windows.  /  C:\Windows \x  -> C:\Windows (trailing dots/spaces are stripped)
+#   C:\PROGRA~1             -> C:\Program Files (8.3 short name)
+# So: every segment must be non-empty, not '.'/'..', must not end in '.' or ' ',
+# and must not look like an 8.3 alias. Also refuses '$' and backtick so a path can
+# never carry PowerShell expansion into the command string. Pure; no filesystem.
+function _Test-SafePathShape ($s) {
+    if ($s -notmatch '^[A-Za-z]:\\[^"''|&;<>%$`]*$') { return $false }
+    foreach ($seg in (($s -replace '^[A-Za-z]:\\', '') -split '\\')) {
+        if ($seg -eq '' -or $seg -eq '.' -or $seg -eq '..') { return $false }
+        if ($seg -match '[. ]$') { return $false }
+        if ($seg -match '~\d') { return $false }
+    }
+    $true
+}
+
+# True when a path (already through _Test-SafePathShape) sits in a tree that is never a
+# valid target for an ACL reset or a /MIR destination - a protected first segment
+# (case-insensitive via -contains) or the bare Users root. A function, not a
+# $script: variable, so it resolves the same in every runspace that dot-sources this.
+function _Test-BlockedRoot ($s) {
+    $segs = @(($s -replace '^[A-Za-z]:\\', '') -split '\\')
+    $blocked = @('Windows','Program Files','Program Files (x86)','ProgramData',
+        'System Volume Information','Recovery','Boot','$Recycle.Bin')
+    ($blocked -contains $segs[0]) -or ($segs.Count -eq 1 -and $segs[0] -eq 'Users')
+}
+
 # Permission fixer target (takeown /f + icacls /reset). Must be a non-empty local
 # path that is NOT a protected system location - resetting ACLs on C:\Windows, a
 # Program Files tree or a drive root can brick the OS. Charset excludes quotes and
@@ -147,12 +195,10 @@ function ConvertFrom-VssWriters ($text) {
 function Test-OwnershipTarget ($p) {
     if ([string]::IsNullOrWhiteSpace($p)) { return $false }
     $s = "$p".Trim().TrimEnd('\')
-    if ($s -notmatch '^[A-Za-z]:\\[^"''|&;<>%]*$') { return $false }   # local, drive-lettered, safe charset
     if ($s -match '^[A-Za-z]:$' -or $s -match '^[A-Za-z]:\\?$') { return $false }  # bare drive root
-    # Reject the protected system trees (case-insensitive, whole-segment).
-    $blocked = @('Windows','Program Files','Program Files (x86)','ProgramData')
-    $seg1 = ($s -replace '^[A-Za-z]:\\', '') -split '\\' | Select-Object -First 1
-    if ($blocked -contains $seg1) { return $false }
+    if (-not (_Test-SafePathShape $s)) { return $false }    # local, safe charset, no ..\8.3\trailing-dot tricks
+    # Reject the protected system trees and the Users root.
+    if (_Test-BlockedRoot $s) { return $false }
     # Must be deeper than a first-level system-ish folder but at least name something.
     ($s -match '^[A-Za-z]:\\.+')
 }
@@ -165,11 +211,9 @@ function Test-OwnershipTarget ($p) {
 function Test-BackupDestination ($dest, $source) {
     if ([string]::IsNullOrWhiteSpace($dest)) { return $false }
     $d = "$dest".Trim().TrimEnd('\')
-    if ($d -notmatch '^[A-Za-z]:\\[^"''|&;<>%]*$') { return $false }
     if ($d -match '^[A-Za-z]:\\?$') { return $false }               # drive root - MIR there is catastrophic
-    $blocked = @('Windows','Program Files','Program Files (x86)','ProgramData')
-    $seg1 = ($d -replace '^[A-Za-z]:\\', '') -split '\\' | Select-Object -First 1
-    if ($blocked -contains $seg1) { return $false }
+    if (-not (_Test-SafePathShape $d)) { return $false }    # no ..\8.3\trailing-dot route back to a root
+    if (_Test-BlockedRoot $d) { return $false }
     if ($source) {
         $s = "$source".Trim().TrimEnd('\')
         # dest == source, or dest inside source, or source inside dest -> all unsafe for /MIR.

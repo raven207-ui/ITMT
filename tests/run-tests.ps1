@@ -83,6 +83,8 @@ Assert (-not (Test-NetTarget "a; rm -rf /"))      "rejects a shell metachar payl
 Assert (-not (Test-NetTarget '8.8.8.8 -t'))       "rejects a target with an embedded space/flag"
 Assert (-not (Test-NetTarget "host`$(calc)"))     "rejects a subexpression payload"
 Assert (-not (Test-NetTarget ('a'*254)))          "rejects over-long input (>253)"
+Assert (-not (Test-NetTarget '-t'))               "rejects a leading dash (would be a ping option)"
+Assert (Test-NetTarget '::1')                     "accepts IPv6 loopback (leading colon)"
 
 Write-Host "`nConvertTo-PingCount (ping -n validation)" -ForegroundColor Cyan
 Assert ((ConvertTo-PingCount '')     -eq 4)    "empty defaults to 4"
@@ -108,6 +110,15 @@ Assert (-not (Test-OwnershipTarget 'C:\Program Files\App'))   "rejects under Pro
 Assert (-not (Test-OwnershipTarget 'C:\ProgramData\x'))       "rejects under ProgramData"
 Assert (-not (Test-OwnershipTarget '\\srv\share'))            "rejects a UNC path"
 Assert (-not (Test-OwnershipTarget 'D:\a"; del x'))           "rejects a quote/injection payload"
+Assert (-not (Test-OwnershipTarget 'C:\Users\..\Windows'))    "rejects .. traversal back to C:\Windows"
+Assert (-not (Test-OwnershipTarget 'C:\\Windows'))           "rejects an empty segment (C:\\Windows)"
+Assert (-not (Test-OwnershipTarget 'C:\Windows.'))           "rejects a trailing dot (Windows strips it)"
+Assert (-not (Test-OwnershipTarget 'C:\Windows \System32'))  "rejects a trailing space in a segment"
+Assert (-not (Test-OwnershipTarget 'C:\PROGRA~1\App'))       "rejects an 8.3 short name"
+Assert (-not (Test-OwnershipTarget 'C:\Users'))              "rejects the bare Users root"
+Assert (-not (Test-OwnershipTarget 'C:\System Volume Information')) "rejects System Volume Information"
+Assert (-not (Test-OwnershipTarget 'C:\x\$(calc)'))          "rejects a `$( subexpression payload"
+Assert (Test-OwnershipTarget 'D:\My Files\Old Stuff')       "accepts spaces inside segments"
 
 Write-Host "`nTest-BackupDestination (v1.15 - robocopy /MIR destination guard)" -ForegroundColor Cyan
 Assert (Test-BackupDestination 'E:\ProfileBackup' 'C:\Users\me') "accepts a separate drive folder"
@@ -119,6 +130,10 @@ Assert (-not (Test-BackupDestination 'C:\Users\me' 'C:\Users\me'))   "rejects de
 Assert (-not (Test-BackupDestination 'C:\Users\me\bk' 'C:\Users\me')) "rejects dest inside source"
 Assert (-not (Test-BackupDestination 'C:\Users' 'C:\Users\me'))       "rejects source inside dest"
 Assert (-not (Test-BackupDestination 'E:\a`| evil' 'C:\Users\me'))    "rejects an injection payload"
+Assert (-not (Test-BackupDestination 'D:\Backup\..' 'C:\Users\me'))   "rejects .. resolving to a drive root (MIR deletes!)"
+Assert (-not (Test-BackupDestination 'C:\Users\me\..\me\bk' 'C:\Users\me')) "rejects .. hiding a dest inside the source"
+Assert (-not (Test-BackupDestination 'D:\bk\$(calc)' 'C:\Users\me'))  "rejects a `$( subexpression payload"
+Assert (Test-BackupDestination 'C:\Users\other' 'C:\Users\me')       "accepts a sibling profile folder"
 
 Write-Host "`nConvertTo-WipeDrive (v1.15 - cipher /w drive)" -ForegroundColor Cyan
 Assert ((ConvertTo-WipeDrive 'C')     -eq 'C:\')  "bare letter normalizes"
@@ -215,6 +230,12 @@ Assert ((Get-PillColors 'warn')[1] -eq '#8F5E13') "light warn pill fg (darkened 
 Assert ((Get-PillColors 'mut')[1]  -eq '#5F6774') "light muted pill fg (darkened for WCAG 4.5:1)"
 Assert ((Get-LevelColor 'warn')    -eq '#A66E0A') "light warn bar fill (3:1 on light track)"
 Assert ((Get-LevelColor 'ok')      -eq '#1B7A56') "light ok bar fill (3:1 on light track)"
+
+Write-Host "`nGet-ItmtDesktop (output location)" -ForegroundColor Cyan
+$dt = Get-ItmtDesktop
+Assert (-not [string]::IsNullOrWhiteSpace($dt)) "resolves a non-empty Desktop path"
+$shell = [Environment]::GetFolderPath('Desktop')
+Assert ($(if ($shell -and (Test-Path -LiteralPath $shell)) { $dt -eq $shell } else { $dt -eq (Join-Path $env:USERPROFILE 'Desktop') })) "follows the shell Desktop (OneDrive KFM), else falls back to the profile path"
 
 # --- result -------------------------------------------------------------------
 Write-Host ""

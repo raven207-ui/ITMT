@@ -155,7 +155,7 @@ function Resolve-NetTarget {
     Write-ActionLog "Share test: $u"
 })
 (& $ctl "btnWifiReport").Add_Click({
-    $dest = "$env:USERPROFILE\Desktop\wlan-report_$(Get-Date -Format 'yyyyMMdd_HHmmss').html"
+    $dest = "$(Get-ItmtDesktop)\wlan-report_$(Get-Date -Format 'yyyyMMdd_HHmmss').html"
     Invoke-LongOp -Command "netsh wlan show wlanreport; `$src = 'C:\ProgramData\Microsoft\Windows\WlanReport\wlan-report-latest.html'; if (Test-Path `$src) { Copy-Item `$src `"$dest`" -Force; 'Report copied to: $dest'; Start-Process `"$dest`" } else { 'wlan-report-latest.html not found - see the netsh output above (no WLAN interface?).' }" -OutBox (& $ctl "netOut") -Label "Wi-Fi report"
 })
 
@@ -500,7 +500,7 @@ function Show-DeviceKv ($cards)  { Show-KvCards 'device' $cards }
     Write-ActionLog "Deleted stored credential: $t"
 })
 (& $ctl "btnMdmDiag").Add_Click({
-    $cab = "$env:USERPROFILE\Desktop\MDMDiag_$($env:COMPUTERNAME)_$(Get-Date -Format 'yyyyMMdd_HHmmss').cab"
+    $cab = "$(Get-ItmtDesktop)\MDMDiag_$($env:COMPUTERNAME)_$(Get-Date -Format 'yyyyMMdd_HHmmss').cab"
     Show-InfoPane 'device' 'Text'
     (& $ctl "deviceOut").Text = ""
     Invoke-LongOp -Command "mdmdiagnosticstool.exe -area 'DeviceEnrollment;DeviceProvisioning;Autopilot' -cab `"$cab`" | Out-Null; if (Test-Path `"$cab`") { 'CAB created: $cab' } else { 'CAB was not created - the tool may have reported an error above.' }" -OutBox (& $ctl "deviceOut") -Label "MDM diagnostics CAB"
@@ -619,9 +619,9 @@ function Apply-LogFilter {
     $idx = (& $ctl "logType").SelectedIndex
     Set-Status "Loading logs..."
     $data = switch ($idx) {
-        0 { Get-EventLog -LogName System -EntryType Error -Newest 50 | Select-Object TimeGenerated, Source, EventID, @{N='Message';E={($_.Message -replace '\s+',' ').Trim()}}, @{N='_Full';E={$_.Message}} }
-        1 { Get-EventLog -LogName Application -EntryType Error -Newest 50 | Select-Object TimeGenerated, Source, EventID, @{N='Message';E={($_.Message -replace '\s+',' ').Trim()}}, @{N='_Full';E={$_.Message}} }
-        2 { Get-EventLog -LogName System -EntryType Warning -Newest 30 | Select-Object TimeGenerated, Source, EventID, @{N='Message';E={($_.Message -replace '\s+',' ').Trim()}}, @{N='_Full';E={$_.Message}} }
+        0 { Get-WinEvent -FilterHashtable @{LogName='System'; Level=1,2} -MaxEvents 50 -ErrorAction SilentlyContinue | Select-Object @{N='TimeGenerated';E={$_.TimeCreated}}, @{N='Source';E={$_.ProviderName}}, @{N='EventID';E={$_.Id}}, @{N='Message';E={($_.Message -replace '\s+',' ').Trim()}}, @{N='_Full';E={$_.Message}} }
+        1 { Get-WinEvent -FilterHashtable @{LogName='Application'; Level=1,2} -MaxEvents 50 -ErrorAction SilentlyContinue | Select-Object @{N='TimeGenerated';E={$_.TimeCreated}}, @{N='Source';E={$_.ProviderName}}, @{N='EventID';E={$_.Id}}, @{N='Message';E={($_.Message -replace '\s+',' ').Trim()}}, @{N='_Full';E={$_.Message}} }
+        2 { Get-WinEvent -FilterHashtable @{LogName='System'; Level=3} -MaxEvents 30 -ErrorAction SilentlyContinue | Select-Object @{N='TimeGenerated';E={$_.TimeCreated}}, @{N='Source';E={$_.ProviderName}}, @{N='EventID';E={$_.Id}}, @{N='Message';E={($_.Message -replace '\s+',' ').Trim()}}, @{N='_Full';E={$_.Message}} }
         3 { Get-WinEvent -FilterHashtable @{LogName="Security";Id=4625} -MaxEvents 50 -ErrorAction SilentlyContinue |
               Select-Object TimeCreated, @{N="Info";E={$m=($_.Message -replace '\s+',' ').Trim(); $m.Substring(0,[Math]::Min(200,$m.Length))}}, @{N='_Full';E={$_.Message}} }
         4 { Get-WinEvent -FilterHashtable @{LogName="System";Id=@(41,1001)} -MaxEvents 20 -ErrorAction SilentlyContinue |
@@ -770,7 +770,7 @@ foreach ($op in $repairOps) {
 function Export-Report {
     $D    = Build-ReportData (& $ctl "txtTicket").Text (& $ctl "txtNotes").Text
     $html = New-ItmtHtmlReport $D
-    $path = "$env:USERPROFILE\Desktop\ITMT_Report_$(Get-Date -Format 'yyyyMMdd_HHmmss').html"
+    $path = "$(Get-ItmtDesktop)\ITMT_Report_$(Get-Date -Format 'yyyyMMdd_HHmmss').html"
     $html | Set-Content -Path $path -Encoding UTF8
     Start-Process $path
     Write-ActionLog "Generated HTML report: $path"
@@ -833,7 +833,7 @@ function Export-Report {
     Invoke-AsyncRead -FunctionName 'Export-HandoverBundle' -Arguments @(
         (& $ctl "txtTicket").Text, (& $ctl "txtNotes").Text,
         $script:DIAG, @($script:CLEANUP_STATS), $script:LogFile,
-        "$env:USERPROFILE\Desktop", $VERSION
+        "$(Get-ItmtDesktop)", $VERSION
     ) -Label 'handover bundle' -Button (& $ctl "btnBundle") -OnResult {
         param($result)
         $zip = @($result)[0]
@@ -872,7 +872,7 @@ function Run-TriageRead ($fn, $label, $btn) {
 (& $ctl "btnSaveTriage").Add_Click({
     $t = (& $ctl "triageOut").Text
     if ([string]::IsNullOrWhiteSpace($t)) { Set-Status "Run a triage check first - nothing to save"; return }
-    $f = "$env:USERPROFILE\Desktop\ITMT_Triage_$($env:COMPUTERNAME)_$(Get-Date -Format 'yyyyMMdd_HHmmss').txt"
+    $f = "$(Get-ItmtDesktop)\ITMT_Triage_$($env:COMPUTERNAME)_$(Get-Date -Format 'yyyyMMdd_HHmmss').txt"
     Set-Content -Path $f -Value $t -Encoding UTF8
     Start-Process notepad.exe $f
     Write-ActionLog "Saved triage report: $f"

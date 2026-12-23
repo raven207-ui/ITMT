@@ -10,8 +10,8 @@ Built for managed fleets: **zero external dependencies** (WPF ships with .NET on
 |---|---|
 | **Stack** | PowerShell 5.1 + WPF (XAML), no third-party packages |
 | **Editions** | Enterprise (curated, Intune-safe) · Personal (full home-user set) |
-| **Current** | Enterprise GUI v5.12 · Personal GUI v1.15 |
-| **Tests** | 123 assertions, dependency-free runner |
+| **Current** | Enterprise GUI v5.13 · Personal GUI v1.16 |
+| **Tests** | 140 assertions + static checks + Windows smoke test, CI on Windows PowerShell 5.1 |
 | **Scale** | ~8,100 lines across 17 scripts |
 
 ![ITMT Dashboard — tiles for hostname, OS, CPU, RAM, disk, uptime and admin state, auto-refreshing](docs/screenshots/dashboard.png)
@@ -59,7 +59,8 @@ The **Personal** GUI runs as a standard user and has a **Run as Admin** button i
 elevation-only actions (SFC, DISM, Winsock/TCP-IP reset, Windows Update cache clear, failed-login
 events, the powercfg battery-report fallback).
 
-Run the test suite with `.\tests\run-tests.ps1` — no framework required.
+Run the test suite with `.\tests\run-tests.ps1` and the static checks (parse, ASCII-only, edition drift)
+with `.\tests\check-static.ps1` — no framework required. CI runs both on every push.
 
 ## Two editions
 
@@ -85,7 +86,7 @@ What the codebase is actually trying to prove:
   they cannot drift; the collector and the GUI call the *same* bundle builder rather than two
   near-copies.
 - **A pure renderer.** `itmt-lib.ps1` takes one hashtable and produces HTML — no live queries, no
-  GUI code — which is what makes the 123-assertion test suite possible without a framework or a
+  GUI code — which is what makes the 140-assertion test suite possible without a framework or a
   desktop session.
 - **Live Monitor.** Rolling 60-second sparklines for CPU, RAM, disk queue and network, drawn as
   plain WPF `Polyline` — no charting library. One long-lived sampler runspace, active only while
@@ -154,7 +155,7 @@ Windows Update — expected, not a bundled dependency.
 windows/     both GUIs, the shared renderer + triage libs, the headless collector and tray
 tools/       signing, packaging preview, remote collect, scheduled collect, desktop button
 build/       per-edition self-contained zip builder
-tests/       dependency-free renderer test runner (123 assertions)
+tests/       dependency-free renderer tests (140 assertions), static/drift checks, Windows smoke test
 ```
 
 The Enterprise GUI is split into dot-sourced modules that must ship together (the packaging and
