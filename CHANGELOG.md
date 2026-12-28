@@ -6,6 +6,61 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Enterprise GUI v5.14 / Personal GUI v1.17] - 2026-12-28  (shared modules, nothing blocks the window, GUI-tested in CI)
+
+### Security
+- `[Personal GUI]` **The leading-dash fix in v1.16 never reached Personal.** The v1.16
+  notes said `Test-NetTarget` refuses `-t` in both editions. It only did in Enterprise:
+  Personal carried its own older copy, which silently replaced the shared one. The copy
+  is gone, and `tests/check-static.ps1` now fails when a function is defined twice.
+- `[Personal GUI]` **Typographic quotes could break out of a typed path.** PowerShell
+  accepts U+2018-U+201F as string delimiters, so the single-quoted paths introduced in
+  v1.16 for Fix Permissions / Backup Profile were not enough. The validators refuse those
+  characters and every path goes through the new `ConvertTo-PsLiteral`.
+- **Scheduled collect** (`schedule-1.1`): the evidence folder under ProgramData is now
+  owned by Administrators and read-only for users (it inherited "users may create files",
+  and SYSTEM writes there). Registration also checks file ACLs, owners and parent folders,
+  not only the script folder's own ACL.
+
+### Fixed
+- `[Enterprise GUI]` `[Personal GUI]` **Cleanup overstated the space it freed.** Files in
+  use were skipped but their size was still counted, in the GUI, the action log and the
+  report. `FreedMB` is now before minus after.
+- `[Enterprise GUI]` `[Personal GUI]` **A failed background read looked like success.** The
+  "Read failed" status was overwritten by "Ready" at once, and an errored read could show
+  as "no problem devices". Failures now stay visible and are logged.
+- `[Enterprise GUI]` `[Personal GUI]` Boot Performance names the culprit's type
+  (app / driver / service); the column was always blank. Memory Pressure reports a broken
+  WMI instead of failing.
+- `[Personal GUI]` **Power Plan can switch plans.** The panel said "use the buttons below",
+  but there were none.
+- `[Personal GUI]` Reports, energy and sleep-study output work when the profile path has
+  an apostrophe. Disk/Memory Benchmark show their output even if another view was open.
+- `[Enterprise GUI]` `[Personal GUI]` Closing the window during a task asks first and ends
+  the task; a continuous ping used to keep running, hidden.
+
+### Changed
+- `[Enterprise GUI]` `[Personal GUI]` **Slow reads and actions no longer freeze the window**:
+  logs, cleanup, Quick Optimize, slowness triage, hardware, crash history, updates,
+  printers, service start/stop/restart, apps, report and summary, and the first dashboard load.
+- `[Enterprise GUI]` `[Personal GUI]` **Elevated with a separate admin account, files go to
+  the signed-in user's Desktop**, not the admin profile's. The status bar shows both
+  accounts, because per-user items (User Temp, credentials, Kerberos) are the admin's.
+- `[Enterprise GUI]` The action log also records Quick Optimize, Flush DNS, spooler restart,
+  test page, clear jobs, the start of a cleanup, and failures.
+- `[Personal GUI]` Top-bar **Stop Task** for long jobs (backup, free-space wipe, winget).
+  Hardware shows the serial number.
+- **Internal:** shared code now lives once, in `itmt-data.ps1` (reads and actions) and
+  `itmt-ui.ps1` (WPF helpers and async engine). Personal's own reads moved to
+  `itmt-per-data.ps1`. Collector `1.5`, remote collect `1.2` (pushes the new module).
+
+### Added
+- `tests/smoke-gui.ps1` (CI): starts both real GUIs from the built packages, clicks through
+  the read-only buttons, runs one harmless cleanup, builds a report and a bundle, and
+  uploads screenshots.
+- CI: failed checks appear as annotations on the run page; PSScriptAnalyzer errors now
+  fail the build. Unit tests: 140 -> 157 assertions.
+
 ## [Enterprise GUI v5.13 / Personal GUI v1.16] - 2026-12-21  (drift fixes, path-guard hardening, real Desktop, CI)
 
 ### Security
@@ -23,8 +78,8 @@ Because the editions version independently, entries are tagged with the affected
   `$(...)` ran in the job runspace. Paths now go in as single-quoted literals,
   with the trailing `\` trimmed (PS 5.1 would otherwise pass `"D:\my dir\"` with
   an escaped closing quote).
-- `[Enterprise GUI]` `[Personal GUI]` `Test-NetTarget` refuses a leading `-`, so a
-  "target" like `-t` can't become a ping/tracert option.
+- `[Enterprise GUI]` `Test-NetTarget` refuses a leading `-`, so a "target" like `-t` can't
+  become a ping/tracert option. (Corrected: this did not reach Personal until v1.17.)
 
 ### Fixed
 - `[Personal GUI]` **Pending reboot missed a computer rename.** `Get-PendingReboot`
@@ -65,12 +120,8 @@ Because the editions version independently, entries are tagged with the affected
   8.3 / trailing-dot / `$(` path cases, leading-dash net target).
 
 ### Verified
-- **Not yet executed on Windows** - authored without a PowerShell host. Checked
-  offline instead: drift logic (22 shared functions in sync, 4 known
-  differences), the hardened validators re-implemented and run against all 37
-  old + new cases, both XAML blocks extract and are well-formed, every `$ctl`
-  name exists in its XAML, brace balance unchanged. The first CI run on
-  `windows-latest` is the real verification.
+- CI on `windows-latest` (Windows PowerShell 5.1): unit tests, static checks, smoke test and
+  both packages pass (run for `cc5164c`).
 
 ## [Personal GUI v1.15] - 2026-07-23  (Personal pack part 2: the guarded trio)
 

@@ -3,7 +3,7 @@
 # Device*, Apply-*Filter, Load-*, Export-Report). Save-Native + Export-HandoverBundle
 # live in itmt-ent-data.ps1 since v5.10 (shared with the collector, run off-thread).
 
-# ------ wire: navigation ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+# ------ wire: navigation ------------------------------------------------------
 
 (& $ctl "navDashboard").Add_Click({ Show-Page "Dashboard"; Refresh-Dashboard })
 (& $ctl "navNetwork").Add_Click({ Show-Page "Network" })
@@ -26,10 +26,9 @@ $repairBanner = & $ctl "repairAdminWarn"
 $repairBanner.Text = "All repair operations available (running as Administrator)."
 $repairBanner.SetResourceReference([System.Windows.Controls.TextBlock]::ForegroundProperty, 'TextMuted')
 
-# ------ wire: dashboard ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+# ------ wire: dashboard -------------------------------------------------------
 
-
-# ------ wire: network ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+# ------ wire: network ---------------------------------------------------------
 
 # Return the validated target, or $null (and set status) if the box is empty/bad.
 function Resolve-NetTarget {
@@ -67,12 +66,9 @@ function Resolve-NetTarget {
         -OutBox (& $ctl "netOut") -Label "Port test $t port $p"
 })
 (& $ctl "btnDns").Add_Click({
-    $t = Resolve-NetTarget; if (-not $t) { return }
-    $o = & $ctl "netOut"
-    $o.AppendText("`r`n=== DNS Lookup $t ===`r`n")
-    try { (Resolve-DnsName -Name $t -ErrorAction Stop | Out-String) | ForEach-Object { $o.AppendText($_) } }
-    catch { $o.AppendText("No result: $($_.Exception.Message)`r`n") }
-    $o.ScrollToEnd()
+    $t = (& $ctl "netTarget").Text.Trim()
+    if (-not (Test-NetTarget $t)) { Set-Status "Invalid target - use a host name or IP (letters, digits, . : -)"; return }
+    Invoke-LongOp -Command "Resolve-DnsName -Name $t -ErrorAction Stop | Out-String" -OutBox (& $ctl "netOut") -Label "DNS lookup $t"
 })
 (& $ctl "btnStop").Add_Click({ Stop-LongOp })
 (& $ctl "btnTopStop").Add_Click({ Stop-LongOp })
@@ -85,17 +81,16 @@ function Resolve-NetTarget {
 (& $ctl "netCont").Add_Checked({   (& $ctl "netCount").IsEnabled = $false })
 (& $ctl "netCont").Add_Unchecked({ (& $ctl "netCount").IsEnabled = $true })
 (& $ctl "btnAdapters").Add_Click({
-    $o = & $ctl "netOut"
-    $o.AppendText("`r`n=== Network Adapters ===`r`n")
-    $txt = Get-NetAdapter | Where-Object Status -eq Up |
-        Format-Table Name, InterfaceDescription, LinkSpeed, MacAddress -AutoSize | Out-String
-    $txt += Get-NetIPAddress | Where-Object AddressFamily -eq IPv4 |
-        Format-Table InterfaceAlias, IPAddress, PrefixLength -AutoSize | Out-String
-    $o.AppendText($txt); $o.ScrollToEnd()
+    Invoke-AsyncRead -FunctionName 'Get-AdapterText' -Label 'network adapters' -Button (& $ctl "btnAdapters") -OnResult {
+        param($d)
+        $o = & $ctl "netOut"
+        $o.AppendText("`r`n=== Network Adapters ===`r`n" + ($d -join "`r`n")); $o.ScrollToEnd()
+    }
 })
 (& $ctl "btnFlush").Add_Click({
     $o = & $ctl "netOut"
     $o.AppendText("`r`n=== Flush DNS ===`r`n"); $o.AppendText((ipconfig /flushdns | Out-String)); $o.ScrollToEnd()
+    Write-ActionLog "Flushed DNS cache"
 })
 (& $ctl "btnArp").Add_Click({
     $o = & $ctl "netOut"
@@ -114,20 +109,24 @@ function Resolve-NetTarget {
     Invoke-LongOp -Command (Get-ConnectivityLadderCommand $t) -OutBox (& $ctl "netOut") -Label "Connectivity ladder"
 })
 (& $ctl "btnConnections").Add_Click({
-    $o = & $ctl "netOut"; Set-Status "Reading TCP connections..."
-    $o.AppendText("`r`n=== Established TCP connections ===`r`n")
-    $o.AppendText((Get-ActiveConnections | Format-Table -AutoSize | Out-String))
-    $o.ScrollToEnd(); Write-ActionLog "Viewed active TCP connections"; Set-Status "Ready"
+    Invoke-AsyncRead -FunctionName 'Get-ActiveConnections' -Label 'TCP connections' -Button (& $ctl "btnConnections") -OnResult {
+        param($d)
+        $o = & $ctl "netOut"
+        $o.AppendText("`r`n=== Established TCP connections ===`r`n" + ($d | Format-Table -AutoSize | Out-String))
+        $o.ScrollToEnd(); Write-ActionLog "Viewed active TCP connections"
+    }
 })
 (& $ctl "btnWifi").Add_Click({
-    $o = & $ctl "netOut"
-    $o.AppendText("`r`n=== Wi-Fi ===`r`n"); $o.AppendText((Get-WifiInfo) + "`r`n"); $o.ScrollToEnd()
-    Write-ActionLog "Viewed Wi-Fi interface detail"
+    Invoke-AsyncRead -FunctionName 'Get-WifiInfo' -Label 'Wi-Fi' -Button (& $ctl "btnWifi") -OnResult {
+        param($d); $o = & $ctl "netOut"; $o.AppendText("`r`n=== Wi-Fi ===`r`n" + ($d -join "`r`n") + "`r`n"); $o.ScrollToEnd()
+        Write-ActionLog "Viewed Wi-Fi interface detail"
+    }
 })
 (& $ctl "btnVpn").Add_Click({
-    $o = & $ctl "netOut"
-    $o.AppendText("`r`n"); $o.AppendText((Get-VpnInfo) + "`r`n"); $o.ScrollToEnd()
-    Write-ActionLog "Viewed VPN / tunnel adapters"
+    Invoke-AsyncRead -FunctionName 'Get-VpnInfo' -Label 'VPN adapters' -Button (& $ctl "btnVpn") -OnResult {
+        param($d); $o = & $ctl "netOut"; $o.AppendText("`r`n" + ($d -join "`r`n") + "`r`n"); $o.ScrollToEnd()
+        Write-ActionLog "Viewed VPN / tunnel adapters"
+    }
 })
 (& $ctl "btnReleaseRenew").Add_Click({
     if ([System.Windows.MessageBox]::Show("Release and renew the DHCP lease? This briefly drops network connectivity.","Release/Renew IP","YesNo","Warning") -ne "Yes") { return }
@@ -136,11 +135,13 @@ function Resolve-NetTarget {
 })
 
 (& $ctl "btnMappedDrives").Add_Click({
-    $o = & $ctl "netOut"
-    $m = Get-MappedDrives
-    $text = if (@($m).Count) { ($m | Format-Table -AutoSize | Out-String).Trim() } else { "(no SMB drive mappings for this user)" }
-    $o.AppendText("`r`n=== Mapped drives ===`r`n$text`r`n")
-    $o.ScrollToEnd()
+    Invoke-AsyncRead -FunctionName 'Get-MappedDrives' -Label 'mapped drives' -Button (& $ctl "btnMappedDrives") -OnResult {
+        param($d)
+        $o = & $ctl "netOut"; $m = @($d | Where-Object { $_ })
+        $text = if ($m.Count) { ($m | Format-Table -AutoSize | Out-String).Trim() } else { "(no SMB drive mappings for this user)" }
+        $o.AppendText("`r`n=== Mapped drives ===`r`n$text`r`n")
+        $o.ScrollToEnd()
+    }
 })
 (& $ctl "btnShareTest").Add_Click({
     $u = (& $ctl "netUnc").Text.Trim()
@@ -155,11 +156,18 @@ function Resolve-NetTarget {
     Write-ActionLog "Share test: $u"
 })
 (& $ctl "btnWifiReport").Add_Click({
-    $dest = "$(Get-ItmtDesktop)\wlan-report_$(Get-Date -Format 'yyyyMMdd_HHmmss').html"
-    Invoke-LongOp -Command "netsh wlan show wlanreport; `$src = 'C:\ProgramData\Microsoft\Windows\WlanReport\wlan-report-latest.html'; if (Test-Path `$src) { Copy-Item `$src `"$dest`" -Force; 'Report copied to: $dest'; Start-Process `"$dest`" } else { 'wlan-report-latest.html not found - see the netsh output above (no WLAN interface?).' }" -OutBox (& $ctl "netOut") -Label "Wi-Fi report"
+    # netsh writes wlan-report-latest.html to ProgramData; copy it to the Desktop
+    # (timestamped) and open it. Needs admin - unelevated, netsh prints its own error.
+    $dest = ConvertTo-PsLiteral "$(Get-ItmtDesktop)\wlan-report_$(Get-Date -Format 'yyyyMMdd_HHmmss').html"
+    Invoke-LongOp -OutBox (& $ctl "netOut") -Label "Wi-Fi report" -Command @"
+netsh wlan show wlanreport
+`$src = "`$env:ProgramData\Microsoft\Windows\WlanReport\wlan-report-latest.html"; `$dest = $dest
+if (Test-Path -LiteralPath `$src) { Copy-Item -LiteralPath `$src -Destination `$dest -Force; "Report copied to: `$dest"; Start-Process `$dest }
+else { 'wlan-report-latest.html not found - see the netsh output above (no WLAN interface?).' }
+"@
 })
 
-# ------ wire: health ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+# ------ wire: health ----------------------------------------------------------
 
 function Show-HealthText ($text) { Show-InfoPane 'health' 'Text'; (& $ctl "healthOut").Text = $text }
 function Show-HealthGrid ($data) {
@@ -167,20 +175,7 @@ function Show-HealthGrid ($data) {
     $script:healthData = @($data)
     Apply-HealthFilter
 }
-# Live filter over whatever list view is currently shown in the health grid.
-function Apply-HealthFilter {
-    $grid = & $ctl "healthGrid"
-    if ($grid.Visibility -ne 'Visible') { return }
-    $f = (& $ctl "healthFilter").Text
-    if ([string]::IsNullOrWhiteSpace($f)) {
-        $grid.ItemsSource = @($script:healthData)
-    } else {
-        $grid.ItemsSource = @($script:healthData | Where-Object {
-            $o = $_
-            @($o.PSObject.Properties | Where-Object { $_.Name -notlike '_*' -and $_.Value -and $_.Value.ToString() -like "*$f*" }).Count -gt 0
-        })
-    }
-}
+
 function Show-HealthKv ($cards) { Show-KvCards 'health' $cards }
 
 (& $ctl "btnBattery").Add_Click({
@@ -189,62 +184,29 @@ function Show-HealthKv ($cards) { Show-KvCards 'health' $cards }
         param($d)
         $b = @($d)[0]
         if (-not $b) { Show-HealthText "No battery detected (desktop or VM)."; return }
-        $chLvl = Get-MetricLevel $b.Charge 'batCharge'
-        $st = New-KvCard "Battery Status"
-        Add-KvRow $st.Stack "Charge" "$($b.Charge)%" $chLvl
-        Add-KvRow $st.Stack "Status" $b.Status $null
-        $cards = @($st.Card)
-        if ($b.DesignMwh) {
-            $hLvl = Get-MetricLevel $b.Health 'batHealth'
-            $cap = New-KvCard "Capacity"
-            Add-KvRow $cap.Stack "Design capacity"      ("{0} mWh ({1} Wh)" -f $b.DesignMwh, [math]::Round($b.DesignMwh/1000,1)) $null
-            Add-KvRow $cap.Stack "Full charge capacity" ("{0} mWh ({1} Wh)" -f $b.FullMwh, [math]::Round($b.FullMwh/1000,1)) $null
-            Add-KvRow $cap.Stack "Health" "$($b.Health)% (wear $($b.Wear)%)" $hLvl
-            if ($b.Cycle)        { Add-KvRow $cap.Stack "Cycle count"  $b.Cycle $null }
-            if ($b.Manufacturer) { Add-KvRow $cap.Stack "Manufacturer" $b.Manufacturer $null }
-            $cards += $cap.Card
-        } else {
-            $cap = New-KvCard "Capacity"
-            Add-KvRow $cap.Stack "Capacity data" "unavailable - run as Administrator" 'mut'
-            $cards += $cap.Card
-        }
-        Show-HealthKv $cards
+        Show-HealthKv @(New-BatteryCards $b)
     }
 })
 (& $ctl "btnHardware").Add_Click({
-    Set-Status "Reading hardware, TPM, Secure Boot..."
-    $s = Get-SystemSummary
-    $c = New-KvCard "Hardware"
-    Add-KvRow $c.Stack "Hostname"         $s.Hostname $null
-    Add-KvRow $c.Stack "Model"            $s.Model    $null
-    Add-KvRow $c.Stack "Serial"           $s.Serial   $null
-    Add-KvRow $c.Stack "Operating system" $s.OS       $null
-    Add-KvRow $c.Stack "BIOS"             $s.BIOS     $null
-    Add-KvRow $c.Stack "CPU"              $s.CPU      $null
-    Add-KvRow $c.Stack "Cores"            $s.Cores    $null
-    Add-KvRow $c.Stack "RAM"              "$($s.RamTotal) GB" $null
-    Add-KvRow $c.Stack "Domain"           $s.Domain   $null
-    Add-KvRow $c.Stack "Uptime"           $s.Uptime   $null
-    Add-KvRow $c.Stack "Admin rights"     $(if($s.IsAdmin){"Yes"}else{"No"}) $(if($s.IsAdmin){'ok'}else{'mut'})
-    # Security & Firmware card (TPM / Secure Boot / active power plan)
-    $sec = Get-DeviceSecurityInfo
-    $fw = New-KvCard "Security & Firmware"
-    Add-KvRow $fw.Stack "TPM present" $sec.TpmPresent $(if("$($sec.TpmPresent)" -eq 'True'){'ok'}else{'warn'})
-    Add-KvRow $fw.Stack "TPM ready"   $sec.TpmReady   $(if("$($sec.TpmReady)" -eq 'True'){'ok'}else{'warn'})
-    if ($sec.TpmVersion) { Add-KvRow $fw.Stack "TPM version" $sec.TpmVersion $null }
-    Add-KvRow $fw.Stack "Secure Boot" $sec.SecureBoot $(if($sec.SecureBoot -eq 'On'){'ok'}elseif($sec.SecureBoot -eq 'Off'){'crit'}else{'mut'})
-    Add-KvRow $fw.Stack "Active power plan" (Get-ActivePowerPlan) $null
-    Show-HealthKv @($c.Card, $fw.Card)
-    Set-Status "Ready"
+    Invoke-AsyncRead -FunctionName 'Get-HardwareInfo' -Label 'hardware, TPM, Secure Boot' -Button (& $ctl "btnHardware") -OnResult {
+        param($d)
+        $h = @($d)[0]; $sec = $h.Security
+        # Security & Firmware card (TPM / Secure Boot / active power plan)
+        $fw = New-KvCard "Security & Firmware"
+        Add-KvRow $fw.Stack "TPM present" $sec.TpmPresent $(if("$($sec.TpmPresent)" -eq 'True'){'ok'}else{'warn'})
+        Add-KvRow $fw.Stack "TPM ready"   $sec.TpmReady   $(if("$($sec.TpmReady)" -eq 'True'){'ok'}else{'warn'})
+        if ($sec.TpmVersion) { Add-KvRow $fw.Stack "TPM version" $sec.TpmVersion $null }
+        Add-KvRow $fw.Stack "Secure Boot" $sec.SecureBoot $(if($sec.SecureBoot -eq 'On'){'ok'}elseif($sec.SecureBoot -eq 'Off'){'crit'}else{'mut'})
+        Add-KvRow $fw.Stack "Active power plan" $h.PowerPlan $null
+        Show-HealthKv @((New-HardwareCard $h.System), $fw.Card)
+    }
 })
 (& $ctl "btnGpu").Add_Click({
-    Show-HealthGrid (Get-GpuInfo)
+    Invoke-AsyncRead -FunctionName 'Get-GpuInfo' -Label 'graphics' -Button (& $ctl "btnGpu") -OnResult { param($d); Show-HealthGrid $d }
 })
 (& $ctl "btnTopProc").Add_Click({
-    # 3-second CPU sample runs off-thread (the read sleeps by design).
-    Invoke-AsyncRead -FunctionName 'Get-TopProcessSample' -Label 'top processes (3 s CPU sample)' -Button (& $ctl "btnTopProc") -OnResult {
-        param($d); Show-HealthGrid @($d)
-    }
+    # Two-point CPU sample (Task Manager math) - the read sleeps 3 s by design.
+    Invoke-AsyncRead -FunctionName 'Get-TopProcessSample' -Label 'top processes (3 s CPU sample)' -Button (& $ctl "btnTopProc") -OnResult { param($d); Show-HealthGrid $d }
 })
 (& $ctl "btnSoftware").Add_Click({
     Invoke-AsyncRead -FunctionName 'Get-InstalledSoftware' -Label 'installed software' -Button (& $ctl "btnSoftware") -OnResult {
@@ -257,16 +219,18 @@ function Show-HealthKv ($cards) { Show-KvCards 'health' $cards }
     }
 })
 (& $ctl "btnProblemDev").Add_Click({
-    $p = Get-ProblemDevices
-    if (-not $p) { Show-HealthText "No problem devices - all hardware reporting OK (ConfigManagerErrorCode 0)." }
-    else { Show-HealthGrid $p }
+    Invoke-AsyncRead -FunctionName 'Get-ProblemDevices' -Label 'problem devices' -Button (& $ctl "btnProblemDev") -OnResult {
+        param($d)
+        if (-not $d) { Show-HealthText "No problem devices - all hardware reporting OK (ConfigManagerErrorCode 0)." }
+        else { Show-HealthGrid $d }
+    }
 })
 (& $ctl "btnCrashHist").Add_Click({
-    Set-Status "Reading crash history..."
-    $c = Get-CrashHistory
-    if (-not $c) { Show-HealthText "No bugchecks or unexpected shutdowns found in the System log." }
-    else { Show-HealthGrid $c }
-    Set-Status "Ready"
+    Invoke-AsyncRead -FunctionName 'Get-CrashHistory' -Label 'crash history' -Button (& $ctl "btnCrashHist") -OnResult {
+        param($d)
+        if (-not $d) { Show-HealthText "No bugchecks or unexpected shutdowns found in the System log." }
+        else { Show-HealthGrid $d }
+    }
 })
 (& $ctl "btnRelRecords").Add_Click({
     Invoke-AsyncRead -FunctionName 'Get-ReliabilityRecords' -Label 'reliability records' -Button (& $ctl "btnRelRecords") -OnResult {
@@ -277,22 +241,27 @@ function Show-HealthKv ($cards) { Show-KvCards 'health' $cards }
     }
 })
 (& $ctl "btnDisplays").Add_Click({
-    $d = Get-DisplayInfo
-    if (-not $d) { Show-HealthText "No displays returned WmiMonitorID data (virtual/remote displays often don't report EDID)." }
-    else { Show-HealthGrid $d }
-    Write-ActionLog "Viewed displays"
+    Invoke-AsyncRead -FunctionName 'Get-DisplayInfo' -Label 'displays' -Button (& $ctl "btnDisplays") -OnResult {
+        param($d)
+        if (-not $d) { Show-HealthText "No displays returned WmiMonitorID data (virtual/remote displays often don't report EDID)." }
+        else { Show-HealthGrid $d }
+        Write-ActionLog "Viewed displays"
+    }
 })
-(& $ctl "btnAudio").Add_Click({ Show-HealthGrid (Get-AudioDevices); Write-ActionLog "Viewed audio devices" })
+(& $ctl "btnAudio").Add_Click({
+    Invoke-AsyncRead -FunctionName 'Get-AudioDevices' -Label 'audio devices' -Button (& $ctl "btnAudio") -OnResult { param($d); Show-HealthGrid $d; Write-ActionLog "Viewed audio devices" }
+})
 (& $ctl "btnCamera").Add_Click({
-    $c = Get-CameraInfo
-    if (-not $c) { Show-HealthText "No camera / imaging devices present." } else { Show-HealthGrid $c }
-    Write-ActionLog "Viewed camera devices"
+    Invoke-AsyncRead -FunctionName 'Get-CameraInfo' -Label 'cameras' -Button (& $ctl "btnCamera") -OnResult {
+        param($d)
+        if (-not $d) { Show-HealthText "No camera / imaging devices present." } else { Show-HealthGrid $d }
+        Write-ActionLog "Viewed camera devices"
+    }
 })
 (& $ctl "btnUsb").Add_Click({
-    Set-Status "Enumerating USB + dock..."
-    $txt = (Get-DockSummary) + "`r`n=== USB devices ===`r`n" + (Get-UsbDevices | Format-Table -AutoSize | Out-String)
-    Show-HealthText $txt
-    Write-ActionLog "Viewed USB + dock"; Set-Status "Ready"
+    Invoke-AsyncRead -FunctionName 'Get-UsbDockText' -Label 'USB + dock' -Button (& $ctl "btnUsb") -OnResult {
+        param($d); Show-HealthText ($d -join "`r`n"); Write-ActionLog "Viewed USB + dock"
+    }
 })
 (& $ctl "healthFilter").Add_TextChanged({ Apply-HealthFilter })
 
@@ -320,22 +289,16 @@ function Show-HealthKv ($cards) { Show-KvCards 'health' $cards }
     }
 })
 (& $ctl "btnWinsat").Add_Click({
-    $w = Get-PerfScores
-    if (-not $w -or $w.Base -le 0) {
-        Show-HealthText "No WinSAT assessment stored on this device.`r`n`r`nRun 'winsat formal' from an elevated console (idle maintenance normally keeps this fresh), then check again."
-        return
+    Invoke-AsyncRead -FunctionName 'Get-PerfScores' -Label 'WinSAT scores' -Button (& $ctl "btnWinsat") -OnResult {
+        param($d)
+        $w = @($d)[0]
+        if (-not $w -or $w.Base -le 0) {
+            Show-HealthText "No WinSAT assessment stored on this device.`r`n`r`nRun 'winsat formal' from an elevated console (idle maintenance normally keeps this fresh), then check again."
+            return
+        }
+        Show-HealthKv @(New-WinsatCard $w)
+        Write-ActionLog "Viewed WinSAT performance scores"
     }
-    $c = New-KvCard "Hardware Performance Scores (WinSAT)"
-    Add-KvRow $c.Stack "Assessment" $(if ($w.State -eq 1) {"Valid"} else {"State $($w.State) - may be stale/incomplete"}) $(if ($w.State -eq 1) {'ok'} else {'warn'})
-    if ($w.Assessed) { Add-KvRow $c.Stack "Assessed on" $w.Assessed $null }
-    Add-KvRow $c.Stack "Base score (lowest component)" ("{0:N1}" -f $w.Base) (Get-MetricLevel $w.Base 'winsat')
-    Add-KvRow $c.Stack "CPU"      ("{0:N1}" -f $w.Cpu)      (Get-MetricLevel $w.Cpu 'winsat')
-    Add-KvRow $c.Stack "Memory"   ("{0:N1}" -f $w.Memory)   (Get-MetricLevel $w.Memory 'winsat')
-    Add-KvRow $c.Stack "Graphics" ("{0:N1}" -f $w.Graphics) (Get-MetricLevel $w.Graphics 'winsat')
-    Add-KvRow $c.Stack "Disk"     ("{0:N1}" -f $w.Disk)     (Get-MetricLevel $w.Disk 'winsat')
-    Add-KvRow $c.Stack "Scale" "1.0 (oldest) to 9.9 - capability class, not health" $null
-    Show-HealthKv @($c.Card)
-    Write-ActionLog "Viewed WinSAT performance scores"
 })
 
 # ------ wire: device and compliance -----------------------------------------------------------
@@ -345,59 +308,63 @@ function Show-DeviceGrid ($data) { Show-InfoPane 'device' 'Grid'; (& $ctl "devic
 function Show-DeviceKv ($cards)  { Show-KvCards 'device' $cards }
 
 (& $ctl "btnEnroll").Add_Click({
-    Set-Status "Reading dsregcmd /status..."
-    $e = Get-EnrollmentInfo
-    $c = New-KvCard "Device Identity"
-    Add-KvRow $c.Stack "Azure AD joined"   $e.AzureAdJoined    $(if("$($e.AzureAdJoined)" -eq 'YES'){'ok'}else{'mut'})
-    Add-KvRow $c.Stack "Domain joined"     $e.DomainJoined     $(if("$($e.DomainJoined)" -eq 'YES'){'ok'}else{'mut'})
-    Add-KvRow $c.Stack "Enterprise joined" $e.EnterpriseJoined $(if("$($e.EnterpriseJoined)" -eq 'YES'){'ok'}else{'mut'})
-    if ($e.TenantName)       { Add-KvRow $c.Stack "Tenant name" $e.TenantName $null }
-    if ($e.MDM)              { Add-KvRow $c.Stack "MDM"         $e.MDM        $null }
-    if ($e.DeviceId)         { Add-KvRow $c.Stack "Device ID"   $e.DeviceId   $null }
-    if ($e.DeviceAuthStatus) { Add-KvRow $c.Stack "Device auth" $e.DeviceAuthStatus $null }
-    $sync = Get-MdmLastSync
-    Add-KvRow $c.Stack "MDM last sync" $(if($sync){$sync}else{'n/a (not MDM-managed or not readable)'}) $(if($sync){'ok'}else{'mut'})
-    Show-DeviceKv @($c.Card)
-    Set-Status "Ready"
+    Invoke-AsyncRead -FunctionName 'Get-DeviceIdentity' -Label 'dsregcmd /status' -Button (& $ctl "btnEnroll") -OnResult {
+        param($d)
+        $id = @($d)[0]; $e = $id.Enrollment; $sync = $id.MdmLastSync
+        $c = New-KvCard "Device Identity"
+        Add-KvRow $c.Stack "Azure AD joined"   $e.AzureAdJoined    $(if("$($e.AzureAdJoined)" -eq 'YES'){'ok'}else{'mut'})
+        Add-KvRow $c.Stack "Domain joined"     $e.DomainJoined     $(if("$($e.DomainJoined)" -eq 'YES'){'ok'}else{'mut'})
+        Add-KvRow $c.Stack "Enterprise joined" $e.EnterpriseJoined $(if("$($e.EnterpriseJoined)" -eq 'YES'){'ok'}else{'mut'})
+        if ($e.TenantName)       { Add-KvRow $c.Stack "Tenant name" $e.TenantName $null }
+        if ($e.MDM)              { Add-KvRow $c.Stack "MDM"         $e.MDM        $null }
+        if ($e.DeviceId)         { Add-KvRow $c.Stack "Device ID"   $e.DeviceId   $null }
+        if ($e.DeviceAuthStatus) { Add-KvRow $c.Stack "Device auth" $e.DeviceAuthStatus $null }
+        Add-KvRow $c.Stack "MDM last sync" $(if($sync){$sync}else{'n/a (not MDM-managed or not readable)'}) $(if($sync){'ok'}else{'mut'})
+        Show-DeviceKv @($c.Card)
+    }
 })
 (& $ctl "btnBitlocker").Add_Click({
-    $b = @(Get-BitLockerInfo)
-    if (-not $b.Count) { Show-DeviceText "BitLocker data unavailable - no readable volumes (BitLocker may not be available on this device)."; return }
-    # KV cards with status pills, so an unprotected volume is as loud as Secure
-    # Boot Off on System Health - the old plain grid hid the compliance signal.
-    $cards = @()
-    foreach ($v in $b) {
-        $c = New-KvCard "BitLocker $($v.Drive)"
-        Add-KvRow $c.Stack "Protection" $v.Protection $(if ("$($v.Protection)" -eq 'On') {'ok'} else {'crit'})
-        $pct = 0.0; [void][double]::TryParse(("$($v.Encryption)" -replace '%',''), [ref]$pct)
-        Add-KvRow $c.Stack "Encryption" $v.Encryption $(if ($pct -ge 100) {'ok'} else {'warn'})
-        Add-KvRow $c.Stack "Volume status" $v.Status $null
-        Add-KvRow $c.Stack "Method" $v.Method $null
-        if ($v.RecoveryKeyId) { Add-KvRow $c.Stack "Recovery key ID" $v.RecoveryKeyId $null }
-        $cards += $c.Card
+    Invoke-AsyncRead -FunctionName 'Get-BitLockerInfo' -Label 'BitLocker' -Button (& $ctl "btnBitlocker") -OnResult {
+        param($d)
+        $b = @($d | Where-Object { $_ })
+        if (-not $b.Count) { Show-DeviceText "BitLocker data unavailable - no readable volumes (BitLocker may not be available on this device)."; return }
+        # KV cards with status pills, so an unprotected volume is as loud as Secure
+        # Boot Off on System Health - the old plain grid hid the compliance signal.
+        $cards = @()
+        foreach ($v in $b) {
+            $c = New-KvCard "BitLocker $($v.Drive)"
+            Add-KvRow $c.Stack "Protection" $v.Protection $(if ("$($v.Protection)" -eq 'On') {'ok'} else {'crit'})
+            $pct = 0.0; [void][double]::TryParse(("$($v.Encryption)" -replace '%',''), [ref]$pct)
+            Add-KvRow $c.Stack "Encryption" $v.Encryption $(if ($pct -ge 100) {'ok'} else {'warn'})
+            Add-KvRow $c.Stack "Volume status" $v.Status $null
+            Add-KvRow $c.Stack "Method" $v.Method $null
+            if ($v.RecoveryKeyId) { Add-KvRow $c.Stack "Recovery key ID" $v.RecoveryKeyId $null }
+            $cards += $c.Card
+        }
+        Show-DeviceKv $cards
     }
-    Show-DeviceKv $cards
 })
 (& $ctl "btnWinUpdate").Add_Click({
-    Set-Status "Reading update status..."
-    $u = Get-UpdateInfo
-    $sum = New-KvCard "Windows Update"
-    Add-KvRow $sum.Stack "Last successful search"  $u.LastSearch  $null
-    Add-KvRow $sum.Stack "Last successful install" $u.LastInstall $null
-    Add-KvRow $sum.Stack "Recent failures (event 20)" $u.Failures.Count $(if($u.Failures.Count){'warn'}else{'ok'})
-    $cards = @($sum.Card)
-    if ($u.Failures.Count) {
-        $fc = New-KvCard "Recent Failures"
-        foreach ($f in ($u.Failures | Select-Object -First 6)) { Add-KvRow $fc.Stack "$($f.TimeCreated)" $f.Detail $null }
-        $cards += $fc.Card
+    Invoke-AsyncRead -FunctionName 'Get-UpdateInfo' -Label 'update status' -Button (& $ctl "btnWinUpdate") -OnResult {
+        param($d)
+        $u = @($d)[0]
+        $sum = New-KvCard "Windows Update"
+        Add-KvRow $sum.Stack "Last successful search"  $u.LastSearch  $null
+        Add-KvRow $sum.Stack "Last successful install" $u.LastInstall $null
+        Add-KvRow $sum.Stack "Recent failures (event 20)" $u.Failures.Count $(if($u.Failures.Count){'warn'}else{'ok'})
+        $cards = @($sum.Card)
+        if ($u.Failures.Count) {
+            $fc = New-KvCard "Recent Failures"
+            foreach ($f in ($u.Failures | Select-Object -First 6)) { Add-KvRow $fc.Stack "$($f.TimeCreated)" $f.Detail $null }
+            $cards += $fc.Card
+        }
+        if ($u.Hotfixes) {
+            $hc = New-KvCard "Recent Hotfixes"
+            foreach ($hf in ($u.Hotfixes | Select-Object -First 10)) { Add-KvRow $hc.Stack "$($hf.HotFixID)" "$($hf.Description)  $($hf.InstalledOn)" $null }
+            $cards += $hc.Card
+        }
+        Show-DeviceKv $cards
     }
-    if ($u.Hotfixes) {
-        $hc = New-KvCard "Recent Hotfixes"
-        foreach ($hf in ($u.Hotfixes | Select-Object -First 10)) { Add-KvRow $hc.Stack "$($hf.HotFixID)" "$($hf.Description)  $($hf.InstalledOn)" $null }
-        $cards += $hc.Card
-    }
-    Show-DeviceKv $cards
-    Set-Status "Ready"
 })
 (& $ctl "btnPendReboot").Add_Click({
     $p = Get-PendingReboot
@@ -422,16 +389,18 @@ function Show-DeviceKv ($cards)  { Show-KvCards 'device' $cards }
     Invoke-LongOp -Command "gpupdate /force" -OutBox (& $ctl "deviceOut") -Label "Group Policy update"
 })
 (& $ctl "btnCerts").Add_Click({
-    Set-Status "Scanning certificate stores..."
-    $c = Get-ExpiringCerts 60
-    if (-not $c) { Show-DeviceText "No certificates expiring within 60 days (machine + user personal stores)." }
-    else { Show-DeviceGrid $c }
-    Write-ActionLog "Checked expiring certificates (<=60 days): $(@($c).Count)"
-    Set-Status "Ready"
+    Invoke-AsyncRead -FunctionName 'Get-ExpiringCerts' -Arguments @(60) -Label 'certificate stores' -Button (& $ctl "btnCerts") -OnResult {
+        param($d)
+        $c = @($d | Where-Object { $_ })
+        if (-not $c.Count) { Show-DeviceText "No certificates expiring within 60 days (machine + user personal stores)." }
+        else { Show-DeviceGrid $c }
+        Write-ActionLog "Checked expiring certificates (<=60 days): $($c.Count)"
+    }
 })
 (& $ctl "btnUserCtx").Add_Click({
-    Show-DeviceText (Get-UserContext)
-    Write-ActionLog "Viewed user context (groups + profiles)"
+    Invoke-AsyncRead -FunctionName 'Get-UserContext' -Label 'user context' -Button (& $ctl "btnUserCtx") -OnResult {
+        param($d); Show-DeviceText ($d -join "`r`n"); Write-ActionLog "Viewed user context (groups + profiles)"
+    }
 })
 (& $ctl "btnKlist").Add_Click({
     Show-DeviceText (Get-KerberosTickets)
@@ -446,42 +415,31 @@ function Show-DeviceKv ($cards)  { Show-KvCards 'device' $cards }
     Write-ActionLog "Viewed logged-on users (quser)"
 })
 (& $ctl "btnTrust").Add_Click({
-    Set-Status "Checking domain secure channel..."
-    $t = Get-DomainTrustInfo
-    $c = New-KvCard "Domain Trust"
-    Add-KvRow $c.Stack "Domain / workgroup" $t.Domain $null
-    Add-KvRow $c.Stack "Domain joined" $(if ($t.Joined) {"Yes"} else {"No"}) $(if ($t.Joined) {'ok'} else {'mut'})
-    $lvl = if ($null -eq $t.Healthy) {'mut'} elseif ($t.Healthy) {'ok'} else {'crit'}
-    Add-KvRow $c.Stack "Secure channel" $(if ($null -eq $t.Healthy) {"n/a"} elseif ($t.Healthy) {"Healthy"} else {"BROKEN"}) $lvl
-    Add-KvRow $c.Stack "Detail" $t.Note $null
-    Show-DeviceKv @($c.Card)
-    Write-ActionLog "Checked domain secure channel"
-    Set-Status "Ready"
+    Invoke-AsyncRead -FunctionName 'Get-DomainTrustInfo' -Label 'domain secure channel' -Button (& $ctl "btnTrust") -OnResult {
+        param($d)
+        $t = @($d)[0]
+        $c = New-KvCard "Domain Trust"
+        Add-KvRow $c.Stack "Domain / workgroup" $t.Domain $null
+        Add-KvRow $c.Stack "Domain joined" $(if ($t.Joined) {"Yes"} else {"No"}) $(if ($t.Joined) {'ok'} else {'mut'})
+        $lvl = if ($null -eq $t.Healthy) {'mut'} elseif ($t.Healthy) {'ok'} else {'crit'}
+        Add-KvRow $c.Stack "Secure channel" $(if ($null -eq $t.Healthy) {"n/a"} elseif ($t.Healthy) {"Healthy"} else {"BROKEN"}) $lvl
+        Add-KvRow $c.Stack "Detail" $t.Note $null
+        Show-DeviceKv @($c.Card)
+        Write-ActionLog "Checked domain secure channel"
+    }
 })
 (& $ctl "btnTimeSync").Add_Click({
     Show-DeviceText (Get-TimeSyncStatus)
     Write-ActionLog "Viewed time-sync status (w32tm)"
 })
 (& $ctl "btnDefender").Add_Click({
-    Set-Status "Reading AV posture..."
-    $d = Get-DefenderStatus
-    if (-not $d) { Show-DeviceText "No AV status readable (Defender module and SecurityCenter2 both unavailable)."; Set-Status "Ready"; return }
-    $c = New-KvCard "Antivirus Posture"
-    if ($d.Kind -eq 'ThirdParty') {
-        Add-KvRow $c.Stack "Microsoft Defender" "Not primary (third-party AV registered)" 'mut'
-        foreach ($p in $d.Products) { Add-KvRow $c.Stack "Registered AV" $p $null }
-    } else {
-        Add-KvRow $c.Stack "Antivirus enabled" $d.AntivirusEnabled $(if ($d.AntivirusEnabled) {'ok'} else {'crit'})
-        Add-KvRow $c.Stack "Real-time protection" $d.RealTimeProtection $(if ($d.RealTimeProtection) {'ok'} else {'crit'})
-        Add-KvRow $c.Stack "Tamper protection" $d.TamperProtected $(if ($d.TamperProtected) {'ok'} else {'warn'})
-        Add-KvRow $c.Stack "Signature age" "$($d.SigAgeDays) day(s)" (Get-MetricLevel $d.SigAgeDays 'sigAge')
-        Add-KvRow $c.Stack "Signatures updated" $d.SigLastUpdated $null
-        if ($d.LastQuickScan) { Add-KvRow $c.Stack "Last quick scan" $d.LastQuickScan $null }
-        Add-KvRow $c.Stack "Engine" $d.Engine $null
+    Invoke-AsyncRead -FunctionName 'Get-DefenderStatus' -Label 'AV posture' -Button (& $ctl "btnDefender") -OnResult {
+        param($d)
+        $s = @($d)[0]
+        if (-not $s) { Show-DeviceText "No AV status readable (Defender module and SecurityCenter2 both unavailable)."; return }
+        Show-DeviceKv @(New-DefenderCard $s)
+        Write-ActionLog "Viewed AV posture"
     }
-    Show-DeviceKv @($c.Card)
-    Write-ActionLog "Viewed AV posture"
-    Set-Status "Ready"
 })
 (& $ctl "btnKlistPurge").Add_Click({
     if ([System.Windows.MessageBox]::Show("Purge this session's Kerberos tickets (klist purge)? Fresh tickets are acquired automatically; a lock/unlock completes the refresh.","Purge Kerberos tickets","YesNo","Warning") -ne "Yes") { return }
@@ -500,10 +458,13 @@ function Show-DeviceKv ($cards)  { Show-KvCards 'device' $cards }
     Write-ActionLog "Deleted stored credential: $t"
 })
 (& $ctl "btnMdmDiag").Add_Click({
-    $cab = "$(Get-ItmtDesktop)\MDMDiag_$($env:COMPUTERNAME)_$(Get-Date -Format 'yyyyMMdd_HHmmss').cab"
-    Show-InfoPane 'device' 'Text'
-    (& $ctl "deviceOut").Text = ""
-    Invoke-LongOp -Command "mdmdiagnosticstool.exe -area 'DeviceEnrollment;DeviceProvisioning;Autopilot' -cab `"$cab`" | Out-Null; if (Test-Path `"$cab`") { 'CAB created: $cab' } else { 'CAB was not created - the tool may have reported an error above.' }" -OutBox (& $ctl "deviceOut") -Label "MDM diagnostics CAB"
+    $cab = ConvertTo-PsLiteral "$(Get-ItmtDesktop)\MDMDiag_$($env:COMPUTERNAME)_$(Get-Date -Format 'yyyyMMdd_HHmmss').cab"
+    Show-DeviceText ""
+    Invoke-LongOp -OutBox (& $ctl "deviceOut") -Label "MDM diagnostics CAB" -Command @"
+`$cab = $cab
+mdmdiagnosticstool.exe -area 'DeviceEnrollment;DeviceProvisioning;Autopilot' -cab `$cab | Out-Null
+if (Test-Path -LiteralPath `$cab) { "CAB created: `$cab" } else { 'CAB was not created - the tool may have reported an error above.' }
+"@
 })
 (& $ctl "btnRestart").Add_Click({
     if ([System.Windows.MessageBox]::Show("Restart this device in 60 seconds (shutdown /r /t 60)? The signed-in user sees the Windows countdown warning; Cancel Restart aborts within the window.","Restart device","YesNo","Warning") -ne "Yes") { return }
@@ -517,47 +478,25 @@ function Show-DeviceKv ($cards)  { Show-KvCards 'device' $cards }
     Write-ActionLog "Aborted scheduled restart (shutdown /a)"
 })
 
-# ------ wire: services ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-
-function Load-Services {
-    $f = (& $ctl "svcFilter").Text
-    $svcs = Get-Service | Sort-Object Status, Name
-    if ($f) { $svcs = $svcs | Where-Object { $_.Name -like "*$f*" -or $_.DisplayName -like "*$f*" } }
-    (& $ctl "svcGrid").ItemsSource = @($svcs | Select-Object Name, DisplayName, Status, StartType)
-    Set-Status "Loaded $(@($svcs).Count) services"
-}
-function Selected-Service { $row = (& $ctl "svcGrid").SelectedItem; if ($row) { $row.Name } else { $null } }
+# ------ wire: services --------------------------------------------------------
 
 (& $ctl "btnSvcRefresh").Add_Click({ Load-Services })
 (& $ctl "btnSvcStart").Add_Click({
     $n = Selected-Service; if (-not $n) { Set-Status "Select a service first"; return }
-    try { Start-Service -Name $n -ErrorAction Stop; Write-ActionLog "Service start: $n"; Set-Status "Started: $n"; Load-Services }
-    catch { Set-Status "Error: $($_.Exception.Message)" }
+    Invoke-ServiceAction $n 'start' (& $ctl "btnSvcStart")
 })
 (& $ctl "btnSvcStop").Add_Click({
     $n = Selected-Service; if (-not $n) { Set-Status "Select a service first"; return }
-    if ([System.Windows.MessageBox]::Show("Stop service '$n'?","Confirm","YesNo","Warning") -eq "Yes") {
-        try { Stop-Service -Name $n -Force -ErrorAction Stop; Write-ActionLog "Service stop: $n"; Set-Status "Stopped: $n"; Load-Services }
-        catch { Set-Status "Error: $($_.Exception.Message)" }
-    }
+    if ([System.Windows.MessageBox]::Show("Stop service '$n'?","Confirm","YesNo","Warning") -ne "Yes") { return }
+    Invoke-ServiceAction $n 'stop' (& $ctl "btnSvcStop")
 })
 (& $ctl "btnSvcRestart").Add_Click({
     $n = Selected-Service; if (-not $n) { Set-Status "Select a service first"; return }
-    if ([System.Windows.MessageBox]::Show("Restart service '$n'?","Confirm","YesNo","Warning") -eq "Yes") {
-        try { Restart-Service -Name $n -Force -ErrorAction Stop; Write-ActionLog "Service restart: $n"; Set-Status "Restarted: $n"; Load-Services }
-        catch { Set-Status "Error: $($_.Exception.Message)" }
-    }
+    if ([System.Windows.MessageBox]::Show("Restart service '$n'?","Confirm","YesNo","Warning") -ne "Yes") { return }
+    Invoke-ServiceAction $n 'restart' (& $ctl "btnSvcRestart")
 })
 
-# ------ wire: printers ------------------------------------------------------------------------
-
-function Update-SpoolerStatus {
-    $svc = Get-Service Spooler -ErrorAction SilentlyContinue
-    $lbl = & $ctl "printerSpool"
-    if ($svc -and $svc.Status -eq 'Running') { $lbl.Text = "Print Spooler: Running"; $lbl.Foreground = $script:T.PillOkFg }
-    elseif ($svc) { $lbl.Text = "Print Spooler: $($svc.Status)"; $lbl.Foreground = $script:T.PillCritFg }
-    else { $lbl.Text = "Print Spooler: not found"; $lbl.Foreground = $script:T.PillCritFg }
-}
+# ------ wire: printers --------------------------------------------------------
 
 (& $ctl "btnPrintersLoad").Add_Click({
     # Async: printer enumeration can hang ~30s if a mapped network printer is offline.
@@ -568,7 +507,10 @@ function Update-SpoolerStatus {
 
 (& $ctl "btnPrintQueue").Add_Click({
     Invoke-AsyncRead -FunctionName 'Get-PrintQueue' -Label 'print queue' -Button (& $ctl "btnPrintQueue") -OnResult {
-        param($d); (& $ctl "printerGrid").ItemsSource = @($d); Write-ActionLog "Viewed print queue ($(@($d).Count))"
+        param($d)
+        (& $ctl "printerGrid").ItemsSource = @($d)
+        Set-Status "Print queue: $(@($d).Count) job(s)"
+        Write-ActionLog "Viewed print queue ($(@($d).Count))"
     }
 })
 
@@ -576,66 +518,35 @@ function Update-SpoolerStatus {
     $row = (& $ctl "printerGrid").SelectedItem
     if (-not $row -or -not $row.Name) { Set-Status "Select a printer first (Load Printers)"; return }
     if ([System.Windows.MessageBox]::Show("Print a test page on '$($row.Name)'?","Test page","YesNo","Question") -ne "Yes") { return }
-    try {
-        $p = Get-CimInstance Win32_Printer -Filter "Name='$($row.Name -replace "'","''")'" -ErrorAction Stop
-        Invoke-CimMethod -InputObject $p -MethodName PrintTestPage | Out-Null
-        Set-Status "Test page sent to $($row.Name)"
-    } catch { [System.Windows.MessageBox]::Show("Could not print test page:`r`n$($_.Exception.Message)","Printers","OK","Warning") | Out-Null }
+    Invoke-AsyncRead -FunctionName 'Send-TestPage' -Arguments @("$($row.Name)") -Label 'test page' -Button (& $ctl "btnTestPage") -Changes -OnResult {
+        param($d); Set-Status "Test page sent to $(@($d)[0])"; Write-ActionLog "Test page sent: $(@($d)[0])"
+    }
 })
 
 (& $ctl "btnRestartSpool").Add_Click({
     if ([System.Windows.MessageBox]::Show("Restart the Print Spooler service? In-progress jobs will be cleared.","Restart spooler","YesNo","Warning") -ne "Yes") { return }
-    try {
-        Restart-Service Spooler -Force -ErrorAction Stop
-        Update-SpoolerStatus; Set-Status "Spooler restarted"
-    } catch { [System.Windows.MessageBox]::Show("Could not restart spooler (needs admin):`r`n$($_.Exception.Message)","Printers","OK","Warning") | Out-Null }
+    Invoke-ServiceAction 'Spooler' 'restart' (& $ctl "btnRestartSpool") { Update-SpoolerStatus }
 })
 
 (& $ctl "btnClearJobs").Add_Click({
     if ([System.Windows.MessageBox]::Show("Cancel all queued print jobs on this machine?","Clear jobs","YesNo","Warning") -ne "Yes") { return }
-    $n = Clear-PrintQueue
-    (& $ctl "printerGrid").ItemsSource = @(Get-PrintQueue)
-    Set-Status "Cleared $n print job(s)"
+    Invoke-AsyncRead -FunctionName 'Reset-PrintQueue' -Label 'clear print jobs' -Button (& $ctl "btnClearJobs") -Changes -OnResult {
+        param($d)
+        $r = @($d)[0]
+        (& $ctl "printerGrid").ItemsSource = @($r.Jobs)
+        Set-Status "Cleared $($r.Removed) print job(s)$(if (@($r.Jobs).Count) { ", $(@($r.Jobs).Count) could not be removed" })"
+        Write-ActionLog "Cleared print jobs: $($r.Removed)"
+    }
 })
 
-# ------ wire: logs ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-
-function Apply-LogFilter {
-    $f    = (& $ctl "logFilter").Text
-    $grid = & $ctl "logGrid"
-    if ([string]::IsNullOrWhiteSpace($f)) {
-        $grid.ItemsSource = @($script:logData)
-    } else {
-        $filtered = $script:logData | Where-Object {
-            $obj = $_
-            @($obj.PSObject.Properties | Where-Object { $_.Value -and $_.Value.ToString() -like "*$f*" }).Count -gt 0
-        }
-        $grid.ItemsSource = @($filtered)
-    }
-    (& $ctl "logCount").Text = "$(@($grid.ItemsSource).Count) / $(@($script:logData).Count) shown"
-}
+# ------ wire: logs ------------------------------------------------------------
 
 (& $ctl "btnLogLoad").Add_Click({
-    $idx = (& $ctl "logType").SelectedIndex
-    Set-Status "Loading logs..."
-    $data = switch ($idx) {
-        0 { Get-WinEvent -FilterHashtable @{LogName='System'; Level=1,2} -MaxEvents 50 -ErrorAction SilentlyContinue | Select-Object @{N='TimeGenerated';E={$_.TimeCreated}}, @{N='Source';E={$_.ProviderName}}, @{N='EventID';E={$_.Id}}, @{N='Message';E={($_.Message -replace '\s+',' ').Trim()}}, @{N='_Full';E={$_.Message}} }
-        1 { Get-WinEvent -FilterHashtable @{LogName='Application'; Level=1,2} -MaxEvents 50 -ErrorAction SilentlyContinue | Select-Object @{N='TimeGenerated';E={$_.TimeCreated}}, @{N='Source';E={$_.ProviderName}}, @{N='EventID';E={$_.Id}}, @{N='Message';E={($_.Message -replace '\s+',' ').Trim()}}, @{N='_Full';E={$_.Message}} }
-        2 { Get-WinEvent -FilterHashtable @{LogName='System'; Level=3} -MaxEvents 30 -ErrorAction SilentlyContinue | Select-Object @{N='TimeGenerated';E={$_.TimeCreated}}, @{N='Source';E={$_.ProviderName}}, @{N='EventID';E={$_.Id}}, @{N='Message';E={($_.Message -replace '\s+',' ').Trim()}}, @{N='_Full';E={$_.Message}} }
-        3 { Get-WinEvent -FilterHashtable @{LogName="Security";Id=4625} -MaxEvents 50 -ErrorAction SilentlyContinue |
-              Select-Object TimeCreated, @{N="Info";E={$m=($_.Message -replace '\s+',' ').Trim(); $m.Substring(0,[Math]::Min(200,$m.Length))}}, @{N='_Full';E={$_.Message}} }
-        4 { Get-WinEvent -FilterHashtable @{LogName="System";Id=@(41,1001)} -MaxEvents 20 -ErrorAction SilentlyContinue |
-              Select-Object TimeCreated, Id, ProviderName, @{N="Message";E={$m=($_.Message -replace '\s+',' ').Trim(); $m.Substring(0,[Math]::Min(200,$m.Length))}}, @{N='_Full';E={$_.Message}} }
-        5 { Get-WinEvent -FilterHashtable @{LogName="Application";Id=1000} -MaxEvents 30 -ErrorAction SilentlyContinue |
-              Select-Object TimeCreated, @{N="Application";E={$_.Properties[0].Value}}, @{N="Module";E={$_.Properties[3].Value}}, @{N='_Full';E={$_.Message}} }
-        6 { Get-WinEvent -FilterHashtable @{LogName="System";ProviderName="Microsoft-Windows-WHEA-Logger"} -MaxEvents 30 -ErrorAction SilentlyContinue |
-              Select-Object TimeCreated, Id, @{N="Level";E={$_.LevelDisplayName}}, @{N="Message";E={($_.Message -replace '\s+',' ').Trim()}}, @{N='_Full';E={$_.Message}} }
-        7 { Get-WinEvent -FilterHashtable @{LogName="System";Id=@(7,11,51,52,98,140)} -MaxEvents 40 -ErrorAction SilentlyContinue |
-              Select-Object TimeCreated, Id, ProviderName, @{N="Message";E={($_.Message -replace '\s+',' ').Trim()}}, @{N='_Full';E={$_.Message}} }
+    # Order matches the logType ComboBox.
+    $preset = @('SystemErrors','AppErrors','SystemWarnings','FailedLogins','Critical','AppCrashes','Whea','DiskErrors')[(& $ctl "logType").SelectedIndex]
+    Invoke-AsyncRead -FunctionName 'Get-LogPreset' -Arguments @($preset) -Label "log: $preset" -Button (& $ctl "btnLogLoad") -OnResult {
+        param($d); $script:logData = @($d); Apply-LogFilter; Set-Status "Loaded $($script:logData.Count) entries"
     }
-    $script:logData = @($data)
-    Apply-LogFilter
-    Set-Status "Loaded $(@($script:logData).Count) entries"
 })
 
 (& $ctl "logFilter").Add_TextChanged({ Apply-LogFilter })
@@ -643,14 +554,15 @@ function Apply-LogFilter {
 (& $ctl "btnLogAround").Add_Click({
     $t = ConvertTo-AroundTime (& $ctl "logAround").Text
     if ($null -eq $t) { Set-Status "Enter a time as HH:mm (today) or yyyy-MM-dd HH:mm"; return }
-    Set-Status "Loading events around $($t.ToString('yyyy-MM-dd HH:mm'))..."
-    $script:logData = @(Get-EventsAround $t)
-    Apply-LogFilter
-    Set-Status "Loaded $(@($script:logData).Count) System/Application events within +/-5 min of $($t.ToString('HH:mm'))"
-    Write-ActionLog "Correlated events around $($t.ToString('yyyy-MM-dd HH:mm'))"
+    Invoke-AsyncRead -FunctionName 'Get-EventsAround' -Arguments @($t, 5) -Label "events around $($t.ToString('yyyy-MM-dd HH:mm'))" -Button (& $ctl "btnLogAround") -OnResult {
+        param($d)
+        $script:logData = @($d); Apply-LogFilter
+        Set-Status "Loaded $($script:logData.Count) System/Application entries: $($script:readLabel) (+/- 5 min)"
+        Write-ActionLog "Correlated $($script:readLabel)"
+    }
 })
 
-# ------ wire: repair ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+# ------ wire: repair ----------------------------------------------------------
 
 # Data-driven: each repair op is a button + command + label + optional confirm prompt.
 $repairOps = @(
@@ -679,115 +591,87 @@ foreach ($op in $repairOps) {
     $o.ScrollToEnd()
 })
 
-# ------ wire: cleanup ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+# ------ wire: cleanup ---------------------------------------------------------
 
 (& $ctl "btnCalcSizes").Add_Click({
-    $o = & $ctl "cleanOut"; $o.Text = "Calculating...`r`n"
-    $o.AppendText(("  User Temp        : {0} MB`r`n" -f (Get-FolderSizeMB $env:TEMP)))
-    $o.AppendText(("  Windows Temp     : {0} MB`r`n" -f (Get-FolderSizeMB "$env:SystemRoot\Temp")))
-    $o.AppendText(("  WU Cache         : {0} MB`r`n" -f (Get-FolderSizeMB "$env:SystemRoot\SoftwareDistribution\Download")))
-    $o.AppendText(("  Prefetch         : {0} MB`r`n" -f (Get-FolderSizeMB "$env:SystemRoot\Prefetch")))
+    if (Test-ReadBusy) { return }
+    (& $ctl "cleanOut").Text = "Calculating...`r`n"
+    Invoke-AsyncRead -FunctionName 'Get-CleanupSizes' -Label 'folder sizes' -Button (& $ctl "btnCalcSizes") -OnResult {
+        param($d); foreach ($r in $d) { (& $ctl "cleanOut").AppendText(("  {0,-17}: {1} MB`r`n" -f $r.Label, $r.MB)) }
+    }
 })
 (& $ctl "btnClean").Add_Click({
+    if (Test-ReadBusy) { return }
+    $steps = [string[]](Get-CheckedSteps ([ordered]@{ ckUserTemp='UserTemp'; ckWinTemp='WinTemp'; ckWuCache='WuCache'; ckThumbs='Thumbs'; ckPrefetch='Prefetch'; ckRecycle='Recycle' }))
+    if (-not $steps.Count) { Set-Status "Tick at least one item to clean"; return }
     if ([System.Windows.MessageBox]::Show("Delete the selected cache/temp files?","Confirm cleanup","YesNo","Warning") -ne "Yes") { return }
-    $o = & $ctl "cleanOut"; $o.AppendText("`r`n=== Cleanup ===`r`n")
-    $results = @()
-    if ((& $ctl "ckUserTemp").IsChecked) { $results += Remove-WithCount -Path $env:TEMP -Label "User Temp" }
-    if ((& $ctl "ckWinTemp").IsChecked)  { $results += Remove-WithCount -Path "$env:SystemRoot\Temp" -Label "Windows Temp" }
-    if ((& $ctl "ckWuCache").IsChecked)  {
-        Stop-Service wuauserv -Force -ErrorAction SilentlyContinue
-        $results += Remove-WithCount -Path "$env:SystemRoot\SoftwareDistribution\Download" -Label "WU Cache"
-        Start-Service wuauserv -ErrorAction SilentlyContinue
-    }
-    if ((& $ctl "ckThumbs").IsChecked)   { $results += Remove-ThumbnailCache }
-    if ((& $ctl "ckPrefetch").IsChecked) { $results += Remove-WithCount -Path "$env:SystemRoot\Prefetch" -Label "Prefetch" }
-    if ((& $ctl "ckRecycle").IsChecked)  {
-        Clear-RecycleBin -Force -ErrorAction SilentlyContinue
-        $o.AppendText("  Recycle Bin emptied`r`n")
-    }
-    foreach ($r in $results) {
-        $script:CLEANUP_STATS.Add($r)
-        if ($r.Note) { $o.AppendText(("  {0,-18}: {1}`r`n" -f $r.Label, $r.Note)) }
-        else { $o.AppendText(("  {0,-18}: {1} files deleted, {2} skipped, {3} MB freed`r`n" -f $r.Label, $r.Deleted, $r.Skipped, $r.FreedMB)) }
-    }
-    $totDel = ($results | Measure-Object Deleted -Sum).Sum
-    $totMB  = [math]::Round(($results | Measure-Object FreedMB -Sum).Sum,1)
-    $o.AppendText("  ----------------------------------------`r`n")
-    $o.AppendText(("  TOTAL: {0} files deleted, {1} MB freed`r`n" -f $totDel, $totMB))
-    $o.ScrollToEnd()
-    Write-ActionLog "Disk cleanup: $totDel files deleted, $totMB MB freed"
-    Set-Status "Cleanup complete: $totMB MB freed"
+    (& $ctl "cleanOut").AppendText("`r`n=== Cleanup ===`r`n")
+    Write-ActionLog "Started: disk cleanup ($($steps -join ', '))"
+    Invoke-AsyncRead -FunctionName 'Invoke-CleanupSet' -Arguments @(,$steps) -Label 'disk cleanup' -Button (& $ctl "btnClean") -Changes -OnResult {
+        param($d)
+        $t = Show-CleanupResults (& $ctl "cleanOut") $d
+        Write-ActionLog "Disk cleanup: $($t.Deleted) files deleted, $($t.FreedMB) MB freed"
+        Set-Status "Cleanup complete: $($t.FreedMB) MB freed"
+    } -OnFail { param($e); (& $ctl "cleanOut").AppendText("  Cleanup failed: $e`r`n") }
 })
 (& $ctl "btnCleanmgr").Add_Click({ Start-Process cleanmgr })
 
-# ------ wire: optimize ------------------------------------------------------------------------
+# ------ wire: optimize --------------------------------------------------------
 # Startup *management* (enable/disable) was removed in v5.0: on Intune-managed devices
 # startup programs are policy-owned, so Enterprise stays read-only. The Slowness Triage
 # below still reports a read-only enabled-startup COUNT via Get-SlownessTriage.
 
 (& $ctl "btnTriage").Add_Click({
-    Set-Status "Running slowness triage..."
-    $o = & $ctl "optimizeOut"; $o.Text = "SLOWNESS TRIAGE  -  $env:COMPUTERNAME  -  $(Get-Date -Format 'yyyy-MM-dd HH:mm')`r`n`r`n"
-    foreach ($c in (Get-SlownessTriage)) {
-        $o.AppendText(("  [{0,-4}] {1,-24} {2}`r`n" -f $c.Result, $c.Check, $c.Detail))
-    }
-    $o.AppendText("`r`nTip: WARN/FAIL rows are your remediation list. Use Quick Optimize or a reboot.`r`n")
-    Set-Status "Triage complete"
+    if (Test-ReadBusy) { return }
+    (& $ctl "optimizeOut").Text = "SLOWNESS TRIAGE  -  $env:COMPUTERNAME  -  $(Get-Date -Format 'yyyy-MM-dd HH:mm')`r`n`r`n"
+    Invoke-AsyncRead -FunctionName 'Get-SlownessTriage' -Label 'slowness triage' -Button (& $ctl "btnTriage") -OnResult {
+        param($d)
+        $o = & $ctl "optimizeOut"
+        foreach ($c in $d) { $o.AppendText(("  [{0,-4}] {1,-24} {2}`r`n" -f $c.Result, $c.Check, $c.Detail)) }
+        $o.AppendText("`r`nTip: WARN/FAIL rows are your remediation list. Use Quick Optimize or a reboot.`r`n")
+        Set-Status "Triage complete"
+    } -OnFail { param($e); (& $ctl "optimizeOut").AppendText("Failed: $e`r`n") }
 })
 
 (& $ctl "btnQuickOpt").Add_Click({
+    if (Test-ReadBusy) { return }
     if ([System.Windows.MessageBox]::Show("Quick Optimize clears temp, Windows Update cache, thumbnails, prefetch, empties the Recycle Bin and flushes DNS. Caches only - no user files. Continue?","Quick Optimize","YesNo","Warning") -ne "Yes") { return }
-    Set-Status "Optimizing..."
-    $o = & $ctl "optimizeOut"; $o.Text = "QUICK OPTIMIZE  -  $(Get-Date -Format 'HH:mm:ss')`r`n`r`n"
-    $results = @()
-    $results += Remove-WithCount -Path $env:TEMP -Label "User Temp"
-    $results += Remove-WithCount -Path "$env:SystemRoot\Temp" -Label "Windows Temp"
-    $results += Remove-ThumbnailCache
-    $results += Remove-WithCount -Path "$env:SystemRoot\Prefetch" -Label "Prefetch"
-    Stop-Service wuauserv -Force -ErrorAction SilentlyContinue
-    $results += Remove-WithCount -Path "$env:SystemRoot\SoftwareDistribution\Download" -Label "WU Cache"
-    Start-Service wuauserv -ErrorAction SilentlyContinue
-    Clear-RecycleBin -Force -ErrorAction SilentlyContinue
-    ipconfig /flushdns | Out-Null
-    foreach ($r in $results) {
-        $script:CLEANUP_STATS.Add($r)
-        if ($r.Note) { $o.AppendText(("  {0,-18}: {1}`r`n" -f $r.Label, $r.Note)) }
-        else { $o.AppendText(("  {0,-18}: {1} files, {2} MB freed`r`n" -f $r.Label, $r.Deleted, $r.FreedMB)) }
-    }
-    $o.AppendText("  Recycle Bin       : emptied`r`n")
-    $o.AppendText("  DNS cache         : flushed`r`n")
-    $totMB = [math]::Round(($results | Measure-Object FreedMB -Sum).Sum,1)
-    $o.AppendText("  ----------------------------------------`r`n")
-    $o.AppendText(("  TOTAL FREED: {0} MB`r`n" -f $totMB))
-    Set-Status "Quick Optimize complete: $totMB MB freed"
+    (& $ctl "optimizeOut").Text = "QUICK OPTIMIZE  -  $(Get-Date -Format 'HH:mm:ss')`r`n`r`n"
+    $steps = [string[]]('UserTemp','WinTemp','Thumbs','Prefetch','WuCache','Recycle','Dns')
+    Write-ActionLog "Started: Quick Optimize ($($steps -join ', '))"
+    Invoke-AsyncRead -FunctionName 'Invoke-CleanupSet' -Arguments @(,$steps) -Label 'Quick Optimize' -Button (& $ctl "btnQuickOpt") -Changes -OnResult {
+        param($d)
+        $t = Show-CleanupResults (& $ctl "optimizeOut") $d
+        Write-ActionLog "Quick Optimize: $($t.Deleted) files deleted, $($t.FreedMB) MB freed"
+        Set-Status "Quick Optimize complete: $($t.FreedMB) MB freed"
+    } -OnFail { param($e); (& $ctl "optimizeOut").AppendText("  Quick Optimize failed: $e`r`n") }
 })
 
-# ------ wire: report ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+# ------ wire: report ----------------------------------------------------------
 
-
-# Build, save (Desktop) and open the HTML report; returns the saved path.
-# Shared by the Report tab's Generate button and the top-bar Export button.
-function Export-Report {
-    $D    = Build-ReportData (& $ctl "txtTicket").Text (& $ctl "txtNotes").Text
-    $html = New-ItmtHtmlReport $D
-    $path = "$(Get-ItmtDesktop)\ITMT_Report_$(Get-Date -Format 'yyyyMMdd_HHmmss').html"
-    $html | Set-Content -Path $path -Encoding UTF8
-    Start-Process $path
-    Write-ActionLog "Generated HTML report: $path"
-    $path
+# Build and save the HTML report off-thread, then open it. Shared by the Report tab's
+# Generate button and the top-bar Export button.
+function Export-Report ($button) {
+    Invoke-AsyncRead -FunctionName 'New-ReportFile' -Label 'HTML report' -Button $button -Arguments @(
+        (& $ctl "txtTicket").Text, (& $ctl "txtNotes").Text, $script:DIAG, @($script:CLEANUP_STATS), "$(Get-ItmtDesktop)", $VERSION
+    ) -OnResult {
+        param($d)
+        $path  = @($d)[0]
+        $extra = if ($script:DIAG) { " (with full diagnostics)" } else { "" }
+        (& $ctl "reportOut").Text = "Report saved$extra to:`r`n$path`r`n`r`nOpening in browser..."
+        Start-Process $path
+        Write-ActionLog "Generated HTML report: $path"
+        Set-Status "Report saved: $path"
+    } -OnFail { param($e); (& $ctl "reportOut").Text = "Report failed: $e" }
 }
 
 # (Save-Native + Export-HandoverBundle moved to itmt-ent-data.ps1 in v5.10 - one
 # shared builder for the GUI's async runspace and the headless collector.)
 
-(& $ctl "btnGenReport").Add_Click({
-    $path  = Export-Report
-    $extra = if ($script:DIAG) { " (with full diagnostics)" } else { "" }
-    (& $ctl "reportOut").Text = "Report saved$extra to:`r`n$path`r`n`r`nOpening in browser..."
-    Set-Status "Report generated"
-})
+(& $ctl "btnGenReport").Add_Click({ Export-Report (& $ctl "btnGenReport") })
 
 (& $ctl "btnCollect").Add_Click({
+    if (Test-ReadBusy) { return }
     (& $ctl "reportOut").Text = "Collecting full diagnostics (system, enrollment, BitLocker, updates, disk health, problem devices, crashes)...`r`n"
     # True off-thread collection: the event-log-heavy read runs in a background runspace
     # via Invoke-AsyncRead (dot-sources lib+data, calls Get-FullDiagnostics by name -
@@ -813,15 +697,19 @@ function Export-Report {
 })
 
 (& $ctl "btnCopySummary").Add_Click({
-    $D = Build-ReportData (& $ctl "txtTicket").Text (& $ctl "txtNotes").Text
-    $summary = New-ItmtTicketSummary $D
-    try { [System.Windows.Clipboard]::SetText($summary) }
-    catch { Set-Clipboard -Value $summary }
-    (& $ctl "reportOut").Text = "Copied to clipboard - paste into your ticket:`r`n`r`n$summary"
-    Set-Status "Summary copied to clipboard"
+    Invoke-AsyncRead -FunctionName 'New-ReportSummary' -Label 'summary' -Button (& $ctl "btnCopySummary") -Arguments @(
+        (& $ctl "txtTicket").Text, (& $ctl "txtNotes").Text, $script:DIAG, @($script:CLEANUP_STATS), $VERSION
+    ) -OnResult {
+        param($d)
+        $summary = $d -join "`r`n"
+        try { [System.Windows.Clipboard]::SetText($summary) } catch { Set-Clipboard -Value $summary }
+        (& $ctl "reportOut").Text = "Copied to clipboard - paste into your ticket:`r`n`r`n$summary"
+        Set-Status "Summary copied to clipboard"
+    }
 })
 
 (& $ctl "btnBundle").Add_Click({
+    if (Test-ReadBusy) { return }
     (& $ctl "reportOut").Text = "Building handover bundle (report, dsregcmd, gpresult, ipconfig, connections, recent errors, deep triage, action log)...`r`nThis takes ~15-25s while gpresult / dsregcmd and the triage reads run - the window stays responsive.`r`n"
     # True off-thread since v5.10: Export-HandoverBundle lives in itmt-ent-data.ps1 and
     # runs in the Invoke-AsyncRead runspace (replaces the v4.6 Dispatcher deferral,
@@ -860,9 +748,9 @@ function Show-TriageText ($text) { (& $ctl "triageOut").Text = ($text -join "`r`
 function Run-TriageRead ($fn, $label, $btn) {
     Invoke-AsyncRead -FunctionName $fn -Label $label -Button $btn -OnResult {
         param($result); Show-TriageText $result; Write-ActionLog "Triage: $($script:readLabel)"
-    }
+    } -OnFail { param($e); Show-TriageText "Triage failed: $e" }
 }
-(& $ctl "btnFullTriage").Add_Click({ (& $ctl "triageOut").Text = "Running full triage (memory, boot, software, errors, crashes, network)...`r`nThis takes a few seconds."; Run-TriageRead 'Get-FullTriageText' 'full triage' (& $ctl "btnFullTriage") })
+(& $ctl "btnFullTriage").Add_Click({ if (Test-ReadBusy) { return }; (& $ctl "triageOut").Text = "Running full triage (memory, boot, software, errors, crashes, network)...`r`nThis takes a few seconds."; Run-TriageRead 'Get-FullTriageText' 'full triage' (& $ctl "btnFullTriage") })
 (& $ctl "btnMemPressure").Add_Click({ Run-TriageRead 'Get-MemoryPressureText' 'memory pressure' (& $ctl "btnMemPressure") })
 (& $ctl "btnBootPerf").Add_Click({ Run-TriageRead 'Get-BootPerformanceText' 'boot performance' (& $ctl "btnBootPerf") })
 (& $ctl "btnCrashDetail").Add_Click({ Run-TriageRead 'Get-BsodDetailText' 'crash detail' (& $ctl "btnCrashDetail") })
@@ -879,52 +767,31 @@ function Run-TriageRead ($fn, $label, $btn) {
     Set-Status "Triage saved to $f"
 })
 (& $ctl "btnBaseline").Add_Click({
-    Set-Status "Capturing baseline..."
-    $script:SNAP_A = Get-Snapshot
-    $a = $script:SNAP_A
-    (& $ctl "reportOut").Text = "Baseline captured at $($a.Time.ToString('HH:mm:ss')):`r`n" +
-        "  Free C: $($a.FreeC_GB) GB`r`n  Free RAM: $($a.FreeRAM_GB) GB`r`n" +
-        "  Processes: $($a.ProcCount)  Running services: $($a.SvcRunning)`r`n" +
-        "  Reboot pending: $($a.PendingReboot)  User temp: $($a.UserTempMB) MB`r`n`r`n" +
-        "Now perform your fixes, then click 'Compare Now'."
-    Set-Status "Baseline captured"
+    Invoke-AsyncRead -FunctionName 'Get-Snapshot' -Label 'baseline' -Button (& $ctl "btnBaseline") -OnResult {
+        param($d); $script:SNAP_A = @($d)[0]; Show-Baseline $script:SNAP_A; Set-Status "Baseline captured"
+    }
 })
 
 (& $ctl "btnCompare").Add_Click({
     if (-not $script:SNAP_A) { (& $ctl "reportOut").Text = "Capture a baseline first."; return }
-    $a = $script:SNAP_A; $b = Get-Snapshot
-    $fmt = {
-        param($label, $va, $vb, $unit, $goodUp)
-        $delta = [math]::Round($vb - $va, 2)
-        $arrow = if ($delta -gt 0) { "+" } else { "" }
-        "  {0,-22}: {1} -> {2} {3}  ({4}{5})" -f $label, $va, $vb, $unit, $arrow, $delta
+    Invoke-AsyncRead -FunctionName 'Get-Snapshot' -Label 'comparison' -Button (& $ctl "btnCompare") -OnResult {
+        param($d); Show-Comparison $script:SNAP_A @($d)[0]; Set-Status "Comparison complete"
     }
-    $o = & $ctl "reportOut"
-    $o.Text  = "BEFORE / AFTER  ($($a.Time.ToString('HH:mm:ss')) -> $($b.Time.ToString('HH:mm:ss')))`r`n`r`n"
-    $o.AppendText((& $fmt "Free disk C:" $a.FreeC_GB $b.FreeC_GB "GB") + "`r`n")
-    $o.AppendText((& $fmt "Free RAM" $a.FreeRAM_GB $b.FreeRAM_GB "GB") + "`r`n")
-    $o.AppendText((& $fmt "Process count" $a.ProcCount $b.ProcCount "") + "`r`n")
-    $o.AppendText((& $fmt "Running services" $a.SvcRunning $b.SvcRunning "") + "`r`n")
-    $o.AppendText((& $fmt "User temp" $a.UserTempMB $b.UserTempMB "MB") + "`r`n")
-    $o.AppendText("  Reboot pending        : $($a.PendingReboot) -> $($b.PendingReboot)`r`n")
-    $freed = [math]::Round($b.FreeC_GB - $a.FreeC_GB, 2)
-    if ($freed -gt 0) { $o.AppendText("`r`nDisk freed: $freed GB`r`n") }
-    Set-Status "Comparison complete"
 })
 
-# ------ wire: top bar ---------------------------------------------------------------------------
+# ------ wire: top bar ---------------------------------------------------------
 
 (& $ctl "btnTopRefresh").Add_Click({
     switch ($script:currentPage) {
         'Dashboard' { Refresh-Dashboard }
         'Services'  { Load-Services }
-        'Printers'  { (& $ctl "printerGrid").ItemsSource = @(Get-Printers); Update-SpoolerStatus; Set-Status "Printers refreshed" }
+        'Printers'  {
+            Invoke-AsyncRead -FunctionName 'Get-Printers' -Label 'printers' -Button (& $ctl "btnPrintersLoad") -OnResult {
+                param($d); (& $ctl "printerGrid").ItemsSource = @($d); Update-SpoolerStatus; Set-Status "Printers refreshed"
+            }
+        }
         default     { Set-Status "Nothing to refresh on this page" }
     }
 })
 
-(& $ctl "btnTopExport").Add_Click({
-    Export-Report | Out-Null
-    Set-Status "Report exported to Desktop"
-})
-
+(& $ctl "btnTopExport").Add_Click({ Export-Report (& $ctl "btnTopExport") })

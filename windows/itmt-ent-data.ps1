@@ -1,4 +1,6 @@
-# ITMT Enterprise - data-gathering functions. Dot-sourced by itmt-enterprise-gui.ps1.
+# ITMT Enterprise - Enterprise-only data functions (enrollment, BitLocker, domain, VSS,
+# certificates, handover bundle). Loaded after itmt-lib / itmt-triage / itmt-data by the
+# GUI, its async runspaces and the collector. Reads shared with Personal: itmt-data.ps1.
 # Pure reads only (WMI/CIM/registry/native exes); no WPF/UI. Zero external dependencies.
 
 # ------ network diagnostics (Iter 2) ------------------------------------------
@@ -190,67 +192,6 @@ function _WmiStr ($arr) {
     (($arr | Where-Object { $_ -gt 0 } | ForEach-Object { [char]$_ }) -join '').Trim()
 }
 
-# Connected displays via WmiMonitorID (root\wmi; standard-user ok) - asset-friendly
-# (manufacturer / model / serial / year). Virtual/remote displays may not report EDID.
-function Get-TopProcessSample ([int]$Seconds = 3, [int]$Top = 30) {
-    # Two-point CPU sample - real CPU %, Task Manager style. Get-Process .CPU is
-    # cumulative seconds since process start and says nothing about "now".
-    # Sleeps for $Seconds, so callers MUST run this off-thread (Invoke-AsyncRead).
-    $cores = [Environment]::ProcessorCount
-    $s1 = @{}
-    foreach ($p in Get-Process) { try { $s1[$p.Id] = $p.TotalProcessorTime.TotalMilliseconds } catch {} }
-    $sw = [System.Diagnostics.Stopwatch]::StartNew()
-    Start-Sleep -Milliseconds ($Seconds * 1000)
-    $elapsed = $sw.Elapsed.TotalMilliseconds
-    $rows = foreach ($p in Get-Process) {
-        $cpu = $null
-        try {
-            if ($s1.ContainsKey($p.Id)) {
-                $cpu = [math]::Max(0, [math]::Round((($p.TotalProcessorTime.TotalMilliseconds - $s1[$p.Id]) / ($elapsed * $cores)) * 100, 1))
-            }
-        } catch {}
-        [PSCustomObject]@{
-            'CPU %'   = $cpu     # null = started mid-sample or access denied
-            'RAM(MB)' = [math]::Round($p.WorkingSet64/1MB,1)
-            Id        = $p.Id
-            Name      = $p.ProcessName
-        }
-    }
-    # Sort by CPU %, then RAM as tiebreaker - on an idle machine every row ties
-    # at 0% CPU, so without the RAM key the top list is arbitrary small svchosts
-    # instead of the actual memory hogs.
-    @($rows | Sort-Object @{Expression={ if ($null -eq $_.'CPU %') { -1.0 } else { [double]$_.'CPU %' } }; Descending=$true},
-                          @{Expression={ [double]$_.'RAM(MB)' }; Descending=$true} |
-        Select-Object -First $Top)
-}
-
-function Get-GpuInfo {
-    # Win32_VideoController.AdapterRAM is a uint32 - it caps at 4 GB, so every
-    # modern card lies (an RTX 3090 reports 4095 MB). The display driver stores
-    # the true size as a QWORD (HardwareInformation.qwMemorySize) under its
-    # class key; match it to the controller by MatchingDeviceId prefix.
-    $regRoot = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}'
-    $keys = @(Get-ChildItem $regRoot -ErrorAction SilentlyContinue |
-        Where-Object { $_.PSChildName -match '^\d{4}$' } |
-        ForEach-Object { Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue })
-    @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object {
-        $pnp = "$($_.PNPDeviceID)"
-        $qw = $null
-        foreach ($k in $keys) {
-            if ($k.MatchingDeviceId -and $pnp -like "$($k.MatchingDeviceId)*") {
-                $qw = $k.'HardwareInformation.qwMemorySize'; break
-            }
-        }
-        $mb = if ($qw) { [math]::Round($qw/1MB,0) } else { [math]::Round($_.AdapterRAM/1MB,0) }
-        [PSCustomObject]@{
-            Name          = $_.Name
-            'VRAM(MB)'    = $mb
-            DriverVersion = $_.DriverVersion
-            Resolution    = "$($_.CurrentHorizontalResolution)x$($_.CurrentVerticalResolution)"
-        }
-    })
-}
-
 function Get-DisplayInfo {
     Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorID -ErrorAction SilentlyContinue | ForEach-Object {
         [PSCustomObject]@{
@@ -313,132 +254,7 @@ function Get-InstalledSoftware {
         Sort-Object DisplayName -Unique
 }
 
-# ------ data helpers (shared by GUI + report) ---------------------------------------------------------------------------------------------------------------
-
-function Test-IsAdmin {
-    ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
-        [Security.Principal.WindowsBuiltInRole]::Administrator)
-}
-
-# Test-NetTarget (network-target validator) and ConvertTo-PingCount now live in
-# itmt-lib.ps1 (dot-sourced above) so they can be unit-tested.
-
-function Get-FolderSizeMB ($path) {
-    if (-not (Test-Path $path)) { return 0 }
-    [math]::Round((Get-ChildItem $path -Recurse -Force -ErrorAction SilentlyContinue |
-        Measure-Object Length -Sum).Sum / 1MB, 1)
-}
-
-function Remove-WithCount {
-    param([string]$Path, [string]$Label)
-    if (-not (Test-Path $Path)) {
-        return [PSCustomObject]@{ Label=$Label; Deleted=0; Skipped=0; FreedMB=0; Note="path not found" }
-    }
-    $before = Get-ChildItem $Path -Recurse -Force -ErrorAction SilentlyContinue | Where-Object { -not $_.PSIsContainer }
-    $count  = $before.Count
-    $sizeMB = [math]::Round(($before | Measure-Object Length -Sum).Sum / 1MB, 1)
-    if ($count -eq 0) {
-        return [PSCustomObject]@{ Label=$Label; Deleted=0; Skipped=0; FreedMB=0; Note="already clean" }
-    }
-    Remove-Item "$Path\*" -Recurse -Force -ErrorAction SilentlyContinue
-    $after   = Get-ChildItem $Path -Recurse -Force -ErrorAction SilentlyContinue | Where-Object { -not $_.PSIsContainer }
-    $deleted = $count - $after.Count
-    [PSCustomObject]@{ Label=$Label; Deleted=$deleted; Skipped=$after.Count; FreedMB=$sizeMB; Note="" }
-}
-
-function Remove-ThumbnailCache {
-    $bf  = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\Windows\Explorer" -Filter "thumbcache_*.db" -ErrorAction SilentlyContinue
-    $sz  = [math]::Round(($bf | Measure-Object Length -Sum).Sum / 1MB, 1)
-    $del = 0; $sk = 0
-    foreach ($f in $bf) { try { Remove-Item $f.FullName -Force -ErrorAction Stop; $del++ } catch { $sk++ } }
-    [PSCustomObject]@{ Label="Thumbnail Cache"; Deleted=$del; Skipped=$sk; FreedMB=$sz; Note="" }
-}
-
-function Get-SystemSummary {
-    # Each CIM read is guarded so a broken WMI repository degrades to "unavailable"
-    # per field instead of throwing and taking down the dashboard / report / collect.
-    $cs   = try { Get-CimInstance Win32_ComputerSystem -ErrorAction Stop } catch { $null }
-    $os   = try { Get-CimInstance Win32_OperatingSystem -ErrorAction Stop } catch { $null }
-    $cpu  = try { Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1 } catch { $null }
-    $bios = try { Get-CimInstance Win32_BIOS -ErrorAction Stop } catch { $null }
-    if ($os) {
-        $totalRam  = [math]::Round($os.TotalVisibleMemorySize / 1MB, 1)
-        $freeRam   = [math]::Round($os.FreePhysicalMemory / 1MB, 1)
-        $usedRam   = [math]::Round($totalRam - $freeRam, 1)
-        $ramPct    = if ($totalRam -gt 0) { [math]::Round(($usedRam / $totalRam) * 100, 0) } else { 0 }
-        $uptime    = (Get-Date) - $os.LastBootUpTime
-        $uptimeStr = "$($uptime.Days)d $($uptime.Hours)h $($uptime.Minutes)m"
-        $lastBoot  = $os.LastBootUpTime
-    } else {
-        $totalRam = 0; $usedRam = 0; $ramPct = 0; $uptimeStr = 'unavailable'; $lastBoot = $null
-    }
-    [PSCustomObject]@{
-        Hostname  = if ($cs)   { $cs.Name } else { $env:COMPUTERNAME }
-        Model     = if ($cs)   { "$($cs.Manufacturer) $($cs.Model)" } else { 'unavailable' }
-        OS        = if ($os)   { "$($os.Caption) ($($os.Version))" } else { 'unavailable' }
-        BIOS      = if ($bios) { "$($bios.Manufacturer) v$($bios.SMBIOSBIOSVersion)" } else { 'unavailable' }
-        Serial    = if ($bios) { "$($bios.SerialNumber)".Trim() } else { 'unavailable' }
-        Domain    = if ($cs)   { $cs.Domain } else { 'unavailable' }
-        CPU       = if ($cpu)  { $cpu.Name } else { 'unavailable' }
-        Cores     = if ($cpu)  { "$($cpu.NumberOfCores)C / $($cpu.NumberOfLogicalProcessors)T" } else { 'n/a' }
-        RamTotal  = $totalRam
-        RamUsed   = $usedRam
-        RamPct    = $ramPct
-        Uptime    = $uptimeStr
-        LastBoot  = $lastBoot
-        User      = $env:USERNAME
-        IsAdmin   = (Test-IsAdmin)
-    }
-}
-
-function Get-DiskInfo {
-    Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Used -ne $null } | ForEach-Object {
-        $total = [math]::Round(($_.Used + $_.Free) / 1GB, 1)
-        $used  = [math]::Round($_.Used / 1GB, 1)
-        $free  = [math]::Round($_.Free / 1GB, 1)
-        $pct   = if ($total -gt 0) { [math]::Round(($used / $total) * 100, 0) } else { 0 }
-        [PSCustomObject]@{ Drive=$_.Name; "Total(GB)"=$total; "Used(GB)"=$used; "Free(GB)"=$free; "Used%"=$pct }
-    }
-}
-
-function Get-BatteryInfo {
-    $b = Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue
-    if (-not $b) { return $null }
-    $map = @{1="Discharging";2="AC Power";3="Fully Charged";4="Low";5="Critical";
-             6="Charging";7="Charging/High";8="Charging/Low";9="Charging/Critical";10="Undefined";11="Partially Charged"}
-    $status = if ($map.ContainsKey([int]$b.BatteryStatus)) { $map[[int]$b.BatteryStatus] } else { "Unknown" }
-
-    $designMwh=$null; $fullMwh=$null; $cycle=$null; $mfr=$null
-    $ws = Get-WmiObject -Namespace "root\WMI" -Class BatteryStaticData -ErrorAction SilentlyContinue | Select-Object -First 1
-    $wf = Get-WmiObject -Namespace "root\WMI" -Class BatteryFullChargedCapacity -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($ws -and $wf -and $ws.DesignedCapacity -gt 0) {
-        $designMwh=$ws.DesignedCapacity; $fullMwh=$wf.FullChargedCapacity; $mfr=$ws.ManufactureName
-    } else {
-        $rpt = "$env:TEMP\itmt_batrpt.html"
-        powercfg /batteryreport /output $rpt 2>&1 | Out-Null
-        if (Test-Path $rpt) {
-            $h = Get-Content $rpt -Raw -ErrorAction SilentlyContinue
-            if ($h) {
-                $md = [regex]::Match($h,'DESIGN CAPACITY\s*</span[^>]*>\s*<span[^>]*>\s*([\d,]+)\s*mWh')
-                $mf = [regex]::Match($h,'FULL CHARGE CAPACITY\s*</span[^>]*>\s*<span[^>]*>\s*([\d,]+)\s*mWh')
-                $mc = [regex]::Match($h,'CYCLE COUNT\s*</span[^>]*>\s*<span[^>]*>\s*([\d,]+)')
-                $mm = [regex]::Match($h,'MANUFACTURER\s*</span[^>]*>\s*<span[^>]*>\s*([^<]+)')
-                if ($md.Success){$designMwh=[int]($md.Groups[1].Value -replace ',','')}
-                if ($mf.Success){$fullMwh=[int]($mf.Groups[1].Value -replace ',','')}
-                if ($mc.Success){$cycle=[int]($mc.Groups[1].Value -replace ',','')}
-                if ($mm.Success){$mfr=$mm.Groups[1].Value.Trim()}
-            }
-            Remove-Item $rpt -Force -ErrorAction SilentlyContinue
-        }
-    }
-    $health = if ($designMwh -and $designMwh -gt 0) { [math]::Round($fullMwh/$designMwh*100,1) } else { $null }
-    [PSCustomObject]@{
-        Charge=$b.EstimatedChargeRemaining; Status=$status
-        DesignMwh=$designMwh; FullMwh=$fullMwh; Health=$health
-        Wear=if($health){[math]::Round(100-$health,1)}else{$null}
-        Cycle=$cycle; Manufacturer=$mfr
-    }
-}
+# ------ enrollment + encryption ------------------------------------------------
 
 function Get-EnrollmentInfo {
     $raw = & dsregcmd /status 2>$null
@@ -486,51 +302,7 @@ function Get-BitLockerInfo {
     $out
 }
 
-function Get-PendingReboot {
-    $reasons = @()
-    if (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') { $reasons += 'Component-Based Servicing' }
-    if (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') { $reasons += 'Windows Update' }
-    $sm = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -ErrorAction SilentlyContinue
-    if ($sm.PendingFileRenameOperations) { $reasons += 'Pending file-rename operations' }
-    $cn1 = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\ComputerName\ActiveComputerName' -ErrorAction SilentlyContinue).ComputerName
-    $cn2 = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\ComputerName\ComputerName' -ErrorAction SilentlyContinue).ComputerName
-    if ($cn1 -and $cn2 -and $cn1 -ne $cn2) { $reasons += 'Pending computer rename' }
-    [PSCustomObject]@{ Pending = ($reasons.Count -gt 0); Reasons = $reasons }
-}
-
-function Get-UpdateInfo {
-    $hotfix = Get-HotFix -ErrorAction SilentlyContinue | Sort-Object InstalledOn -Descending |
-        Select-Object -First 15 HotFixID, Description, InstalledOn
-    $lastInstall = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\Results\Install' -ErrorAction SilentlyContinue).LastSuccessTime
-    $lastSearch  = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\Results\Detect'  -ErrorAction SilentlyContinue).LastSuccessTime
-    $failures = Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Microsoft-Windows-WindowsUpdateClient'; Id=20} -MaxEvents 10 -ErrorAction SilentlyContinue |
-        Select-Object TimeCreated, @{N='Detail';E={$_.Message -replace '\s+',' '}}
-    [PSCustomObject]@{ Hotfixes=$hotfix; LastInstall=$lastInstall; LastSearch=$lastSearch; Failures=@($failures) }
-}
-
 # ---- v5.4: SD ticket killers (read-only) --------------------------------------
-
-function Get-DefenderStatus {
-    # AV posture. Prefers the Defender module; falls back to SecurityCenter2 so a
-    # device running third-party AV still gets an answer instead of an error.
-    try {
-        $s = Get-MpComputerStatus -ErrorAction Stop
-        [PSCustomObject]@{
-            Kind               = 'Defender'
-            AntivirusEnabled   = [bool]$s.AntivirusEnabled
-            RealTimeProtection = [bool]$s.RealTimeProtectionEnabled
-            TamperProtected    = [bool]$s.IsTamperProtected
-            SigAgeDays         = [int]$s.AntivirusSignatureAge
-            SigLastUpdated     = "$($s.AntivirusSignatureLastUpdated)"
-            LastQuickScan      = "$($s.QuickScanEndTime)"
-            Engine             = "$($s.AMEngineVersion)"
-        }
-    } catch {
-        $av = Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct -ErrorAction SilentlyContinue
-        if ($av) { [PSCustomObject]@{ Kind='ThirdParty'; Products=@($av | ForEach-Object { "$($_.displayName)" }) } }
-        else { $null }
-    }
-}
 
 function Get-DomainTrustInfo {
     # Machine-account secure channel to the DC - the "trust relationship between this
@@ -551,54 +323,6 @@ function Get-DomainTrustInfo {
     }
 }
 
-function Get-TimeSyncStatus {
-    # Windows Time state (w32tm) - clock skew silently breaks Kerberos/SSO. The raw
-    # output (source, stratum, last successful sync) is readable as-is.
-    (w32tm /query /status 2>&1 | Out-String).Trim()
-}
-
-function Get-MappedDrives {
-    # SMB drive mappings with live status - first check for "my drive is gone" tickets.
-    @(Get-SmbMapping -ErrorAction SilentlyContinue | Select-Object Status, LocalPath, RemotePath)
-}
-
-function Get-ShareTest ($unc) {
-    # UNC reachability ladder. Called via Invoke-AsyncRead - a dead server can hang
-    # Test-Path/445 probes for many seconds and must never block the UI thread.
-    $lines = @("SHARE TEST  $unc", "")
-    $server = (($unc -replace '^\\\\','') -split '\\')[0]
-    $ip = $null
-    try { $ip = ([System.Net.Dns]::GetHostAddresses($server) | Select-Object -First 1).IPAddressToString } catch {}
-    $lines += ('[1] DNS resolve : {0,-26} {1}' -f $server, $(if ($ip) { "PASS ($ip)" } else { 'FAIL (name does not resolve)' }))
-    $tcp = $false
-    if ($ip) { $tcp = [bool](Test-NetConnection -ComputerName $server -Port 445 -WarningAction SilentlyContinue -ErrorAction SilentlyContinue).TcpTestSucceeded }
-    $lines += ('[2] SMB TCP 445 : {0,-26} {1}' -f $server, $(if ($tcp) { 'PASS' } else { 'FAIL (port blocked or host down)' }))
-    $ok = $false
-    if ($tcp) { $ok = Test-Path -LiteralPath $unc -ErrorAction SilentlyContinue }
-    $lines += ('[3] Share access: {0,-26} {1}' -f $unc, $(if ($ok) { 'PASS (reachable as this user)' } else { 'FAIL (no access, or path not found)' }))
-    $lines
-}
-
-function Get-EventsAround ([datetime]$Center, [int]$Minutes = 5) {
-    # "It broke at 14:02" - System + Application events in a +/- window, oldest first,
-    # shaped like the Logs presets so the live filter and row tooltips just work.
-    $ev = Get-WinEvent -FilterHashtable @{
-        LogName   = @('System','Application')
-        StartTime = $Center.AddMinutes(-$Minutes)
-        EndTime   = $Center.AddMinutes($Minutes)
-    } -ErrorAction SilentlyContinue
-    @($ev | Sort-Object TimeCreated | Select-Object @{N='Time';E={$_.TimeCreated.ToString('HH:mm:ss')}},
-        @{N='Log';E={$_.LogName}}, @{N='Level';E={$_.LevelDisplayName}}, @{N='Source';E={$_.ProviderName}}, Id,
-        @{N='Message';E={$m = ("$($_.Message)" -replace '\s+',' ').Trim(); $m.Substring(0, [Math]::Min(200, $m.Length))}},
-        @{N='_Full';E={$_.Message}})
-}
-
-function Get-DriverInventory {
-    # Driver inventory (driverquery /v) - the companion to Problem Devices. Async caller.
-    @(driverquery /v /fo csv 2>$null | ConvertFrom-Csv |
-        Select-Object 'Module Name','Display Name','Driver Type','State','Start Mode','Link Date','Path')
-}
-
 # ---- v5.5: backup/restore health (Tier 2 backlog) ------------------------------
 
 function Get-VssWriters {
@@ -616,222 +340,7 @@ function Get-ShadowCopies {
         Select-Object @{N='Created';E={$_.InstallDate}}, @{N='Volume';E={$_.VolumeName}}, @{N='Shadow ID';E={$_.ID}})
 }
 
-function Get-PerfScores {
-    # v5.6: cached WinSAT scores (Win32_WinSAT, 1.0-9.9) - hardware-class context
-    # for slow-device tickets in one instant read. Nothing is benchmarked here;
-    # idle maintenance keeps the stored assessment fresh on most machines.
-    $w = Get-CimInstance Win32_WinSAT -ErrorAction SilentlyContinue
-    if (-not $w) { return $null }
-    $assessed = $null
-    try {
-        $f = Get-ChildItem "$env:WINDIR\Performance\WinSAT\DataStore\*Formal.Assessment*.xml" -ErrorAction SilentlyContinue |
-             Sort-Object LastWriteTime -Descending | Select-Object -First 1
-        if ($f) { $assessed = $f.LastWriteTime.ToString('yyyy-MM-dd') }
-    } catch {}
-    [PSCustomObject]@{
-        State    = [int]$w.WinSATAssessmentState   # 1 = valid
-        Base     = [double]$w.WinSPRLevel
-        Cpu      = [double]$w.CPUScore
-        Memory   = [double]$w.MemoryScore
-        Graphics = [double]$w.GraphicsScore
-        Disk     = [double]$w.DiskScore
-        Assessed = $assessed
-    }
-}
-
-function Get-DirtyBitStatus {
-    # v5.5 fix: chkntfs.exe refuses to LAUNCH from PowerShell on some Win11 installs
-    # (CreateProcess "Access is denied" even elevated - seen live on the dev machine;
-    # stock ACLs, asInvoker manifest, no IFEO/mitigation entry). Read the same facts
-    # from primary sources instead: fsutil for the dirty bit (needs admin - the app
-    # always is), BootExecute for a scheduled boot-time check.
-    $lines = @(((fsutil dirty query $env:SystemDrive 2>&1 | Out-String).Trim()), "")
-    $be = @((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -ErrorAction SilentlyContinue).BootExecute)
-    $lines += "BootExecute entries:"
-    foreach ($b in $be) { $lines += "  $b" }
-    $extra = @($be | Where-Object { "$_".Trim() -and "$_".Trim() -ne 'autocheck autochk *' })
-    $lines += $(if ($extra.Count) { "Non-default entry present - a boot-time check (or a third-party autochk hook) IS scheduled." }
-                else { "No boot-time chkdsk scheduled (default 'autocheck autochk *' only)." })
-    $lines -join "`r`n"
-}
-
-function Get-DiskHealth {
-    try {
-        Get-PhysicalDisk -ErrorAction Stop | ForEach-Object {
-            $rc = $null
-            try { $rc = Get-StorageReliabilityCounter -PhysicalDisk $_ -ErrorAction Stop } catch {}
-            [PSCustomObject]@{
-                Disk       = $_.FriendlyName
-                Media      = "$($_.MediaType)"
-                Health     = "$($_.HealthStatus)"
-                OpStatus   = ($_.OperationalStatus -join ',')
-                "Size(GB)" = [math]::Round($_.Size/1GB,0)
-                "Temp(C)"  = if ($rc) { $rc.Temperature } else { $null }
-                "Wear%"    = if ($rc) { $rc.Wear } else { $null }
-            }
-        }
-    } catch {
-        Get-CimInstance Win32_DiskDrive -ErrorAction SilentlyContinue |
-            Select-Object Model, @{N='Health';E={$_.Status}}, @{N='Size(GB)';E={[math]::Round($_.Size/1GB,0)}}
-    }
-}
-
-function Get-ProblemDevices {
-    Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue |
-        Where-Object { $_.ConfigManagerErrorCode -and $_.ConfigManagerErrorCode -ne 0 } |
-        Select-Object Name, @{N='ErrorCode';E={$_.ConfigManagerErrorCode}}, @{N='DeviceID';E={$_.DeviceID}}
-}
-
-function Get-CrashHistory {
-    $bug = Get-WinEvent -FilterHashtable @{LogName='System'; Id=1001; ProviderName='Microsoft-Windows-WER-SystemErrorReporting'} -MaxEvents 10 -ErrorAction SilentlyContinue |
-        Select-Object TimeCreated, @{N='Type';E={'BugCheck (BSOD)'}}, @{N='Detail';E={($_.Message -replace '\s+',' ').Substring(0,[Math]::Min(220,($_.Message -replace '\s+',' ').Length))}}
-    $unexpected = Get-WinEvent -FilterHashtable @{LogName='System'; Id=41} -MaxEvents 10 -ErrorAction SilentlyContinue |
-        Select-Object TimeCreated, @{N='Type';E={'Unexpected shutdown (Kernel-Power 41)'}}, @{N='Detail';E={'Power loss / hard reset'}}
-    @($bug) + @($unexpected) | Sort-Object TimeCreated -Descending
-}
-
-# ---- Optimize: startup enumeration (read-only), triage, quick optimize -------
-# Enterprise reads startup entries only (for the Slowness Triage count). Startup
-# *management* was removed in v5.0 - on Intune-managed devices it is policy-owned.
-
-# Read StartupApproved flag: odd first byte = Disabled, else Enabled (Task Manager's scheme).
-function Get-StartupApprovedState ($key, $name) {
-    try {
-        $b = (Get-ItemProperty -Path $key -Name $name -ErrorAction Stop).$name
-        if ($b -is [byte[]] -and $b.Length -ge 1 -and (($b[0] -band 1) -eq 1)) { 'Disabled' } else { 'Enabled' }
-    } catch { 'Enabled' }
-}
-
-function Get-StartupItems {
-    $aRunHKCU = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
-    $aRunHKLM = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
-    $aFolHKCU = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder'
-    $aFolHKLM = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder'
-    $items = @()
-    foreach ($r in @(
-        @{Path='HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run'; Approved=$aRunHKCU; Loc='HKCU Run'; Hive='HKCU'},
-        @{Path='HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run'; Approved=$aRunHKLM; Loc='HKLM Run'; Hive='HKLM'},
-        @{Path='HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run'; Approved=$aRunHKLM; Loc='HKLM Run (x86)'; Hive='HKLM'}
-    )) {
-        if (Test-Path $r.Path) {
-            $props = Get-ItemProperty -Path $r.Path
-            foreach ($p in $props.PSObject.Properties) {
-                if ($p.Name -match '^PS(Path|ParentPath|ChildName|Drive|Provider)$') { continue }
-                $items += [PSCustomObject]@{
-                    Name=$p.Name; Status=(Get-StartupApprovedState $r.Approved $p.Name); Location=$r.Loc; Command="$($p.Value)"
-                    _Approved=$r.Approved; _ValueName=$p.Name; _Hive=$r.Hive
-                }
-            }
-        }
-    }
-    foreach ($f in @(
-        @{Dir=[Environment]::GetFolderPath('Startup'); Approved=$aFolHKCU; Loc='User Startup'; Hive='HKCU'},
-        @{Dir=[Environment]::GetFolderPath('CommonStartup'); Approved=$aFolHKLM; Loc='Common Startup'; Hive='HKLM'}
-    )) {
-        if ($f.Dir -and (Test-Path $f.Dir)) {
-            Get-ChildItem $f.Dir -File -ErrorAction SilentlyContinue | ForEach-Object {
-                $items += [PSCustomObject]@{
-                    Name=$_.BaseName; Status=(Get-StartupApprovedState $f.Approved $_.Name); Location=$f.Loc; Command="$($_.FullName)"
-                    _Approved=$f.Approved; _ValueName=$_.Name; _Hive=$f.Hive
-                }
-            }
-        }
-    }
-    $items | Sort-Object Status, Name
-}
-
-function Get-SlownessTriage {
-    $r = @()
-    $s    = Get-SystemSummary
-    $disk = Get-DiskInfo | Where-Object Drive -eq C | Select-Object -First 1
-    # Same thresholds as the Dashboard RAM bar (Get-MetricLevel: warn >=70, crit >=90) -
-    # the two views must never disagree about the same metric.
-    $ramR = @{ crit='FAIL'; warn='WARN'; ok='OK' }[(Get-MetricLevel $s.RamPct 'ram')]
-    $r += [PSCustomObject]@{ Check='RAM pressure'; Result=$ramR; Detail="$($s.RamUsed)/$($s.RamTotal) GB ($($s.RamPct)%)" }
-    if ($disk) {
-        # Deliberately absolute free-GB, not the Dashboard's used-% axis: for "can this
-        # device breathe" triage, GB of headroom is the truthful signal on large drives.
-        $dR = if ($disk.'Free(GB)' -lt 10) {'FAIL'} elseif ($disk.'Free(GB)' -lt 25) {'WARN'} else {'OK'}
-        $r += [PSCustomObject]@{ Check='Free disk (C:)'; Result=$dR; Detail="$($disk.'Free(GB)') GB free ($($disk.'Used%')% used)" }
-    }
-    $upDays = ((Get-Date) - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime).Days
-    $r += [PSCustomObject]@{ Check='Uptime'; Result=$(if($upDays -gt 14){'WARN'}else{'OK'}); Detail="$upDays days since last boot" }
-    $pr = Get-PendingReboot
-    $r += [PSCustomObject]@{ Check='Pending reboot'; Result=$(if($pr.Pending){'WARN'}else{'OK'}); Detail=$(if($pr.Pending){$pr.Reasons -join ', '}else{'none'}) }
-    $en = @(Get-StartupItems | Where-Object Status -eq 'Enabled').Count
-    $r += [PSCustomObject]@{ Check='Startup apps (enabled)'; Result=$(if($en -gt 15){'WARN'}else{'OK'}); Detail="$en enabled" }
-    $dh  = Get-DiskHealth
-    $bad = @($dh | Where-Object { "$($_.Health)" -ne 'Healthy' -and "$($_.Health)" -ne 'OK' })
-    $r += [PSCustomObject]@{ Check='Disk health'; Result=$(if($bad.Count){'FAIL'}else{'OK'}); Detail=(($dh | ForEach-Object {"$($_.Disk)=$($_.Health)"}) -join '; ') }
-    $tmp = (Get-FolderSizeMB $env:TEMP) + (Get-FolderSizeMB 'C:\Windows\Temp') + (Get-FolderSizeMB 'C:\Windows\SoftwareDistribution\Download')
-    $r += [PSCustomObject]@{ Check='Reclaimable temp/cache'; Result=$(if($tmp -gt 1024){'WARN'}else{'OK'}); Detail="$([math]::Round($tmp)) MB" }
-    # Hardware class from the stored WinSAT assessment - "is this machine just
-    # old?" is triage context, not a remediation, so it reads as INFO.
-    $ws = Get-PerfScores
-    if ($ws -and $ws.State -eq 1 -and $ws.Base -gt 0) {
-        $r += [PSCustomObject]@{ Check='Hardware class (WinSAT)'; Result='INFO'
-            Detail=('base {0:N1} - CPU {1:N1}, RAM {2:N1}, disk {3:N1}{4}' -f $ws.Base, $ws.Cpu, $ws.Memory, $ws.Disk,
-                    $(if ($ws.Disk -lt 6) {' (mechanical/slow disk - set expectations)'} else {''})) }
-    }
-    $top = Get-Process | Group-Object ProcessName |
-        Sort-Object { ($_.Group | Measure-Object WorkingSet -Sum).Sum } -Descending | Select-Object -First 1
-    if ($top) {
-        $mb = [math]::Round((($top.Group | Measure-Object WorkingSet -Sum).Sum)/1MB)
-        $r += [PSCustomObject]@{ Check='Top RAM app'; Result='INFO'; Detail="$($top.Name) ~$mb MB ($($top.Count) procs)" }
-    }
-    $r
-}
-
-# ---- Printers ----------------------------------------------------------------
-
-function Get-Printers {
-    $def = (Get-CimInstance Win32_Printer -ErrorAction SilentlyContinue | Where-Object { $_.Default } | Select-Object -First 1).Name
-    try {
-        Get-Printer -ErrorAction Stop | Select-Object `
-            @{N='Default';E={ if ($_.Name -eq $def) {'*'} else {''} }},
-            Name, @{N='Status';E={"$($_.PrinterStatus)"}}, @{N='Driver';E={$_.DriverName}},
-            @{N='Port';E={$_.PortName}}, @{N='Shared';E={$_.Shared}}
-    } catch {
-        Get-CimInstance Win32_Printer -ErrorAction SilentlyContinue | Select-Object `
-            @{N='Default';E={ if ($_.Default) {'*'} else {''} }},
-            Name, @{N='Status';E={"$($_.PrinterStatus)"}}, @{N='Driver';E={$_.DriverName}}, @{N='Port';E={$_.PortName}}
-    }
-}
-
-function Get-PrintQueue {
-    try {
-        @(Get-Printer -ErrorAction Stop | ForEach-Object { Get-PrintJob -PrinterName $_.Name -ErrorAction SilentlyContinue }) |
-            Select-Object @{N='Printer';E={$_.PrinterName}}, @{N='Document';E={$_.DocumentName}},
-                @{N='Owner';E={$_.UserName}}, @{N='Status';E={"$($_.JobStatus)"}},
-                @{N='Pages';E={$_.TotalPages}}, @{N='Submitted';E={$_.SubmittedTime}}
-    } catch { @() }
-}
-
-function Clear-PrintQueue {
-    $removed = 0
-    try {
-        Get-Printer -ErrorAction Stop | ForEach-Object {
-            Get-PrintJob -PrinterName $_.Name -ErrorAction SilentlyContinue | ForEach-Object {
-                try { Remove-PrintJob -InputObject $_ -ErrorAction Stop; $removed++ } catch {}
-            }
-        }
-    } catch {}
-    $removed
-}
-
-function Get-Snapshot {
-    $os = Get-CimInstance Win32_OperatingSystem
-    $c  = Get-PSDrive C -ErrorAction SilentlyContinue
-    [PSCustomObject]@{
-        Time          = Get-Date
-        FreeC_GB      = if ($c) { [math]::Round($c.Free/1GB,2) } else { 0 }
-        FreeRAM_GB    = [math]::Round($os.FreePhysicalMemory/1MB,2)
-        ProcCount     = (Get-Process).Count
-        SvcRunning    = @(Get-Service | Where-Object { $_.Status -eq 'Running' }).Count
-        PendingReboot = (Get-PendingReboot).Pending
-        UserTempMB    = (Get-FolderSizeMB $env:TEMP)
-    }
-}
+# ------ full diagnostics ----------------------------------------------------------
 
 # Pure collector: RETURNS the full-diagnostics ordered dict (no side effects), so it
 # can run in a background runspace via Invoke-AsyncRead and have its result marshalled
@@ -853,32 +362,48 @@ function Get-FullDiagnostics {
     }
 }
 
-# Assemble the data object the lib renderers consume. Uses collected DIAG if present,
-# otherwise gathers the lightweight enrollment/reboot facts live so the summary still works.
-function Build-ReportData ($ticket, $notes) {
+# ------ composite reads for one-click buttons -----------------------------------
+
+function Get-HardwareInfo {
+    [PSCustomObject]@{ System = (Get-SystemSummary); Security = (Get-DeviceSecurityInfo); PowerPlan = "$(Get-ActivePowerPlan)" }
+}
+function Get-DeviceIdentity {
+    [PSCustomObject]@{ Enrollment = (Get-EnrollmentInfo); MdmLastSync = (Get-MdmLastSync) }
+}
+function Get-UsbDockText {
+    (Get-DockSummary) + "`r`n=== USB devices ===`r`n" + (Get-UsbDevices | Format-Table -AutoSize | Out-String)
+}
+
+# Slowness triage: shared checks + the stored WinSAT hardware class. Startup is counted
+# read-only (management was removed in v5.0 - on managed devices it is policy-owned).
+function Get-SlownessTriage {
+    $extra = @()
+    # Hardware class from the stored WinSAT assessment - "is this machine just
+    # old?" is triage context, not a remediation, so it reads as INFO.
+    $ws = Get-PerfScores
+    if ($ws -and $ws.State -eq 1 -and $ws.Base -gt 0) {
+        $extra += [PSCustomObject]@{ Check='Hardware class (WinSAT)'; Result='INFO'
+            Detail=('base {0:N1} - CPU {1:N1}, RAM {2:N1}, disk {3:N1}{4}' -f $ws.Base, $ws.Cpu, $ws.Memory, $ws.Disk,
+                    $(if ($ws.Disk -lt 6) {' (mechanical/slow disk - set expectations)'} else {''})) }
+    }
+    $en = @(Get-StartupItems | Where-Object Status -eq 'Enabled').Count
+    Get-SlownessCore $en $extra
+}
+
+# Assemble the data object the lib renderers consume. Uses the collected $Diag if given,
+# otherwise reads the lightweight enrollment/reboot facts live so the summary still works.
+function Build-ReportData ($Ticket, $Notes, $Diag, $CleanupStats, [string]$Version) {
     @{
         System        = Get-SystemSummary
         Disk          = @(Get-DiskInfo)
         Battery       = Get-BatteryInfo
-        Enrollment    = if ($script:DIAG) { $script:DIAG.Enrollment }    else { Get-EnrollmentInfo }
-        PendingReboot = if ($script:DIAG) { $script:DIAG.PendingReboot } else { Get-PendingReboot }
-        Diag          = $script:DIAG
-        Cleanup       = @($script:CLEANUP_STATS)
-        Ticket        = $ticket
-        Notes         = $notes
-        Version       = $VERSION
-    }
-}
-
-# One dashboard's worth of live tile data, gathered in a single call so the
-# auto-refresh runspace (v5.11) fetches everything the tiles + sidebar dot need
-# in one round trip. Pure reads - safe on any thread.
-function Get-DashboardSnapshot {
-    @{
-        System        = Get-SystemSummary
-        DiskC         = (Get-DiskInfo | Where-Object Drive -eq 'C' | Select-Object -First 1)
-        Battery       = Get-BatteryInfo
-        PendingReboot = Get-PendingReboot
+        Enrollment    = if ($Diag) { $Diag.Enrollment }    else { Get-EnrollmentInfo }
+        PendingReboot = if ($Diag) { $Diag.PendingReboot } else { Get-PendingReboot }
+        Diag          = $Diag
+        Cleanup       = @($CleanupStats | Where-Object { $_ })
+        Ticket        = $Ticket
+        Notes         = $Notes
+        Version       = $Version
     }
 }
 
@@ -895,11 +420,9 @@ function Save-Native ($path, [scriptblock]$cmd) {
 # System.IO.Compression (.NET) + inbox commands. ONE builder for every caller (the
 # GUI's async runspace AND the headless collector) so the artifact lists can't drift
 # apart again - that drift is how itmt-triage.ps1 went missing from the zips.
-# All state arrives as parameters: the async runspace has no UI or script state, so
-# $Diag/$CleanupStats rehydrate the script-scope vars Build-ReportData reads, and
-# $Version feeds the report footer (Build-ReportData resolves $VERSION dynamically,
-# which finds this function's local). Runs standard-user; admin-only reads degrade
-# gracefully rather than failing. Returns the zip path.
+# All state arrives as parameters: the async runspace has no UI or script state. Runs
+# standard-user; admin-only reads degrade gracefully rather than failing. Returns the
+# zip path.
 function Export-HandoverBundle {
     param(
         [string]$Ticket = '',
@@ -907,7 +430,7 @@ function Export-HandoverBundle {
         $Diag = $null,
         $CleanupStats = @(),
         [string]$LogFile = '',
-        [string]$OutDir  = '',           # '' = Get-ItmtDesktop (itmt-lib.ps1)
+        [string]$OutDir  = '',           # '' = Get-ItmtDesktop (itmt-data.ps1)
         [string]$Version = ''
     )
     Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue | Out-Null
@@ -915,11 +438,7 @@ function Export-HandoverBundle {
     $work  = Join-Path $env:TEMP "ITMT_Bundle_$stamp"
     New-Item -ItemType Directory -Path $work -Force | Out-Null
 
-    $script:DIAG          = $Diag
-    $script:CLEANUP_STATS = @($CleanupStats)
-    $VERSION              = $Version    # read dynamically by Build-ReportData
-
-    $D = Build-ReportData $Ticket $Notes
+    $D = Build-ReportData $Ticket $Notes $Diag $CleanupStats $Version
     (New-ItmtHtmlReport    $D) | Set-Content -Path (Join-Path $work 'report.html')  -Encoding UTF8
     (New-ItmtTicketSummary $D) | Set-Content -Path (Join-Path $work 'summary.txt')  -Encoding UTF8
 
@@ -950,4 +469,3 @@ function Export-HandoverBundle {
     Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
     $zip
 }
-

@@ -8,6 +8,7 @@
 #   3. The headless collector end-to-end: exit 0, one bundle zip, expected entries.
 # Usage (STA required for WPF):
 #   powershell -STA -NoProfile -ExecutionPolicy Bypass -File .\tests\smoke-windows.ps1
+# The GUIs themselves are driven by tests/smoke-gui.ps1.
 # Exit code = number of failures.
 
 $root = Split-Path $PSScriptRoot -Parent
@@ -15,7 +16,10 @@ $win  = Join-Path $root 'windows'
 $script:fail = 0
 function Assert ($cond, $msg) {
     if ($cond) { Write-Host "  [PASS] $msg" -ForegroundColor Green }
-    else       { $script:fail++; Write-Host "  [FAIL] $msg" -ForegroundColor Red }
+    else       {
+        $script:fail++; Write-Host "  [FAIL] $msg" -ForegroundColor Red
+        if ($env:GITHUB_ACTIONS) { Write-Host "::error::smoke: $msg" }
+    }
 }
 
 # --- 1. XAML loads + every referenced control exists -------------------------------
@@ -39,9 +43,9 @@ if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') {
 
     $editions = @(
         @{ Name = 'Enterprise'; Xaml = (Join-Path $win 'itmt-ent-xaml.ps1')
-           Code = @((Join-Path $win 'itmt-ent-handlers.ps1'), (Join-Path $win 'itmt-enterprise-gui.ps1')) }
+           Code = @((Join-Path $win 'itmt-ent-handlers.ps1'), (Join-Path $win 'itmt-enterprise-gui.ps1'), (Join-Path $win 'itmt-ui.ps1')) }
         @{ Name = 'Personal';   Xaml = (Join-Path $win 'itmt-personal-gui.ps1')
-           Code = @((Join-Path $win 'itmt-personal-gui.ps1')) }
+           Code = @((Join-Path $win 'itmt-personal-gui.ps1'), (Join-Path $win 'itmt-ui.ps1')) }
     )
     foreach ($ed in $editions) {
         $text = Get-XamlText $ed.Xaml
@@ -57,7 +61,8 @@ if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') {
         if ($null -eq $window) { continue }
         $code = ($ed.Code | ForEach-Object { [System.IO.File]::ReadAllText($_) }) -join "`n"
         $refs = @(Get-ControlRefs $code)
-        $missing = @($refs | Where-Object { $null -eq $window.FindName($_) })
+        # btnStop is Enterprise's extra Network-tab Stop button; Set-JobRunning null-checks it.
+        $missing = @($refs | Where-Object { $null -eq $window.FindName($_) -and -not ($ed.Name -eq 'Personal' -and $_ -eq 'btnStop') })
         Assert ($missing.Count -eq 0) "$($ed.Name): all $($refs.Count) referenced controls resolve$(if ($missing.Count) { ' - missing: ' + ($missing -join ', ') })"
         $window.Close()
     }
@@ -68,6 +73,7 @@ Write-Host "`nLive reads (itmt-ent-data.ps1)" -ForegroundColor Cyan
 try {
     . (Join-Path $win 'itmt-lib.ps1')
     . (Join-Path $win 'itmt-triage.ps1')
+    . (Join-Path $win 'itmt-data.ps1')
     . (Join-Path $win 'itmt-ent-data.ps1')
     Assert $true "modules dot-source"
 } catch { Assert $false "modules dot-source - $($_.Exception.Message)" }
@@ -109,6 +115,23 @@ if ($zips.Count -eq 1) {
     } finally { $z.Dispose() }
 }
 Remove-Item $out -Recurse -Force -ErrorAction SilentlyContinue
+
+# --- 4. scheduled collect: register, check the folder lock-down, unregister (CI only) -
+if ($env:GITHUB_ACTIONS) {
+    Write-Host "`nScheduled collect (itmt-collect-schedule.ps1)" -ForegroundColor Cyan
+    $sched = Join-Path $root 'tools\itmt-collect-schedule.ps1'
+    $txt = & $ps -NoProfile -ExecutionPolicy Bypass -File $sched -Register -Force | Out-String
+    Assert ($LASTEXITCODE -eq 1 -and $txt -match 'REFUSED') "refuses to run as SYSTEM from a folder users can write to"
+    & $ps -NoProfile -ExecutionPolicy Bypass -File $sched -Register -Force -AllowUserWritablePath | ForEach-Object { Write-Host "    $_" }
+    Assert ($LASTEXITCODE -eq 0) "registers the task"
+    $acl = Get-Acl "$env:ProgramData\ITMT\Collect"
+    $who = @($acl.Access | Where-Object { "$($_.FileSystemRights)" -match 'FullControl|Write|Modify' } | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value } | Sort-Object -Unique)
+    Assert ($acl.AreAccessRulesProtected -and ($who -join ',') -eq 'S-1-5-18,S-1-5-32-544') "only SYSTEM and Administrators can write to the evidence folder (writers: $($who -join ','))"
+    $txt = & $ps -NoProfile -ExecutionPolicy Bypass -File $sched -Status | Out-String
+    Assert ($txt -match 'Scheduled Collect') "-Status shows the task"
+    & $ps -NoProfile -ExecutionPolicy Bypass -File $sched -Unregister -Force | Out-Null
+    Assert ($LASTEXITCODE -eq 0) "unregisters the task"
+}
 
 Write-Host ""
 if ($script:fail -eq 0) { Write-Host "SMOKE TEST PASSED" -ForegroundColor Green }

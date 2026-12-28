@@ -10,13 +10,16 @@ Two editions: **Personal** (full feature set) and **Enterprise** (curated safe s
 
 ```
 windows/
-  itmt-personal-gui.ps1      Personal WPF GUI (monolith)
-  itmt-enterprise-gui.ps1    Enterprise WPF GUI - thin entry (v5.0); dot-sources the itmt-ent-* modules
+  itmt-personal-gui.ps1      Personal WPF GUI - entry: window definition + event wiring
+  itmt-per-data.ps1          Personal-only reads and actions (no WPF)
+  itmt-enterprise-gui.ps1    Enterprise WPF GUI - entry: bootstrap, window build, Live Monitor
   itmt-ent-xaml.ps1          Enterprise window definition (XAML only, no logic)
-  itmt-ent-data.ps1          Enterprise data-gathering functions (pure reads; no WPF)
+  itmt-ent-data.ps1          Enterprise-only reads + the handover bundle (no WPF)
   itmt-ent-handlers.ps1      Enterprise event wiring + tab-local helpers
-  itmt-lib.ps1               Shared pure-renderer library + UI palette/level mappers (dot-sourced by both GUIs)
-  itmt-triage.ps1            Shared deep triage reads (boot perf, memory pressure, software timeline, error rollup, bugcheck, net config) - text-returning, dot-sourced by both GUIs
+  itmt-lib.ps1               SHARED pure renderers + validators + UI palette/level mappers
+  itmt-triage.ps1            SHARED deep triage reads (boot perf, memory pressure, software timeline, error rollup, bugcheck, net config) - text-returning
+  itmt-data.ps1              SHARED live reads, cleanup/service/printer actions, output location (no WPF)
+  itmt-ui.ps1                SHARED WPF helpers + async engine + dashboard refresh
   itmt-collect.ps1           Headless one-click collector: full handover ZIP to Desktop, no GUI (end-user trigger via shortcut/tray/Rainmeter)
   itmt-collect-tray.ps1      Tray surface for the collector (WinForms NotifyIcon, single-instance mutex, standard-user)
   ITMT-Personal-GUI (Admin).bat     One-click elevated launcher (personal)
@@ -30,12 +33,13 @@ tools/
   itmt-remote-collect.ps1    Technician-side fan-out over PS Remoting (-TriageOnly for the 10-second look)
   rainmeter/ITMT Collect/    Optional Rainmeter card button - never a dependency
 build/
-  package.ps1                Per-edition self-contained zip builder (bundles the ent-* modules)
+  package.ps1                Per-edition self-contained zip builder (bundles every module the edition loads)
 tests/
-  run-tests.ps1              Dependency-free renderer test runner (140 assertions)
-  check-static.ps1           Parse + ASCII-only + no hard-coded Desktop + edition-drift check (shared Personal/Enterprise functions must match)
-  smoke-windows.ps1          Real-Windows smoke (CI): both XAMLs load + every $ctl name resolves, live reads, collector end-to-end
-.github/workflows/ci.yml     Windows PowerShell 5.1 CI: tests, static checks, smoke test, package build, PSScriptAnalyzer (report-only)
+  run-tests.ps1              Dependency-free unit tests (157 assertions)
+  check-static.ps1           Parse + ASCII-only + no hard-coded Desktop + no function defined twice per edition + every -FunctionName exists in the runspace modules
+  smoke-windows.ps1          Real-Windows smoke (CI): both XAMLs load + every $ctl name resolves, live reads, collector end-to-end, scheduled collect
+  smoke-gui.ps1              Starts BOTH real GUIs from the built packages (CI); gui-driver.ps1 clicks through them and saves screenshots
+.github/workflows/ci.yml     Windows PowerShell 5.1 CI: all of the above + package build + PSScriptAnalyzer errors (blocking); artifacts: zips, screenshots
 ```
 
 `presentation/` (the offline reveal.js value deck) exists on disk but is **gitignored and
@@ -44,8 +48,9 @@ never published** — it is a local-only pitch artifact.
 Windows-only (WPF GUIs); the console TUIs and the Linux bash CLIs were both retired. The **GUIs** require a desktop session — no headless mode. The collector (`itmt-collect.ps1`) and the remote/scheduled tools are headless by design and are the only path for SYSTEM, remoting and Server Core scenarios.
 
 Generated reports (`ITMT_Report_*.html`) and audit logs are written to the **Desktop** — never to the repo.
-Resolve it with `Get-ItmtDesktop` (itmt-lib.ps1), **never** `"$env:USERPROFILE\Desktop"` — the shell
-Desktop follows OneDrive Known Folder Move / folder redirection, the hard-coded path does not.
+Resolve it with `Get-ItmtDesktop` (itmt-data.ps1), **never** `"$env:USERPROFILE\Desktop"` — the shell
+Desktop follows OneDrive Known Folder Move / folder redirection, the hard-coded path does not. When
+elevated as a different account it returns the **signed-in** user's Desktop (`Get-SessionUser`).
 
 ## Critical constraints — read before changing anything
 
@@ -61,12 +66,21 @@ Desktop follows OneDrive Known Folder Move / folder redirection, the hard-coded 
 ### WPF GUI (both editions)
 - Requires a desktop session — does not work over SSH or Server Core
 - Long operations (SFC, DISM, ping, traceroute) **must** run in background runspaces — the UI must never freeze
-- Use `$script:jobPs / $script:jobRs / $script:jobTimer` pattern (already established) for async ops
+- Use `Invoke-LongOp` (streaming text) or `Invoke-AsyncRead` (objects, actions) from itmt-ui.ps1 - see Coding patterns
 - Source stays **ASCII-only** (PS 5.1 mangles non-ASCII in here-strings); MDL2 icons via XML numeric entities
 - The Personal GUI shares the Enterprise chrome/themes/report; it drops Device & Compliance and adds
   home-user features (app debloat, browser-cache cleanup, WiFi passwords, public IP, speed test, power plans)
 
 ## Architecture
+
+### Modules (v5.14 / v1.17)
+Each edition loads `itmt-lib` -> `itmt-triage` -> `itmt-data` -> its own data file (`itmt-ent-data` /
+`itmt-per-data`) -> `itmt-ui`. The first four are `$script:ReadModules` and are also loaded by every
+async runspace. A function lives in exactly one place: both editions -> `itmt-data.ps1`, one edition ->
+its data file. Editions vary by wrapping (`Get-SlownessTriage` around `Get-SlownessCore`) or by a
+switch (`Get-StartupItems -IncludePackaged`), never by copying. A new module must be added to
+`build/package.ps1`, the `$MODULES` list in `tools/itmt-remote-collect.ps1` (if the collector needs
+it) and `$sets` in `tests/check-static.ps1`.
 
 ### Renderer library (`itmt-lib.ps1`)
 Pure renderer — **no GUI code, no live queries**. Takes a single `$D` hashtable and produces HTML/text.
@@ -86,7 +100,7 @@ $D schema:
   Edition       — string ('Enterprise' default; 'Personal' hides AAD/BitLocker rows)
 ```
 
-The GUI dot-sources `itmt-lib.ps1` and assembles `$D` via `Build-ReportData` before calling `New-ItmtHtmlReport`.
+`Build-ReportData` (edition-specific, same signature in both) assembles `$D`; `New-ReportFile` / `New-ReportSummary` (itmt-data.ps1) call it off-thread. All state travels as arguments.
 
 **Keep the library pure.** Any new report section: add the data field to `$D`, collect it in `Build-ReportData`, render it in `New-ItmtHtmlReport`. Never query live data inside the library.
 
@@ -113,30 +127,31 @@ The following require elevation — always check `Test-IsAdmin` and show a warni
 
 ## Coding patterns
 
-### Background runspace (for long ops in WPF)
+### Background work (never block the UI thread)
 ```powershell
-$ps = [PowerShell]::Create()
-$ps.AddScript({ # your long operation here })
-$handle = $ps.BeginInvoke()
-# Poll via DispatcherTimer; collect with $ps.EndInvoke($handle) when IsCompleted
-```
+# Text that streams (native tools): one job slot, Stop button included
+Invoke-LongOp -Command "ping -n 4 $t" -OutBox (& $ctl "netOut") -Label "Ping $t"
 
-### Live polling (Dashboard v5.11 / Personal v1.13, Live Monitor v5.12)
-Two separate mechanisms — don't merge them, and don't route either through
-`Invoke-AsyncRead`'s global one-read-at-a-time guard:
-- **Dashboard auto-refresh** — a 2.5 s `DispatcherTimer` that either *starts* a poll
-  or *harvests* the finished one (start-or-harvest, so a slow WMI day skips ticks
-  instead of stacking runspaces). Own slot, silent (no status-bar churn), paused
-  when the page is hidden or the toggle is off. `Refresh-Dashboard` and the poll
-  share ONE renderer (`Update-DashboardTiles`) so they can't drift.
-  Enterprise dot-sources `Get-DashboardSnapshot` from ent-data; the Personal
-  monolith has no data file to dot-source, so it **serializes the live read
-  functions into the runspace** at startup — same code as the nav-click path.
-- **Live Monitor** — ONE long-lived runspace streams a shaped sample per second
+# Objects or actions: runs a data-module function BY NAME in its own runspace
+Invoke-AsyncRead -FunctionName 'Get-DiskHealth' -Arguments @() -Label 'disk health' -Button (& $ctl "btnDiskHealth") `
+    -OnResult { param($d); Show-HealthGrid $d } -OnFail { param($e); ... }
+```
+- Callbacks are **not closures** - use `$script:` state, not locals from the click handler.
+- Pass an array argument as `@(,$arr)`. Add `-Changes` to state-changing actions (the close guard asks).
+- Actions `throw` on failure; the status bar shows "Failed: ..." and `-OnResult` is not called.
+- A handler that writes "Working..." into a box first must start with `if (Test-ReadBusy) { return }`.
+
+### Live polling
+Two separate mechanisms - don't merge them, and don't route either through `Invoke-AsyncRead`'s
+one-at-a-time guard:
+- **Dashboard** (itmt-ui.ps1) - every refresh is one background poll in its own slot: `Start-DashPoll`,
+  harvested by a 300 ms timer (`Receive-DashPoll`), re-polled ~3 s after the last one finished. Paused
+  when the page is hidden or the toggle is off. `Refresh-Dashboard` just asks for a poll now.
+- **Live Monitor** (Enterprise) - ONE long-lived runspace streams a shaped sample per second
   (`Get-Counter`, inbox English counter paths; a missing counter degrades that
   metric to "n/a" instead of killing the loop) into a `PSDataCollection`; a 700 ms
   UI timer drains into 60-slot rolling buffers and redraws plain WPF `Polyline`
-  (no charting library — zero-dep holds). Sampling runs **only while the page is
+  (no charting library - zero-dep holds). Sampling runs **only while the page is
   visible**; entering starts it, leaving stops it, window close tears it down.
 
 ### One bundle builder
@@ -150,7 +165,8 @@ builder** — a near-copy is how `itmt-triage.ps1` went missing from the release
 ```powershell
 [PSCustomObject]@{ Label=$Label; Deleted=$deleted; Skipped=$after.Count; FreedMB=$sizeMB; Note="" }
 ```
-Always return this shape from cleanup functions so the HTML report renders consistently.
+Always return this shape from cleanup functions so the HTML report renders consistently. `FreedMB` is
+what really went (before minus after), never the size of files that were skipped.
 
 ### HTML encoding
 Use `_enc` from `itmt-lib.ps1` for any user-visible strings in the report — never interpolate raw strings into HTML.
@@ -159,19 +175,18 @@ Use `_enc` from `itmt-lib.ps1` for any user-visible strings in the report — ne
 
 Editions version independently. CHANGELOG entries are tagged: `[Personal GUI]` `[Enterprise GUI]`
 
-Current versions: Enterprise GUI v5.13 · Personal GUI v1.16 (tests: 140 assertions + static checks + Windows smoke in CI)
+Current versions: Enterprise GUI v5.14 · Personal GUI v1.17 (tests: 157 assertions + static checks + Windows and GUI smoke in CI)
 
 ## What NOT to do
 
 - Don't add external dependencies to Enterprise (anything requiring `Install-Module`, `npm`, `pip`, etc.)
 - Don't write output files to the repo — Desktop only (via `Get-ItmtDesktop`)
-- Don't fix a function that exists in both `itmt-personal-gui.ps1` and `itmt-ent-data.ps1` in only one
-  of them — `tests/check-static.ps1` fails on drift; intentional differences go in its `$KnownDiffs` with a reason
+- Don't define a function in two modules of one edition - the later one silently wins; `tests/check-static.ps1` fails on it
 - Don't add policy-managed features to Enterprise (browser caches, startup programs, power plans)
 - Don't run live queries inside `itmt-lib.ps1`
 - Don't block the WPF UI thread — always use background runspaces for anything that takes >1 second
 - Don't skip confirmation dialogs on destructive ops in Enterprise
 - Don't use `Invoke-Expression` or string-interpolated commands with user input. Where a validated path
-  must go into an `Invoke-LongOp` command string, embed it as a **single-quoted** literal (validators
-  refuse `'`, `$` and backtick) with the trailing `\` trimmed (PS 5.1 native-arg quoting)
+  must go into an `Invoke-LongOp` command string, embed it with `ConvertTo-PsLiteral` (also escapes the
+  typographic quotes PowerShell accepts as delimiters), trailing `\` trimmed (PS 5.1 native-arg quoting)
 - Don't re-add the Linux CLIs or the console TUIs — ITMT is Windows-GUI-only as of v5.0

@@ -25,21 +25,24 @@ function _bar ($pct, $cls) {
     "<div class='bar'><span class='$cls' style='width:$pct%'></span></div>"
 }
 
-# ---- output location ------------------------------------------------------------
-# The ONE place generated files go. Not a data read (nothing here reaches a report):
-# [Environment]::GetFolderPath follows OneDrive Known Folder Move and folder
-# redirection - common on Intune devices - which a hard-coded
-# "$env:USERPROFILE\Desktop" misses (files landed in a folder the user never sees).
-# Falls back to the classic path when the shell has no Desktop (e.g. SYSTEM).
-function Get-ItmtDesktop {
-    $d = [Environment]::GetFolderPath('Desktop')
-    if ([string]::IsNullOrWhiteSpace($d) -or -not (Test-Path -LiteralPath $d)) {
-        $d = Join-Path $env:USERPROFILE 'Desktop'
-    }
-    $d
+# ---- pure helpers (shared by the GUIs; unit-tested in tests/run-tests.ps1) ----
+
+# Turn any text into ONE single-quoted PowerShell literal for an Invoke-LongOp command
+# string. Uses PowerShell's own escaper because the parser also accepts the typographic
+# quotes U+2018-U+201B as string delimiters - doubling only the ASCII one is not enough.
+function ConvertTo-PsLiteral ([string]$Text) {
+    "'" + [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($Text) + "'"
 }
 
-# ---- pure helpers (shared by the GUIs; unit-tested in tests/run-tests.ps1) ----
+# Resolve another user's "User Shell Folders\Desktop" value, read UNEXPANDED, against that
+# user's own profile path. Falls back to <profile>\Desktop when the value is missing or
+# uses a variable we cannot resolve for someone else. Pure string work.
+function Resolve-UserDesktopPath ([string]$RawValue, [string]$ProfilePath) {
+    $p = $ProfilePath.TrimEnd('\')
+    $d = [regex]::Replace("$RawValue".Trim(), '(?i)%USERPROFILE%', $p.Replace('$', '$$'))
+    if (-not $d -or $d.Contains('%')) { return "$p\Desktop" }
+    $d
+}
 
 # Threshold classifier: returns 'ok' | 'warn' | 'crit' for a metric value.
 function Get-MetricLevel ([double]$value, [string]$kind) {
@@ -165,9 +168,10 @@ function ConvertFrom-VssWriters ($text) {
 #   C:\PROGRA~1             -> C:\Program Files (8.3 short name)
 # So: every segment must be non-empty, not '.'/'..', must not end in '.' or ' ',
 # and must not look like an 8.3 alias. Also refuses '$' and backtick so a path can
-# never carry PowerShell expansion into the command string. Pure; no filesystem.
+# never carry PowerShell expansion into the command string, and the typographic quotes
+# U+2018-U+201F, which PowerShell parses as string delimiters. Pure; no filesystem.
 function _Test-SafePathShape ($s) {
-    if ($s -notmatch '^[A-Za-z]:\\[^"''|&;<>%$`]*$') { return $false }
+    if ($s -notmatch '^[A-Za-z]:\\[^"''|&;<>%$`\u2018-\u201F\x00-\x1F]*$') { return $false }
     foreach ($seg in (($s -replace '^[A-Za-z]:\\', '') -split '\\')) {
         if ($seg -eq '' -or $seg -eq '.' -or $seg -eq '..') { return $false }
         if ($seg -match '[. ]$') { return $false }
@@ -366,7 +370,7 @@ function New-ItmtHtmlReport ($D) {
 
     # Cleanup
     $cleanBlock = if (@($D.Cleanup).Count) {
-        $rows = (@($D.Cleanup) | ForEach-Object { "<tr><td>$($_.Label)</td><td>$($_.Deleted)</td><td>$($_.Skipped)</td><td>$($_.FreedMB)</td></tr>" }) -join "`n"
+        $rows = (@($D.Cleanup) | ForEach-Object { "<tr><td>$(_enc $_.Label)</td><td>$($_.Deleted)</td><td>$($_.Skipped)</td><td>$($_.FreedMB)</td></tr>" }) -join "`n"
         $td = (@($D.Cleanup) | Measure-Object Deleted -Sum).Sum
         $tm = [math]::Round((@($D.Cleanup) | Measure-Object FreedMB -Sum).Sum,1)
         "<div class='card'><h2>Cleanup Performed</h2><table><tr><th>Location</th><th>Deleted</th><th>Skipped</th><th>MB Freed</th></tr>

@@ -42,7 +42,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$VERSION   = 'schedule-1.0'
+$VERSION   = 'schedule-1.1'
+$DEFAULT_OUT = "$env:ProgramData\ITMT\Collect"
 $TASK_PATH = '\ITMT\'
 $TASK_NAME = 'Scheduled Collect'
 $SELF_PATH = $PSCommandPath   # captured here, where it is guaranteed non-empty
@@ -63,27 +64,62 @@ function Resolve-Collector {
     throw "itmt-collect.ps1 not found (looked next to this script and in ..\windows). Pass -CollectorPath."
 }
 
-# True when only admin-tier principals can write to $dir. ALLOWLIST logic: every
+# True when only admin-tier principals can change $path. ALLOWLIST logic: every
 # Allow ACE carrying write/modify rights must belong to SYSTEM, Administrators,
 # CREATOR OWNER (only reachable by principals that can already create there) or
 # a service SID like TrustedInstaller (S-1-5-80-*). Anything else - including a
-# NAMED standard user, the classic script-in-your-own-profile case - fails.
-# SID-compared, so localized Windows doesn't fool it; an unresolvable writer
-# counts as unsafe.
+# NAMED standard user, the classic script-in-your-own-profile case - fails. So does
+# a non-admin OWNER (an owner can always rewrite the ACL). SID-compared, so
+# localized Windows doesn't fool it; an unresolvable writer counts as unsafe.
+function Test-AdminSid ($id) {
+    try { $sid = $id.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { return $false }
+    ('S-1-5-18','S-1-5-32-544','S-1-3-0' -contains $sid) -or $sid -like 'S-1-5-80-*'
+}
+function Test-AdminOnlyAcl ($path, $writeMask) {
+    $acl = Get-Acl -LiteralPath $path
+    if (-not (Test-AdminSid $acl.GetOwner([System.Security.Principal.SecurityIdentifier]))) { return $false }
+    foreach ($ace in $acl.Access) {
+        if ($ace.AccessControlType -ne 'Allow') { continue }
+        if (-not ($ace.FileSystemRights -band $writeMask)) { continue }
+        if (-not (Test-AdminSid $ace.IdentityReference)) { return $false }
+    }
+    $true
+}
 function Test-AdminOnlyPath ($dir) {
-    $adminSids = 'S-1-5-18','S-1-5-32-544','S-1-3-0'
     # Primitive write bits ONLY - composites like Modify/FullControl still intersect
     # these, but a composite in the mask itself (FullControl overlaps the READ bits)
     # would make read-only ACEs match and flag everything.
-    $writeMask = [System.Security.AccessControl.FileSystemRights]'CreateFiles, CreateDirectories, WriteExtendedAttributes, WriteAttributes, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership'
-    foreach ($ace in (Get-Acl -Path $dir).Access) {
-        if ($ace.AccessControlType -ne 'Allow') { continue }
-        if (-not ($ace.FileSystemRights -band $writeMask)) { continue }
-        try { $sid = $ace.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value }
-        catch { return $false }
-        if ($adminSids -notcontains $sid -and $sid -notlike 'S-1-5-80-*') { return $false }
+    $write = [System.Security.AccessControl.FileSystemRights]'CreateFiles, CreateDirectories, WriteExtendedAttributes, WriteAttributes, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership'
+    if (-not (Test-AdminOnlyAcl $dir $write)) { return $false }
+    # A script file can carry its own, looser ACL than its folder.
+    foreach ($f in (Get-ChildItem -LiteralPath $dir -Filter *.ps1 -File)) {
+        if (-not (Test-AdminOnlyAcl $f.FullName $write)) { return $false }
+    }
+    # Whoever can delete or re-ACL a parent can swap the whole folder. Creating new items
+    # next to it is harmless (standard users may do that in C:\), so only these bits count.
+    $swap = [System.Security.AccessControl.FileSystemRights]'DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership'
+    $up = Split-Path $dir -Parent
+    while ($up) {
+        if (-not (Test-AdminOnlyAcl $up $swap)) { return $false }
+        $up = Split-Path $up -Parent
     }
     $true
+}
+
+# ProgramData lets every user create files, so a standard user could plant links or
+# files in the folder SYSTEM writes to. Own it as Administrators; users may only read.
+function Protect-EvidenceFolder ($dir) {
+    if (Test-Path -LiteralPath $dir) {
+        if ((Get-Item -LiteralPath $dir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$dir is a link, not a folder - refusing to use it." }
+    } else { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    $sid = { param($s) New-Object System.Security.Principal.SecurityIdentifier($s) }
+    $acl = New-Object System.Security.AccessControl.DirectorySecurity
+    $acl.SetAccessRuleProtection($true, $false)
+    $acl.SetOwner((& $sid 'S-1-5-32-544'))
+    foreach ($g in @('S-1-5-18','FullControl'), @('S-1-5-32-544','FullControl'), @('S-1-5-32-545','ReadAndExecute')) {
+        $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule((& $sid $g[0]), $g[1], 'ContainerInherit, ObjectInherit', 'None', 'Allow')))
+    }
+    [System.IO.Directory]::SetAccessControl($dir, $acl)
 }
 
 function Confirm-OrExit ($what) {
@@ -252,6 +288,14 @@ This registers machine task $TASK_PATH$TASK_NAME (runs as SYSTEM):
   Collector     : $collector
   Evidence to   : $OutDir  (keep last $Keep zips, local-only - nothing uploads)
 "@
+    # Default location: lock it down (parent first, or the parent's owner could swap it).
+    # A custom -OutDir is the admin's own choice of permissions; just say so.
+    if ($OutDir -eq $DEFAULT_OUT) {
+        Protect-EvidenceFolder (Split-Path $OutDir -Parent)
+        Protect-EvidenceFolder $OutDir
+    } elseif ((Test-Path -LiteralPath $OutDir) -and -not (Test-AdminOnlyPath $OutDir)) {
+        Write-Host "WARNING: $OutDir is writable by non-admin users and SYSTEM will write there. Prefer the default ($DEFAULT_OUT)."
+    }
     $xml = New-CollectTaskXml $collector $OutDir $Keep
     Register-ScheduledTask -TaskName $TASK_NAME -TaskPath $TASK_PATH -Xml $xml -Force | Out-Null
     Write-Host "Registered $TASK_PATH$TASK_NAME (weekly $DayOfWeek $Time$(if (-not $NoCrashTrigger) {' + crash trigger'}), SYSTEM, keep $Keep)."

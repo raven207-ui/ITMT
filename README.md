@@ -10,9 +10,9 @@ Built for managed fleets: **zero external dependencies** (WPF ships with .NET on
 |---|---|
 | **Stack** | PowerShell 5.1 + WPF (XAML), no third-party packages |
 | **Editions** | Enterprise (curated, Intune-safe) · Personal (full home-user set) |
-| **Current** | Enterprise GUI v5.13 · Personal GUI v1.16 |
-| **Tests** | 140 assertions + static checks + Windows smoke test, CI on Windows PowerShell 5.1 |
-| **Scale** | ~8,100 lines across 17 scripts |
+| **Current** | Enterprise GUI v5.14 · Personal GUI v1.17 |
+| **Tests** | 157 assertions + static checks + CI that starts both real GUIs and clicks through them, on Windows PowerShell 5.1 |
+| **Scale** | ~8,300 lines across 24 scripts |
 
 ![ITMT Dashboard — tiles for hostname, OS, CPU, RAM, disk, uptime and admin state, auto-refreshing](docs/screenshots/dashboard.png)
 
@@ -59,8 +59,9 @@ The **Personal** GUI runs as a standard user and has a **Run as Admin** button i
 elevation-only actions (SFC, DISM, Winsock/TCP-IP reset, Windows Update cache clear, failed-login
 events, the powercfg battery-report fallback).
 
-Run the test suite with `.\tests\run-tests.ps1` and the static checks (parse, ASCII-only, edition drift)
-with `.\tests\check-static.ps1` — no framework required. CI runs both on every push.
+Run the test suite with `.\tests\run-tests.ps1` and the static checks (parse, ASCII-only, duplicate
+functions) with `.\tests\check-static.ps1` — no framework required. CI runs both on every push, then
+starts both GUIs from the built packages, clicks the read-only buttons and uploads screenshots.
 
 ## Two editions
 
@@ -68,7 +69,7 @@ with `.\tests\check-static.ps1` — no framework required. CI runs both on every
   features (browser caches, startup programs, power plans are all managed centrally), confirmation
   gates on every destructive op, administrator-only.
 - **Personal** — everything: full network diagnostics, battery capacity, startup programs, power
-  plans, process management, log export, disk cleanup including browser caches, Wi-Fi passwords,
+  plans, app removal, disk cleanup including browser caches, Wi-Fi passwords,
   speed test, plus a guarded set of home-user repair tools (permissions repair, profile backup,
   free-space wipe) behind validated safety checks.
 
@@ -81,12 +82,13 @@ What the codebase is actually trying to prove:
 - **The UI never freezes.** Long operations (SFC, DISM, ping, traceroute) stream from background
   runspaces; object-returning reads route through a shared `Invoke-AsyncRead`. The Handover Bundle
   builds fully off-thread despite taking 15–25 seconds.
-- **One source of truth per concern.** Status colours come from a single unit-tested palette shared
-  by both editions; the Dashboard's manual refresh and its background poll share one renderer so
+- **One source of truth per concern.** Both editions load the same reads (`itmt-data.ps1`) and the
+  same UI/async engine (`itmt-ui.ps1`); CI fails if an edition ever defines a function twice. Status colours come from a
+  single unit-tested palette shared by both editions; the Dashboard's manual refresh and its background poll share one renderer so
   they cannot drift; the collector and the GUI call the *same* bundle builder rather than two
   near-copies.
 - **A pure renderer.** `itmt-lib.ps1` takes one hashtable and produces HTML — no live queries, no
-  GUI code — which is what makes the 140-assertion test suite possible without a framework or a
+  GUI code — which is what makes the 157-assertion test suite possible without a framework or a
   desktop session.
 - **Live Monitor.** Rolling 60-second sparklines for CPU, RAM, disk queue and network, drawn as
   plain WPF `Polyline` — no charting library. One long-lived sampler runspace, active only while
@@ -109,7 +111,7 @@ What the codebase is actually trying to prove:
 - **Logs & Events** — System/App errors, warnings, failed logins, BSOD/critical, app crashes.
 - **System Repair** — SFC, DISM (Check/Scan/Restore), reset TCP/IP, reset Winsock, license status.
 - **Disk Cleanup** — size preview + clean (temp / WU cache / thumbnails / prefetch / recycle).
-- **Optimize** — slowness triage, quick optimize, scheduled-task autoruns, disk analysis.
+- **Optimize** — slowness triage, quick optimize.
 - **Report** — ticket # + notes, Collect Full Diagnostics, Generate HTML Report, **Export Handover
   Bundle (ZIP)**, Copy Summary, Baseline/Compare, Open Action Log.
 
@@ -155,29 +157,37 @@ Windows Update — expected, not a bundled dependency.
 windows/     both GUIs, the shared renderer + triage libs, the headless collector and tray
 tools/       signing, packaging preview, remote collect, scheduled collect, desktop button
 build/       per-edition self-contained zip builder
-tests/       dependency-free renderer tests (140 assertions), static/drift checks, Windows smoke test
+tests/       dependency-free unit tests (157 assertions), static checks, Windows + GUI smoke tests
 ```
 
-The Enterprise GUI is split into dot-sourced modules that must ship together (the packaging and
-signing tooling handles this):
+Both GUIs are split into dot-sourced modules that must ship together (the packaging and signing
+tooling handles this):
 
-| File | Role |
-|---|---|
-| `itmt-enterprise-gui.ps1` | entry: bootstrap, theme/UI/async core, window build, startup |
-| `itmt-ent-data.ps1` | data gathering (WMI/CIM/registry/native reads; no UI) |
-| `itmt-ent-xaml.ps1` | the WPF window definition |
-| `itmt-ent-handlers.ps1` | event wiring + tab-local helpers |
-| `itmt-lib.ps1` | shared pure renderers + palette (also drives the test suite) |
+| File | Edition | Role |
+|---|---|---|
+| `itmt-lib.ps1` | both | pure renderers, validators, palette (drives the unit tests) |
+| `itmt-triage.ps1` | both | deep triage reads |
+| `itmt-data.ps1` | both | live reads, cleanup and service actions |
+| `itmt-ui.ps1` | both | WPF helpers, async engine, dashboard refresh |
+| `itmt-enterprise-gui.ps1` | Enterprise | entry: bootstrap, window build, Live Monitor |
+| `itmt-ent-data.ps1` | Enterprise | managed-device reads + the handover bundle |
+| `itmt-ent-xaml.ps1` | Enterprise | the WPF window definition |
+| `itmt-ent-handlers.ps1` | Enterprise | event wiring |
+| `itmt-personal-gui.ps1` | Personal | entry: window definition + event wiring |
+| `itmt-per-data.ps1` | Personal | home-user reads and actions |
 
-To add a tool: put the read in `itmt-ent-data.ps1`, add the control to `itmt-ent-xaml.ps1`, wire it
-in `itmt-ent-handlers.ps1`.
+To add a tool: put the read in `itmt-data.ps1` (both editions) or the edition's data file, add the
+control to the XAML, and wire it with `Invoke-AsyncRead` in the handlers.
 
 ## Known limitations
 
 - The GUIs need a desktop session — they do not run over SSH or on Server Core. The collector and
   the remote/scheduled tools are the headless path.
-- Legacy `Get-WmiObject` (battery) and `Get-EventLog` (some log presets) are used — inbox and fine
-  on Windows PowerShell 5.1, but absent in PowerShell 7.
+- Legacy `Get-WmiObject` (battery capacity) is used — inbox and fine on Windows PowerShell 5.1, but
+  absent in PowerShell 7.
+- Elevated with a separate admin account, per-user items (User Temp, thumbnails, mapped drives,
+  stored credentials, Kerberos tickets) are those of the admin account. The status bar says so, and
+  files are saved to the signed-in user's Desktop.
 - No speed test in Enterprise (would require an external dependency — intentionally excluded).
 - Generated reports and audit logs are written to the **Desktop**, never the repo.
 
