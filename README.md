@@ -4,7 +4,7 @@
 
 A typical Windows support ticket means bouncing between fifteen native tools — Event Viewer, `dsregcmd`, Device Manager, `perfmon`, `manage-bde`, half a dozen `.exe`s — copying fragments into a ticket, and hoping the next tech can reconstruct what you saw. ITMT puts those reads behind consistent buttons, encodes the triage runbooks, and exports the whole picture as one HTML report or a handover ZIP.
 
-Built for managed fleets: **zero external dependencies** (WPF ships with .NET on every Windows 10/11 — nothing to install, nothing to deploy via Intune), read-only by default, confirmation gates on everything destructive, and a per-device action log so every change is on the record.
+Built for managed fleets: **zero external dependencies** (WPF ships with .NET on every Windows 10/11 — nothing to install, nothing to deploy via Intune), read-only by default, confirmation gates on everything destructive, and (Enterprise) a per-device action log so every change is on the record.
 
 | | |
 |---|---|
@@ -23,7 +23,7 @@ Built for managed fleets: **zero external dependencies** (WPF ships with .NET on
 *Live Monitor — a rolling 60-second window, one sample per second, drawn as plain WPF `Polyline`. One long-lived sampler runspace feeds it, and sampling stops the moment you leave the page.*
 
 <details>
-<summary><b>More screenshots</b> — Triage and System Health</summary>
+<summary><b>More screenshots</b> — Triage, System Health, Device and Compliance, Optimize</summary>
 
 ![Triage — memory pressure output ending in a plain-language verdict](docs/screenshots/triage-mem.png)
 
@@ -33,9 +33,18 @@ Built for managed fleets: **zero external dependencies** (WPF ships with .NET on
 
 *System Health — grouped reads behind consistent buttons; output renders into one filterable surface.*
 
+![Device and Compliance — enrolment, BitLocker, policy, identity and authentication checks with an antivirus card](docs/screenshots/device.png)
+
+*Device and Compliance (Enterprise) — enrolment, encryption, policy, identity and authentication checks on one page.*
+
+![Optimize — home-user maintenance tools above the startup manager](docs/screenshots/optimize.png)
+
+*Optimize (Personal) — maintenance tools, with the risky ones marked "Careful", above the startup manager.*
+
 </details>
 
-<sub>Machine identity replaced with demo values. Live Monitor is Enterprise; the rest are Personal.</sub>
+<sub>Live Monitor and Device and Compliance are Enterprise; the rest are Personal. The last two were
+captured by CI on a throwaway virtual machine; in the others, machine identity is replaced with demo values.</sub>
 
 ## Download
 
@@ -56,11 +65,14 @@ powershell -ExecutionPolicy Bypass -File .\windows\itmt-enterprise-gui.ps1
 
 The **Enterprise** GUI **self-elevates at launch** (UAC) and only runs as administrator (v5.2).
 The **Personal** GUI runs as a standard user and has a **Run as Admin** button in its header for the
-elevation-only actions (SFC, DISM, Winsock/TCP-IP reset, Windows Update cache clear, failed-login
-events, the powercfg battery-report fallback).
+elevation-only actions (SFC, DISM, Winsock/TCP-IP reset, Windows Update cache clear, logon history,
+the powercfg battery-report fallback).
+
+**Not sure where to start?** The Dashboard has step-by-step guides for the common complaints (slow PC,
+sign-in or network-drive trouble, crashes). Each step names the exact page and button.
 
 Run the test suite with `.\tests\run-tests.ps1` and the static checks (parse, ASCII-only, duplicate
-functions) with `.\tests\check-static.ps1` — no framework required. CI runs both on every push, then
+functions) with `.\tests\check-static.ps1` — no framework required. CI runs both on every pull request, then
 starts both GUIs from the built packages, clicks the read-only buttons and uploads screenshots.
 
 ## Two editions
@@ -68,10 +80,11 @@ starts both GUIs from the built packages, clicks the read-only buttons and uploa
 - **Enterprise** — curated safe subset for Autopilot/Intune-managed devices. No policy-owned
   features (browser caches, startup programs, power plans are all managed centrally), confirmation
   gates on every destructive op, administrator-only.
-- **Personal** — everything: full network diagnostics, battery capacity, startup programs, power
-  plans, app removal, disk cleanup including browser caches, Wi-Fi passwords,
-  speed test, plus a guarded set of home-user repair tools (permissions repair, profile backup,
-  free-space wipe) behind validated safety checks.
+- **Personal** — the full home-user set. Adds app removal and updates, startup programs, power plans,
+  browser-cache cleanup, Wi-Fi passwords, benchmarks, and a guarded set of repair tools (permissions
+  repair, profile backup, free-space wipe) behind validated safety checks. Runs with or without
+  administrator rights. Fleet-only features (Device and Compliance, Live Monitor, handover bundle,
+  action log) stay in Enterprise.
 
 ## Engineering notes
 
@@ -83,10 +96,12 @@ What the codebase is actually trying to prove:
   runspaces; object-returning reads route through a shared `Invoke-AsyncRead`. The Handover Bundle
   builds fully off-thread despite taking 15–25 seconds.
 - **One source of truth per concern.** Both editions load the same reads (`itmt-data.ps1`) and the
-  same UI/async engine (`itmt-ui.ps1`); CI fails if an edition ever defines a function twice. Status colours come from a
-  single unit-tested palette shared by both editions; the Dashboard's manual refresh and its background poll share one renderer so
-  they cannot drift; the collector and the GUI call the *same* bundle builder rather than two
-  near-copies.
+  same UI/async engine (`itmt-ui.ps1`); CI fails if an edition ever defines a function twice. Status
+  colours come from a single unit-tested palette; the Dashboard's manual refresh and its background
+  poll share one renderer so they cannot drift; the collector and the GUI call the *same* bundle
+  builder rather than two near-copies.
+- **Tested without a Windows machine.** Every pull request starts both packaged GUIs on Windows PowerShell 5.1
+  in CI, clicks through the read-only buttons, and uploads page screenshots and a sample report.
 - **A pure renderer.** `itmt-lib.ps1` takes one hashtable and produces HTML — no live queries, no
   GUI code — which is what makes the 157-assertion test suite possible without a framework or a
   desktop session.
@@ -94,26 +109,55 @@ What the codebase is actually trying to prove:
   plain WPF `Polyline` — no charting library. One long-lived sampler runspace, active only while
   the page is visible.
 
-## Features by tab (Enterprise)
+## Features by page
 
-- **Dashboard** — host, model, OS, CPU, RAM, disk C:, battery health, uptime, admin state; tiles
-  auto-refresh in the background with a visible heartbeat.
-- **Live Monitor** — 60-second CPU / RAM / disk-queue / network sparklines, one sample per second.
-- **Network** — ping (count / continuous / stop), traceroute, DNS lookup, adapters, flush DNS,
-  Reliability Monitor.
-- **System Health** — battery + capacity, hardware, GPU, disk health (SMART), problem devices,
-  crash history, top processes, installed software; live row filter.
-- **Triage** — boot performance, memory pressure, software timeline, error rollup, bugcheck
-  analysis, network configuration.
-- **Device & Compliance** — Entra/AD join (`dsregcmd`), BitLocker, Windows Update status, pending reboot.
-- **Services** — filterable list; start / stop / restart (confirmation).
-- **Printers** — list + default, spooler status, print queue, test page, restart spooler, clear jobs.
-- **Logs & Events** — System/App errors, warnings, failed logins, BSOD/critical, app crashes.
-- **System Repair** — SFC, DISM (Check/Scan/Restore), reset TCP/IP, reset Winsock, license status.
-- **Disk Cleanup** — size preview + clean (temp / WU cache / thumbnails / prefetch / recycle).
+### Both editions
+
+- **Dashboard** — host, model, OS, CPU, RAM, disk C:, uptime, admin state, and battery when there is
+  one; auto-refreshes in the background. Step-by-step guides for common complaints.
+- **Network** — ping, traceroute, pathping, DNS lookup, port test, share test, adapters, ARP, routes,
+  mapped drives, Wi-Fi report, flush DNS.
+- **System Health** — battery and capacity, hardware, GPU, disk health (SMART), problem devices,
+  drivers, performance scores, crash history, top processes, installed software; live row filter.
+- **Triage** — memory pressure, boot performance, crash/bugcheck detail, recurring errors, software
+  timeline, network configuration; or all six in one run, saved to the Desktop.
+- **Services** — filterable list; start / stop / restart.
+- **Printers** — list, print queue, test page, restart spooler, clear stuck jobs.
+- **Logs and Events** — System/Application errors, warnings, BSOD/critical, app crashes, and every
+  event around a given time.
+- **System Repair** — SFC, DISM (Check/Scan/Restore), chkdsk scan, dirty-bit check, reset TCP/IP,
+  reset Winsock, license status.
+- **Disk Cleanup** — size preview, then clean: temp, Windows Update cache, thumbnails, prefetch,
+  Recycle Bin. Reports the space really freed; files in use are listed as skipped.
 - **Optimize** — slowness triage, quick optimize.
-- **Report** — ticket # + notes, Collect Full Diagnostics, Generate HTML Report, **Export Handover
-  Bundle (ZIP)**, Copy Summary, Baseline/Compare, Open Action Log.
+- **Report** — Collect Full Diagnostics, Generate HTML Report, Copy Summary, and Baseline/Compare to
+  show what a fix changed.
+
+### Enterprise only
+
+- **Live Monitor** — 60-second CPU / RAM / disk-queue / network sparklines, one sample per second.
+- **Device and Compliance** — Entra/AD join and enrolment, BitLocker, Windows Update, Defender, pending
+  reboot, MDM diagnostics, Group Policy, certificates, domain trust, Kerberos tickets, stored
+  credentials, time sync.
+- **Network** — connectivity ladder (gateway, DNS, internal host, internet, proxy), active
+  connections, Wi-Fi and VPN status, release/renew IP, continuous ping.
+- **System Health** — reliability records, VSS writers and shadow copies, displays, audio, camera, USB
+  and docks.
+- **Logs and Events** — failed logins, hardware (WHEA) and disk errors.
+- **Report** — ticket number, **Export Handover Bundle (ZIP)**, Open Action Log.
+
+### Personal only
+
+- **Apps** — list Store apps and remove the ones you don't want.
+- **Network** — saved Wi-Fi passwords, public IP, time sync, speed test (needs the optional `fast-cli`;
+  otherwise it points to fast.com).
+- **System Health** — disk wear, antivirus and firewall status, recent updates, power-plan switching,
+  environment variables, disk and memory benchmarks, battery / energy / sleep reports.
+- **Logs and Events** — logon and logoff history.
+- **System Repair** — component-store analysis and cleanup, memory diagnostic, timed restart.
+- **Disk Cleanup** — Chrome, Edge and Firefox caches.
+- **Optimize** — app updates (winget), startup manager, scheduled-task autoruns, defrag/TRIM analysis,
+  Store cache reset, restart Explorer, fix permissions, back up profile, wipe free space.
 
 ### The handover bundle
 
@@ -123,7 +167,7 @@ to understand the device before connecting to it. A headless collector (`windows
 produces the same bundle with no GUI, so a non-technical user can generate it from a desktop
 shortcut, a tray icon, or a scheduled task that fires weekly and after every crash.
 
-### Action log
+### Action log (Enterprise)
 
 Every state-changing action is appended to `%LOCALAPPDATA%\ITMT\itmt-actions.log`
 (timestamp · user · elevation · action) and included in the handover bundle.
@@ -148,8 +192,9 @@ The full signing chain is documented and verified end-to-end in [DEPLOYMENT.md](
 ### Intune
 
 Package with `build/package.ps1 -Edition Enterprise`, sign, and deliver as a Win32 app or platform
-script. No network egress at runtime, except `DISM /RestoreHealth` pulling repair payload from
-Windows Update — expected, not a bundled dependency.
+script. ITMT sends no telemetry and downloads nothing itself. Network traffic happens only when a
+technician runs a network check (the connectivity ladder queries `microsoft.com` and connects to
+`1.1.1.1:443`) or a repair that needs it (`DISM /RestoreHealth` may pull its payload from Windows Update).
 
 ## Repo layout
 
@@ -189,7 +234,10 @@ control to the XAML, and wire it with `Invoke-AsyncRead` in the handlers.
   stored credentials, Kerberos tickets) are those of the admin account. The status bar says so, and
   files are saved to the signed-in user's Desktop.
 - No speed test in Enterprise (would require an external dependency — intentionally excluded).
-- Generated reports and audit logs are written to the **Desktop**, never the repo.
+- CI runs on a Windows Server virtual machine, so battery, Wi-Fi, docks, printers, Intune/Entra state
+  and the repair actions are not covered by the automated tests.
+- The release zips are unsigned; sign them before deploying to managed devices.
+- Generated reports are written to the **Desktop**, never the repo.
 
 ## License
 
