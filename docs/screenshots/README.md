@@ -8,6 +8,8 @@ Machine identity replaced by demo values before committing.
 | `monitor.png` | Enterprise | Live Monitor at a full 60/60 sample buffer |
 | `triage-mem.png` | Personal | Triage → Memory Pressure, ending in a plain-language verdict |
 | `health-hardware.png` | Personal | System Health → Hardware card |
+| `device.png` | Enterprise | Device and Compliance, antivirus card (CI capture) |
+| `optimize.png` | Personal | Optimize with the startup manager loaded (CI capture) |
 
 The Personal shots run as a standard user. Enterprise self-elevates, so its capture has to run from
 an already-elevated session — otherwise UIPI blocks both the UI Automation calls and `PrintWindow`
@@ -17,6 +19,9 @@ against the higher-integrity window.
 cropped to 580px tall to drop the empty area below the fold.
 
 ## Replacing or adding shots
+
+Easiest: download `itmt-screenshots` from a CI run. Those come from a throwaway VM, so there is
+nothing personal to scrub; crop the empty margin to 1024x661. To capture by hand instead:
 
 Capture the window itself rather than the screen — `PrintWindow` with `PW_RENDERFULLCONTENT`
 (flag `2`) reads the window's own render buffer, so nothing else on the desktop can end up in the
