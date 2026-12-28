@@ -4,11 +4,16 @@
 # Exit code = number of failed assertions (0 = all pass).
 
 . (Join-Path $PSScriptRoot "..\windows\itmt-lib.ps1")
+. (Join-Path $PSScriptRoot "..\windows\itmt-triage.ps1")
+. (Join-Path $PSScriptRoot "..\windows\itmt-data.ps1")   # Get-ItmtDesktop, Remove-WithCount
 
 $script:pass = 0; $script:fail = 0
 function Assert ($cond, $msg) {
     if ($cond) { $script:pass++; Write-Host "  [PASS] $msg" -ForegroundColor Green }
-    else       { $script:fail++; Write-Host "  [FAIL] $msg" -ForegroundColor Red }
+    else       {
+        $script:fail++; Write-Host "  [FAIL] $msg" -ForegroundColor Red
+        if ($env:GITHUB_ACTIONS) { Write-Host "::error::tests: $msg" }
+    }
 }
 function Has ($text, $needle, $msg) { Assert ($text -and $text.Contains($needle)) $msg }
 
@@ -231,11 +236,43 @@ Assert ((Get-PillColors 'mut')[1]  -eq '#5F6774') "light muted pill fg (darkened
 Assert ((Get-LevelColor 'warn')    -eq '#A66E0A') "light warn bar fill (3:1 on light track)"
 Assert ((Get-LevelColor 'ok')      -eq '#1B7A56') "light ok bar fill (3:1 on light track)"
 
-Write-Host "`nGet-ItmtDesktop (output location)" -ForegroundColor Cyan
+Write-Host "`nGet-ItmtDesktop / Resolve-UserDesktopPath (output location)" -ForegroundColor Cyan
 $dt = Get-ItmtDesktop
 Assert (-not [string]::IsNullOrWhiteSpace($dt)) "resolves a non-empty Desktop path"
 $shell = [Environment]::GetFolderPath('Desktop')
-Assert ($(if ($shell -and (Test-Path -LiteralPath $shell)) { $dt -eq $shell } else { $dt -eq (Join-Path $env:USERPROFILE 'Desktop') })) "follows the shell Desktop (OneDrive KFM), else falls back to the profile path"
+if (-not (Get-SessionUser).IsOther) {
+    Assert ($(if ($shell -and (Test-Path -LiteralPath $shell)) { $dt -eq $shell } else { $dt -eq (Join-Path $env:USERPROFILE 'Desktop') })) "follows the shell Desktop (OneDrive KFM), else falls back to the profile path"
+}
+Assert ((Resolve-UserDesktopPath '%USERPROFILE%\OneDrive - Contoso\Desktop' 'C:\Users\jdoe') -eq 'C:\Users\jdoe\OneDrive - Contoso\Desktop') "other user: expands USERPROFILE to THEIR profile"
+Assert ((Resolve-UserDesktopPath '%userprofile%\Desktop' 'C:\Users\j$1doe\') -eq 'C:\Users\j$1doe\Desktop') "other user: '$' in a profile path is literal"
+Assert ((Resolve-UserDesktopPath '\\srv\home\jdoe\Desktop' 'C:\Users\jdoe') -eq '\\srv\home\jdoe\Desktop') "other user: keeps a redirected UNC path"
+Assert ((Resolve-UserDesktopPath '' 'C:\Users\jdoe') -eq 'C:\Users\jdoe\Desktop')            "other user: missing value falls back"
+Assert ((Resolve-UserDesktopPath '%OneDrive%\Desktop' 'C:\Users\jdoe') -eq 'C:\Users\jdoe\Desktop') "other user: unknown variable falls back"
+
+Write-Host "`nConvertTo-PsLiteral (quoting for command strings)" -ForegroundColor Cyan
+$curly = [string][char]0x2019
+foreach ($s in 'C:\Users\O''Brien\Desktop', "C:\a$curly; throw 'x'; ${curly}b", 'C:\$(throw 1)\`x', 'plain') {
+    $back = try { & ([scriptblock]::Create((ConvertTo-PsLiteral $s))) } catch { 'THREW' }
+    Assert ($back -ceq $s) "round-trips as one literal: $($s -replace '[^\x20-\x7E]','?')"
+}
+Assert (-not (Test-OwnershipTarget "D:\x$curly; calc; ${curly}y"))                 "rejects a typographic quote (PowerShell parses it as a string delimiter)"
+Assert (-not (Test-BackupDestination "D:\x$curly; calc; ${curly}y" 'C:\Users\me')) "backup: rejects a typographic quote"
+Assert (Test-OwnershipTarget ("D:\Atsargin" + [char]0x0117 + "s kopijos"))         "still accepts non-English folder names"
+
+Write-Host "`nRemove-WithCount (honest cleanup numbers)" -ForegroundColor Cyan
+$td = Join-Path $env:TEMP "itmt-test-$([guid]::NewGuid().ToString('N'))"
+New-Item -ItemType Directory -Path (Join-Path $td 'sub') -Force | Out-Null
+[IO.File]::WriteAllBytes((Join-Path $td 'free.bin'), (New-Object byte[] 2MB))
+[IO.File]::WriteAllBytes((Join-Path $td 'sub\held.bin'), (New-Object byte[] 3MB))
+$hold = [IO.File]::Open((Join-Path $td 'sub\held.bin'), 'Open', 'Read', 'None')
+try { $r = Remove-WithCount -Path $td -Label 'T' } finally { $hold.Close() }
+Assert ($r.Deleted -eq 1 -and $r.Skipped -eq 1) "a file in use is skipped, not counted as deleted"
+Assert ($r.FreedMB -eq 2)                       "a skipped file's size is not reported as freed"
+$r = Remove-WithCount -Path $td -Label 'T'
+Assert ($r.Deleted -eq 1 -and $r.FreedMB -eq 3) "cleans the rest once it is released"
+Assert ((Remove-WithCount -Path $td -Label 'T').Note -eq 'already clean') "an empty folder is 'already clean'"
+Assert ((Remove-WithCount -Path '' -Label 'T').Note -eq 'path not found') "an empty path never becomes '\*'"
+Remove-Item $td -Recurse -Force -ErrorAction SilentlyContinue
 
 # --- result -------------------------------------------------------------------
 Write-Host ""

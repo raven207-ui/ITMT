@@ -1,7 +1,7 @@
 # ITMT Deployment Guide (Enterprise GUI)
 
 How to sign, package, and push ITMT to a managed Windows fleet. Aimed at the
-Enterprise GUI (`windows/itmt-enterprise-gui.ps1` + `windows/itmt-lib.ps1`).
+Enterprise GUI (`windows/itmt-enterprise-gui.ps1` + the modules it loads).
 
 > **Verified 2026-07-23 (roadmap M7)** — the full chain below was exercised
 > end-to-end with a self-signed cert: `sign.ps1 -CreateSelfSigned -Path <stage>`
@@ -97,7 +97,8 @@ A simple install layout:
 ```
 C:\Program Files\ITMT\
   itmt-enterprise-gui.ps1
-  itmt-lib.ps1
+  itmt-lib.ps1  itmt-triage.ps1  itmt-data.ps1  itmt-ui.ps1
+  itmt-ent-data.ps1  itmt-ent-xaml.ps1  itmt-ent-handlers.ps1
   ITMT-Enterprise-GUI (Admin).bat
 ```
 The `.bat` launches the GUI elevated (UAC). The Enterprise GUI also **self-elevates at
@@ -108,7 +109,8 @@ Entra group, not All Users.
 ## 7. Verify before fleet-wide rollout
 
 ```powershell
-.\tests\run-tests.ps1          # pure-function tests (exit 0 = all pass)
+.\tests\run-tests.ps1          # unit tests (exit 0 = all pass)
+.\tests\check-static.ps1       # parse, ASCII-only, duplicate functions
 ```
 Run on a pilot device, confirm the GUI opens and the admin-only paths work
 (`tools\test-admin.ps1` elevated), then widen the assignment.

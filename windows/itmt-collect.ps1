@@ -16,7 +16,7 @@
 # Runs fine as a STANDARD USER on purpose (no self-elevation, no UAC surprise for
 # end users) - admin-only reads degrade gracefully exactly like the GUI's
 # defensive fallbacks; an elevated run simply yields a fuller report.
-# Requires itmt-lib.ps1 + itmt-triage.ps1 + itmt-ent-data.ps1 next to this script.
+# Requires itmt-lib.ps1 + itmt-triage.ps1 + itmt-data.ps1 + itmt-ent-data.ps1 next to this script.
 
 param(
     [string]$Ticket = '',
@@ -26,11 +26,12 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$VERSION = 'collector-1.4'
+$VERSION = 'collector-1.5'
 
 try {
     . (Join-Path $PSScriptRoot 'itmt-lib.ps1')
     . (Join-Path $PSScriptRoot 'itmt-triage.ps1')
+    . (Join-Path $PSScriptRoot 'itmt-data.ps1')
     . (Join-Path $PSScriptRoot 'itmt-ent-data.ps1')
 } catch {
     Write-Host "ITMT collector: cannot load modules next to this script: $($_.Exception.Message)"

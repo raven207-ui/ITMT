@@ -1,6 +1,8 @@
 # ITMT CI - runs on the real target: Windows PowerShell 5.1 on a Windows runner.
 # CI-only tooling (PSScriptAnalyzer) is installed here and never ships - the
 # zero-dependency rule applies to the product, not to the pipeline.
+# Failed checks are also written as ::error:: annotations, so they show on the run's
+# summary page without opening the log.
 name: ci
 
 on:
@@ -14,42 +16,61 @@ permissions:
 jobs:
   test:
     runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
 
-      - name: Renderer tests
+      - name: Unit tests (renderers, validators, cleanup)
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-tests.ps1
 
-      - name: Static checks (parse, ASCII-only, edition drift)
+      - name: Static checks (parse, ASCII-only, duplicate functions, background calls)
+        if: success() || failure()
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\check-static.ps1
 
-      # Real-Windows checks the pure runner can't do: both XAMLs load in WPF and every
-      # referenced control resolves, live reads don't throw, and the headless collector
-      # produces a complete bundle. -STA because WPF requires it.
-      - name: Windows smoke test (XAML, live reads, collector end-to-end)
+      # Both XAMLs load in WPF and every referenced control resolves, live reads don't
+      # throw, the headless collector produces a complete bundle, and the scheduled
+      # collect registers safely. -STA because WPF requires it.
+      - name: Windows smoke test (XAML, live reads, collector, scheduler)
+        if: success() || failure()
         shell: powershell
         run: powershell -STA -NoProfile -ExecutionPolicy Bypass -File tests\smoke-windows.ps1
 
       - name: Package both editions (runs the zip integrity gate)
+        id: package
+        if: success() || failure()
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File build\package.ps1
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: itmt-packages
-          path: dist/*.zip
-          retention-days: 14
-
-      # Report-only until the existing baseline is triaged: flip continue-on-error
-      # to false once Error-severity findings are at zero.
-      - name: PSScriptAnalyzer (errors only, report-only for now)
+      # Starts the real GUIs from the packages and clicks through them.
+      - name: GUI smoke test (both editions, from the packages)
+        if: (success() || failure()) && steps.package.outcome == 'success'
         shell: powershell
-        continue-on-error: true
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\smoke-gui.ps1 -ShotDir screenshots
+
+      - name: PSScriptAnalyzer (errors only)
+        if: success() || failure()
+        shell: powershell
         run: |
           Install-Module PSScriptAnalyzer -Scope CurrentUser -Force -SkipPublisherCheck
           # -Path takes ONE path, so analyze each folder and concatenate.
           $r = @(foreach ($d in 'windows','tools','build','tests') { Invoke-ScriptAnalyzer -Path $d -Recurse -Severity Error })
           $r | Format-Table RuleName, ScriptName, Line, Message -AutoSize -Wrap | Out-String -Width 220 | Write-Host
-          if ($r.Count) { Write-Host "::warning::PSScriptAnalyzer: $($r.Count) error-severity finding(s)"; exit 1 }
+          foreach ($f in $r) { Write-Host "::error::PSScriptAnalyzer $($f.RuleName) $($f.ScriptName):$($f.Line) $($f.Message)" }
+          if ($r.Count) { exit 1 }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: itmt-packages
+          path: dist/*.zip
+          retention-days: 14
+
+      # Off-screen renders of the main pages, for review without a Windows machine.
+      - uses: actions/upload-artifact@v7
+        if: success() || failure()
+        with:
+          name: itmt-screenshots
+          path: screenshots/
+          if-no-files-found: warn
+          retention-days: 14

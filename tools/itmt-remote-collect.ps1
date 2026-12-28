@@ -50,10 +50,10 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$VERSION  = 'remote-collect-1.1'
+$VERSION  = 'remote-collect-1.2'
 $AUDIT    = Join-Path $env:LOCALAPPDATA 'ITMT\itmt-remote-collect.log'
 $MODULES  = if ($TriageOnly) { ,'itmt-triage.ps1' }
-            else { 'itmt-lib.ps1','itmt-triage.ps1','itmt-ent-data.ps1','itmt-collect.ps1' }
+            else { 'itmt-lib.ps1','itmt-triage.ps1','itmt-data.ps1','itmt-ent-data.ps1','itmt-collect.ps1' }
 
 function Write-Audit ($line) {
     $dir = Split-Path $AUDIT -Parent
@@ -62,7 +62,7 @@ function Write-Audit ($line) {
         Add-Content -Path $AUDIT -Encoding UTF8
 }
 
-# The four files the collector needs, resolved from the packaged layout (flat,
+# The files the collector needs, resolved from the packaged layout (flat,
 # next to this script) or the repo layout (this script in tools\, files in windows\).
 function Resolve-ModuleFiles {
     foreach ($base in $PSScriptRoot, (Join-Path (Split-Path $PSScriptRoot -Parent) 'windows')) {

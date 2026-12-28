@@ -45,7 +45,7 @@ function Get-BootPerformanceText {
             $x = [xml]$d.ToXml()
             $name = _XmlData $x 'Name'
             $ms   = [int](_XmlData $x 'TotalTime')
-            $kind = @{101='app'; 102='driver'; 103='service'}[[string]$d.Id]
+            $kind = @{'101'='app'; '102'='driver'; '103'='service'}[[string]$d.Id]
             if ($name) { $out += ("    +{0,6:N1}s  {1,-8} {2}" -f ($ms/1000), $kind, $name) }
         }
     } else {
@@ -59,7 +59,8 @@ function Get-MemoryPressureText {
     # Physical usage + commit charge + pagefile + hard-fault rate. The honest
     # "is it paging?" read - proof for a RAM-upgrade case, not a guess.
     $out = @(_TriageHeader 'MEMORY PRESSURE (RAM headroom + paging)')
-    $os = Get-CimInstance Win32_OperatingSystem
+    $os = try { Get-CimInstance Win32_OperatingSystem -ErrorAction Stop } catch { $null }
+    if (-not $os) { return (($out + "  Not readable - WMI (Win32_OperatingSystem) did not answer.") -join "`r`n") }
     $totKB = [double]$os.TotalVisibleMemorySize; $freeKB = [double]$os.FreePhysicalMemory
     $usedPct = if ($totKB) { [math]::Round((($totKB-$freeKB)/$totKB)*100,1) } else { 0 }
     $out += ("  Physical RAM   : {0} / {1} GB used ({2}%)" -f `
@@ -171,7 +172,7 @@ function Get-BsodDetailText {
     } catch {}
     if (-not $any) { $out += "  No bugchecks (BSOD) or unexpected shutdowns recorded. Stable." }
     else {
-        $dmp = 'C:\Windows\Minidump'
+        $dmp = "$env:SystemRoot\Minidump"
         if (Test-Path $dmp) {
             $n = @(Get-ChildItem $dmp -Filter *.dmp -ErrorAction SilentlyContinue).Count
             $out += ""
@@ -186,7 +187,7 @@ function Get-NetworkConfigText {
     # hosts overrides + proxy + DNS servers - the quiet causes of 'this one site
     # won't load' and broken web auth.
     $out = @(_TriageHeader 'NETWORK CONFIG (hosts / proxy / DNS)')
-    $hosts = 'C:\Windows\System32\drivers\etc\hosts'
+    $hosts = "$env:SystemRoot\System32\drivers\etc\hosts"
     $entries = @()
     try { $entries = @(Get-Content $hosts -ErrorAction Stop | Where-Object { $_.Trim() -and $_.Trim() -notmatch '^#' }) } catch {}
     if ($entries.Count) {
