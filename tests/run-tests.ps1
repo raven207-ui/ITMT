@@ -303,7 +303,7 @@ $one = @(Get-HealthFindings @{ Topic='Print'; Bsod=1; PowerLoss=2; BadDevices=@(
 Assert (($one -contains '1 device is not working properly') -and ($one -contains '1 print job is stuck') -and ($one -contains 'The PC turned off unexpectedly 1 time in the last 30 days')) "singular wording"
 Assert (-not @(@($one) + @($b | ForEach-Object { $_.Title }) | Where-Object { $_ -like '*(s)*' }).Count) "no '(s)' in any title"
 Assert (@(Get-HealthFindings @{ Ram=@{Pct=95;App='chrome';AppMB=5120} })[0].Meaning -like '*(5 GB)*') "large app memory is shown in GB"
-Assert (@(Get-HealthFindings @{ Topic='All'; Print=@{Spooler='Running';Printers=0} })[0].Title -like '*no printer installed*') "a PC without a printer is not told that printing is fine"
+Assert (@(Get-HealthFindings @{ Topic='All'; Print=@{Spooler='Running';Printers=0;Offline=@()} })[0].Title -like '*no printer installed*') "a PC without a printer is not told that printing is fine"
 # Every button a finding can offer must exist in the GUI (Enterprise has no startup apps, Personal no work sign-in).
 $keys = @(@($b) + @(Get-HealthFindings @{ Topic='Print'; Print=@{Spooler='Stopped'}; Net=@{Adapter=$false} }) + @(Get-HealthFindings @{ Topic='Print'; Print=@{Spooler='Running';Printers=1;Jobs=1} }) +
     @(Get-HealthFindings @{ Net=@{Adapter=$true} }) + @('Slow','Internet','Crash','Print','Disk','SignIn','All' | ForEach-Object { Get-HealthNextStep $_ }) | ForEach-Object { $_.Action } | Where-Object { $_ } | Sort-Object -Unique)
