@@ -31,6 +31,10 @@ function Text ($n) { "$((& $ctl $n).Text)" }
 function Press ($n) {
     (& $ctl $n).RaiseEvent((New-Object System.Windows.RoutedEventArgs([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
 }
+# Mistakes in the wiring (misspelled command, null control...) that WPF would swallow.
+function Get-WiringError {
+    ($Error | Where-Object { "$($_.FullyQualifiedErrorId)" -match '^(CommandNotFoundException|MethodNotFound|InvokeMethodOnNull|PropertyAssignment|PropertyNotFound|NamedParameterNotFound|ParameterArgument|AmbiguousParameterSet|IndexOfNull|CannotIndex|BadExpression|op_)' })
+}
 # Click, wait for the background work, then require: no failure status, no wiring error.
 # $extra is an optional extra condition on the result.
 function Test-Button ($n, [scriptblock]$extra = $null, [int]$sec = 90) {
@@ -40,7 +44,7 @@ function Test-Button ($n, [scriptblock]$extra = $null, [int]$sec = 90) {
     $done = Wait-Until { -not $script:readPs -and -not $script:jobPs } $sec
     Pump 60
     $st  = Text 'statusText'
-    $bug = @($Error | Where-Object { "$($_.FullyQualifiedErrorId)" -match '^(CommandNotFoundException|MethodNotFound|InvokeMethodOnNull|PropertyAssignment|PropertyNotFound|NamedParameterNotFound|ParameterArgument|AmbiguousParameterSet|IndexOfNull|CannotIndex|BadExpression|op_)' })
+    $bug = @(Get-WiringError)
     $why = if ($thrown) { "threw: $thrown" } elseif (-not $done) { "timed out after ${sec}s" }
            elseif ($st -match '^(Failed|Render failed|Error|Still working)') { $st }
            elseif ($bug.Count) { "$($bug[0]) @ $($bug[0].InvocationInfo.ScriptName):$($bug[0].InvocationInfo.ScriptLineNumber)" }
@@ -69,9 +73,41 @@ $win.Show()
 # --- dashboard: the first background poll fills the tiles ---
 Check (Wait-Until { (& $ctl 'dashCards').Children.Count -ge 6 } 60) "dashboard tiles render from the background poll"
 Check ((Text 'dashUpdated') -like 'updated*') "dashboard shows its update time"
-Save-Shot 'dashboard'
+Save-Shot 'home'
 $stamp = $script:dashNext
 Check (Wait-Until { $script:dashNext -gt $stamp } 30) "auto-refresh polls again"
+
+# --- home: every problem tile runs its check and ends in a readable result ---
+Check ($script:homeTiles.Count -eq $script:HOME_TOPICS.Count -and (& $ctl 'homeTiles').Children.Count -ge 6) "home shows its problem tiles"
+$lost = @($script:HOME_ACTIONS.Keys | Where-Object { $a = $script:HOME_ACTIONS[$_]; -not $pages[$a.Page] -or -not (& $ctl "nav$($a.Page)") -or -not (& $ctl $a.Button) })
+Check (-not $lost.Count) "every finding button leads to a real page and button$(if ($lost.Count) { ': ' + ($lost -join ', ') })"
+foreach ($k in @($script:HOME_TOPICS | ForEach-Object { $_.Key })) {
+    $Error.Clear(); Set-Status ''
+    $script:homeTiles[$k].RaiseEvent((New-Object System.Windows.RoutedEventArgs([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
+    $done = Wait-Until { -not $script:readPs } 150
+    Pump 60
+    $bug  = @(Get-WiringError)
+    $skip = @($script:homeFindings | Where-Object { $_.Level -eq 'mut' } | ForEach-Object { $_.Title })
+    $seen = @($script:homeFindings | Where-Object { $_.Level -ne 'mut' } | ForEach-Object { "[$($_.Level)] $($_.Title)" }) -join '; '
+    Check ($done -and -not $bug.Count -and @($script:homeFindings).Count -and (Text 'homeHeadline') -match '^(No problems found|\d+ things? needs? attention)' -and (& $ctl 'homeResults').Children.Count) `
+        "home check $k - $(Text 'homeHeadline')$(if ($bug.Count) { " - $($bug[0])" })"
+    if ($env:GITHUB_ACTIONS) { Write-Host "::notice::$MODE home check ${k}: $seen$(if ($skip.Count) { " | could not check: $($skip -join ', ')" })" }
+    else { Write-Host "    $seen$(if ($skip.Count) { " | could not check: $($skip -join ', ')" })" }
+}
+Save-Shot 'home-checked'
+Invoke-HomeAction 'Processes'
+[void](Wait-Until { -not $script:readPs } 60); Pump 60
+Check ($script:currentPage -eq 'Health' -and @($script:healthData).Count -gt 5) "a finding's button opens the page and runs its check"
+$before = [ItmtTest.Box]::Log.Count
+Invoke-HomeAction 'Restart'; Pump 60
+Check ([ItmtTest.Box]::Log.Count -eq $before + 1) "the Restart button asks first"
+Press 'navDashboard'; Pump 60
+Check (@($script:homeFindings).Count -and (& $ctl 'homeResults').Children.Count) "the last result is still there after coming back"
+# Sample problems, for the screenshot only.
+$real = $script:homeFindings
+$script:homeFindings = @(Get-HealthFindings @{ Topic='Slow'; Failed=@(); DiskC=@{FreeGB=6.2}; Ram=@{Pct=78;App='chrome';AppMB=5120}; Reboot=$true; Startup=6; DiskBad=@(); Cpu=@{App='chrome';Pct=12} })
+Show-HomeResult; Save-Shot 'home-sample-problems'
+$script:homeFindings = $real; Show-HomeResult
 
 # --- every page opens ---
 foreach ($k in @($script:navMap.Keys)) {
@@ -220,7 +256,7 @@ if ($isEnt) {
 
 # --- theme, close guard ---
 Press 'navDashboard'; Press 'btnTheme'; Pump 400
-Save-Shot 'dashboard-other-theme'
+Save-Shot 'home-other-theme'
 Press 'btnTheme'; Pump 50
 Invoke-LongOp -Command 'ping -n 60 localhost' -OutBox (& $ctl 'netOut') -Label 'close test'
 Pump 300

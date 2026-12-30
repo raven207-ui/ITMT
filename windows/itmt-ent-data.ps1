@@ -323,6 +323,20 @@ function Get-DomainTrustInfo {
     }
 }
 
+# Facts for the Home page's "Can't sign in" check (Get-ProblemCheck, itmt-data.ps1).
+function Get-SignInFacts {
+    $t = Get-DomainTrustInfo
+    $e = Get-EnrollmentInfo
+    @{
+        DomainJoined     = [bool]$t.Joined
+        CloudJoined      = ("$($e.AzureAdJoined)" -eq 'YES')
+        # Get-DomainTrustInfo also says Healthy=$false when no domain controller answered.
+        Trust            = $(if ($t.Healthy) { 'ok' } elseif ("$($t.Note)" -like 'Could not verify*') { 'unknown' } else { 'broken' })
+        DeviceAuthFailed = ("$($e.DeviceAuthStatus)" -like 'FAILED*')
+        TimeService      = ("$((Get-Service W32Time -ErrorAction SilentlyContinue).Status)" -eq 'Running')
+    }
+}
+
 # ---- v5.5: backup/restore health (Tier 2 backlog) ------------------------------
 
 function Get-VssWriters {

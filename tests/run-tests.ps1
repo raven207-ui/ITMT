@@ -274,6 +274,41 @@ Assert ((Remove-WithCount -Path $td -Label 'T').Note -eq 'already clean') "an em
 Assert ((Remove-WithCount -Path '' -Label 'T').Note -eq 'path not found') "an empty path never becomes '\*'"
 Remove-Item $td -Recurse -Force -ErrorAction SilentlyContinue
 
+Write-Host "`nHome page findings (facts -> plain language)" -ForegroundColor Cyan
+$good = @{ Topic='All'; Failed=@(); DiskC=@{FreeGB=120}; CleanableMB=10; Ram=@{Pct=40;App='x';AppMB=1}; Cpu=@{App='x';Pct=3}; UptimeDays=2; Reboot=$false
+    Startup=4; DiskBad=@(); Antivirus=@{Enabled=$true;Realtime=$true;SigAgeDays=0}; UpdateDays=5; Net=@{Adapter=$true;Internet=$true;Dns=$true}
+    Bsod=0; PowerLoss=0; AppCrash=@{Name='';Times=0}; BadDevices=@(); Print=@{Spooler='Running';Printers=1;Offline=@();Jobs=0;Stuck=0} }
+$g = @(Get-HealthFindings $good)
+Assert ($g.Count -eq 14 -and -not @($g | Where-Object { $_.Level -ne 'ok' }).Count) "a healthy PC gives only 'ok' findings"
+Assert ((Get-HealthHeadline $g) -eq 'No problems found') "healthy headline"
+$bad = @{ Topic='Print'; Failed=@('antivirus'); DiskC=@{FreeGB=4}; CleanableMB=5000; Ram=@{Pct=95;App='chrome';AppMB=4000}; Cpu=@{App='game';Pct=80}; UptimeDays=40; Reboot=$true
+    Startup=30; DiskBad=@('Disk1 (Warning)'); Antivirus=@{Enabled=$true;Realtime=$false;SigAgeDays=0}; UpdateDays=90; Net=@{Adapter=$true;Internet=$true;Dns=$false}
+    Bsod=1; PowerLoss=3; AppCrash=@{Name='app.exe';Times=5}; BadDevices=@('Camera'); Print=@{Spooler='Running';Printers=0;Offline=@('HP');Jobs=2;Stuck=2}
+    SignIn=@{DomainJoined=$true;CloudJoined=$true;Trust='broken';DeviceAuthFailed=$true;TimeService=$false} }
+$b = @(Get-HealthFindings $bad)
+Assert (-not @($b | Where-Object { $_.Level -eq 'ok' }).Count) "a broken PC gives no 'ok' finding"
+Assert (($b[0].Level -eq 'crit') -and ($b[-1].Level -eq 'mut') -and ($b[-1].Title -eq 'antivirus')) "worst first; what could not be read is listed, not called fine"
+Assert (-not @($b | Where-Object { $_.Level -ne 'mut' -and (-not $_.Meaning -or -not $_.Action -or -not $_.ActionText) }).Count) "every problem explains itself and offers a next step"
+Assert (@($b | Where-Object { $_.Title -like '*unexpectedly 2 time*' }).Count -eq 1) "blue screens are not counted twice as sudden shutdowns"
+Assert (@($b | Where-Object { $_.Title -eq 'A restart is waiting' }).Count -eq 1 -and -not @($b | Where-Object { $_.Title -like '*not been restarted*' }).Count) "one restart message, not two"
+Assert ((Get-HealthHeadline @($b[0])) -eq '1 thing needs attention') "singular headline"
+Assert ((Get-HealthHeadline @(Get-HealthFindings @{ Failed=@('disk space') })) -like '*not everything could be checked') "a failed read is never reported as all clear"
+$net = { param($h) @(Get-HealthFindings @{ Net=$h })[0].Title }
+Assert ((& $net @{Adapter=$false}) -eq 'Not connected to any network') "internet: no adapter"
+Assert ((& $net @{Adapter=$true;Internet=$false;Gateway='1.1.1.1';GatewayOk=$false}) -eq 'The router does not answer') "internet: router silent"
+Assert ((& $net @{Adapter=$true;Internet=$false;Gateway='1.1.1.1';GatewayOk=$true}) -like 'The router works*') "internet: provider down"
+Assert (@(Get-HealthFindings @{ SignIn=@{DomainJoined=$true;Trust='unknown';TimeService=$true} })[0].Title -like '*cannot be reached') "an unreachable domain is not called a broken trust"
+Assert (@(Get-HealthFindings @{ Antivirus=@{ThirdParty='Acme'} })[0].Level -eq 'ok') "third-party antivirus is fine"
+# Every button a finding can offer must exist in the GUI (Enterprise has no startup apps, Personal no work sign-in).
+$keys = @(@($b) + @(Get-HealthFindings @{ Topic='Print'; Print=@{Spooler='Stopped'}; Net=@{Adapter=$false} }) + @(Get-HealthFindings @{ Topic='Print'; Print=@{Spooler='Running';Printers=1;Jobs=1} }) +
+    @(Get-HealthFindings @{ Net=@{Adapter=$true} }) + @('Slow','Internet','Crash','Print','Disk','SignIn','All' | ForEach-Object { Get-HealthNextStep $_ }) | ForEach-Object { $_.Action } | Where-Object { $_ } | Sort-Object -Unique)
+foreach ($e in @{ File='itmt-personal-gui.ps1'; Skip='Enroll','Trust','TimeSync' }, @{ File='itmt-enterprise-gui.ps1'; Skip=@('Startup') }) {
+    $src = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "..\windows\$($e.File)"))
+    $miss = @($keys | Where-Object { $e.Skip -notcontains $_ -and $src -notmatch "(?m)^    $_ += @\{ Page=" })
+    Assert ($keys.Count -ge 18 -and -not $miss.Count) "$($e.File): every finding's button exists$(if ($miss.Count) { ' - missing: ' + ($miss -join ', ') })"
+}
+Assert (@(try { Get-ProblemCheck 'Nope' } catch { 'threw' })[0] -eq 'threw') "an unknown check fails instead of saying 'no problems'"
+
 # --- result -------------------------------------------------------------------
 Write-Host ""
 $total = $script:pass + $script:fail

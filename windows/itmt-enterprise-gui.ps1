@@ -26,7 +26,7 @@ foreach ($m in ($script:ReadModules + 'itmt-ui.ps1' + 'itmt-ent-xaml.ps1')) {
     . $mp
 }
 
-$VERSION   = "5.14"
+$VERSION   = "5.15"
 $MODE      = "Enterprise GUI"
 
 # ------ theme state -----------------------------------------------------------
@@ -111,12 +111,47 @@ $script:navMap = @{
     Monitor=(& $ctl "navMonitor")
 }
 $script:titleMap = @{
-    Dashboard='Dashboard'; Network='Network'; Health='System Health'; Device='Device and Compliance'
+    Dashboard='Home'; Network='Network'; Health='System Health'; Device='Device and Compliance'
     Services='Services'; Printers='Printers'; Logs='Logs and Events'; Repair='System Repair'
     Cleanup='Disk Cleanup'; Optimize='Optimize'; Report='Report'; Triage='Triage'
     Monitor='Live Monitor'
 }
 $script:currentPage = 'Dashboard'
+
+# ------ home page --------------------------------------------------------------
+# Tiles (Key = a Get-ProblemCheck topic), and what a finding's button does: open a page
+# and press a button that is already there. Used by Initialize-Home (itmt-ui.ps1).
+$script:HOME_TOPICS = @(
+    @{ Key='Slow'; Title='PC is slow'; Sub='Apps, memory, disk'; Glyph=0xEC4A; Tip='Checks memory, processor, disk space, startup apps and waiting restarts.' }
+    @{ Key='Internet'; Title='No internet'; Sub='Wi-Fi, router, websites'; Glyph=0xE774; Tip='Checks the network adapter, router, internet and website names.' }
+    @{ Key='Crash'; Title='It crashes'; Sub='Freezes, blue screens'; Glyph=0xE7BA; Tip='Looks for blue screens, sudden shutdowns, crashing apps and faulty devices.' }
+    @{ Key='Print'; Title='Can''t print'; Sub='Printer, stuck jobs'; Glyph=0xE749; Tip='Checks the printing service, printers and stuck documents.' }
+    @{ Key='Disk'; Title='Disk is full'; Sub='Free up space'; Glyph=0xEDA2; Tip='Checks free space, temporary files and the condition of the disk.' }
+    @{ Key='SignIn'; Title='Can''t sign in'; Sub='Work account, network'; Glyph=0xE72E; Tip='Checks the domain trust, Entra ID join, clock service and connection.' }
+    @{ Key='All'; Title='Not sure'; Sub='Check everything'; Glyph=0xE9D9; Tip='Runs all the general checks. Takes up to a minute.' }
+)
+$script:HOME_ACTIONS = @{
+    CleanDisk       = @{ Page='Cleanup';  Button='btnCalcSizes' }
+    Processes       = @{ Page='Health';   Button='btnTopProc' }
+    DiskHealth      = @{ Page='Health';   Button='btnDiskHealth' }
+    Devices         = @{ Page='Health';   Button='btnProblemDev' }
+    NetAdapters     = @{ Page='Network';  Button='btnAdapters' }
+    FlushDns        = @{ Page='Network';  Button='btnFlush' }
+    NetConfig       = @{ Page='Triage';   Button='btnNetConfig' }
+    CrashDetail     = @{ Page='Triage';   Button='btnCrashDetail' }
+    RecurringErrors = @{ Page='Triage';   Button='btnErrorRollup' }
+    FullTriage      = @{ Page='Triage';   Button='btnFullTriage' }
+    Spooler         = @{ Page='Printers'; Button='btnRestartSpool' }
+    ClearJobs       = @{ Page='Printers'; Button='btnClearJobs' }
+    Queue           = @{ Page='Printers'; Button='btnPrintQueue' }
+    Printers        = @{ Page='Printers'; Button='btnPrintersLoad' }
+    Restart         = @{ Page='Device';   Button='btnRestart' }
+    Antivirus       = @{ Page='Device';   Button='btnDefender' }
+    Updates         = @{ Page='Device';   Button='btnWinUpdate' }
+    Enroll          = @{ Page='Device';   Button='btnEnroll' }
+    Trust           = @{ Page='Device';   Button='btnTrust' }
+    TimeSync        = @{ Page='Device';   Button='btnTimeSync' }
+}
 
 function Show-Page ($name) {
     $script:currentPage = $name
@@ -263,6 +298,7 @@ $win.Dispatcher.add_UnhandledException({
     $e.Handled = $true
 })
 
+Initialize-Home
 Show-Page "Dashboard"
 
 # Theme: load saved preference (default Dark), apply, and wire the toggle.

@@ -6,6 +6,30 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Enterprise GUI v5.15 / Personal GUI v1.18] - 2026-12-30  (a Home page that starts from the problem)
+
+First step of making ITMT easier for beginners. No tool was moved or removed.
+
+### Added
+- `[Enterprise GUI]` `[Personal GUI]` **Home page: "What's the problem?"** Pick a tile
+  (PC is slow, No internet, It crashes, Can't print, Disk is full, Not sure; Enterprise
+  also has Can't sign in). ITMT runs the matching read-only checks in the background and
+  lists what it found: worst first, in plain words, each with a button for the next step.
+- Those buttons open the existing page and press the button that is already there, so the
+  confirmation dialogs and the action log work exactly as before.
+- A check that could not run is listed as "Could not check". It never counts as fine.
+- When nothing is wrong, the page suggests what to try next.
+
+### Changed
+- The Dashboard page is now called **Home**. Its tiles, guides and colour legend are below
+  the new section.
+- "No internet" uses Windows' own connection status. Only if that says "offline" does it
+  try `1.1.1.1:443`; when online it looks up `www.microsoft.com` to test DNS.
+
+### Tests
+- Findings are a pure function in `itmt-lib.ps1`, with unit tests. The GUI smoke test runs
+  every tile in both editions and takes screenshots.
+
 ## [Enterprise GUI v5.14 / Personal GUI v1.17] - 2026-12-28  (shared modules, nothing blocks the window, GUI-tested in CI)
 
 ### Security
