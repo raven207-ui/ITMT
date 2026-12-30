@@ -261,7 +261,7 @@ function Update-DashboardTiles ($snap) {
     $s = $snap.System; $disk = $snap.DiskC; $bat = $snap.Battery
     (& $ctl "dashCards").Children.Clear()
     Add-StatCard "Hostname"         $s.Hostname                       $s.Model  $null $null
-    Add-StatCard "Operating System" (($s.OS -split '\(')[0].Trim())   $s.BIOS   $null $null
+    Add-StatCard "Operating System" ((($s.OS -split '\(')[0] -replace '^Microsoft ','').Trim())   $s.BIOS   $null $null
     Add-StatCard "CPU"              $s.Cores  (($s.CPU -replace '\(R\)|\(TM\)','').Trim()) $null $null
     Add-StatCard "RAM Used"  "$($s.RamPct)%"  "$($s.RamUsed) / $($s.RamTotal) GB"  $s.RamPct (Get-MetricLevel $s.RamPct 'ram')
     if ($disk) {

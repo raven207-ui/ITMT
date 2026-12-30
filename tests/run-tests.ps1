@@ -299,6 +299,11 @@ Assert ((& $net @{Adapter=$true;Internet=$false;Gateway='1.1.1.1';GatewayOk=$fal
 Assert ((& $net @{Adapter=$true;Internet=$false;Gateway='1.1.1.1';GatewayOk=$true}) -like 'The router works*') "internet: provider down"
 Assert (@(Get-HealthFindings @{ SignIn=@{DomainJoined=$true;Trust='unknown';TimeService=$true} })[0].Title -like '*cannot be reached') "an unreachable domain is not called a broken trust"
 Assert (@(Get-HealthFindings @{ Antivirus=@{ThirdParty='Acme'} })[0].Level -eq 'ok') "third-party antivirus is fine"
+$one = @(Get-HealthFindings @{ Topic='Print'; Bsod=1; PowerLoss=2; BadDevices=@('Camera'); Print=@{Spooler='Running';Printers=1;Stuck=1} } | ForEach-Object { $_.Title })
+Assert (($one -contains '1 device is not working properly') -and ($one -contains '1 print job is stuck') -and ($one -contains 'The PC turned off unexpectedly 1 time in the last 30 days')) "singular wording"
+Assert (-not @(@($one) + @($b | ForEach-Object { $_.Title }) | Where-Object { $_ -like '*(s)*' }).Count) "no '(s)' in any title"
+Assert (@(Get-HealthFindings @{ Ram=@{Pct=95;App='chrome';AppMB=5120} })[0].Meaning -like '*(5 GB)*') "large app memory is shown in GB"
+Assert (@(Get-HealthFindings @{ Topic='All'; Print=@{Spooler='Running';Printers=0} })[0].Title -like '*no printer installed*') "a PC without a printer is not told that printing is fine"
 # Every button a finding can offer must exist in the GUI (Enterprise has no startup apps, Personal no work sign-in).
 $keys = @(@($b) + @(Get-HealthFindings @{ Topic='Print'; Print=@{Spooler='Stopped'}; Net=@{Adapter=$false} }) + @(Get-HealthFindings @{ Topic='Print'; Print=@{Spooler='Running';Printers=1;Jobs=1} }) +
     @(Get-HealthFindings @{ Net=@{Adapter=$true} }) + @('Slow','Internet','Crash','Print','Disk','SignIn','All' | ForEach-Object { Get-HealthNextStep $_ }) | ForEach-Object { $_.Action } | Where-Object { $_ } | Sort-Object -Unique)

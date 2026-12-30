@@ -35,7 +35,7 @@ tools/
 build/
   package.ps1                Per-edition self-contained zip builder (bundles every module the edition loads)
 tests/
-  run-tests.ps1              Dependency-free unit tests (174 assertions)
+  run-tests.ps1              Dependency-free unit tests (178 assertions)
   check-static.ps1           Parse + ASCII-only + no hard-coded Desktop + no function defined twice per edition + every -FunctionName exists in the runspace modules
   smoke-windows.ps1          Real-Windows smoke (CI): both XAMLs load + every $ctl name resolves, live reads, collector end-to-end, scheduled collect
   smoke-gui.ps1              Starts BOTH real GUIs from the built packages (CI); gui-driver.ps1 clicks through them and saves screenshots
@@ -183,7 +183,7 @@ Use `_enc` from `itmt-lib.ps1` for any user-visible strings in the report — ne
 
 Editions version independently. CHANGELOG entries are tagged: `[Personal GUI]` `[Enterprise GUI]`
 
-Current versions: Enterprise GUI v5.15 · Personal GUI v1.18 (tests: 174 assertions + static checks + Windows and GUI smoke in CI)
+Current versions: Enterprise GUI v5.15 · Personal GUI v1.18 (tests: 178 assertions + static checks + Windows and GUI smoke in CI)
 
 ## What NOT to do
 

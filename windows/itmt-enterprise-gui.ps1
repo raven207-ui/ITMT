@@ -127,7 +127,7 @@ $script:HOME_TOPICS = @(
     @{ Key='Crash'; Title='It crashes'; Sub='Freezes, blue screens'; Glyph=0xE7BA; Tip='Looks for blue screens, sudden shutdowns, crashing apps and faulty devices.' }
     @{ Key='Print'; Title='Can''t print'; Sub='Printer, stuck jobs'; Glyph=0xE749; Tip='Checks the printing service, printers and stuck documents.' }
     @{ Key='Disk'; Title='Disk is full'; Sub='Free up space'; Glyph=0xEDA2; Tip='Checks free space, temporary files and the condition of the disk.' }
-    @{ Key='SignIn'; Title='Can''t sign in'; Sub='Work account, network'; Glyph=0xE72E; Tip='Checks the domain trust, Entra ID join, clock service and connection.' }
+    @{ Key='SignIn'; Title='Can''t sign in'; Sub='Account, network'; Glyph=0xE72E; Tip='Checks the domain trust, Entra ID join, clock service and connection.' }
     @{ Key='All'; Title='Not sure'; Sub='Check everything'; Glyph=0xE9D9; Tip='Runs all the general checks. Takes up to a minute.' }
 )
 $script:HOME_ACTIONS = @{

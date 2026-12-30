@@ -115,6 +115,9 @@ function New-Finding ([string]$Level, [string]$Title, [string]$Meaning = '', [st
     [PSCustomObject]@{ Level = $Level; Title = $Title; Meaning = $Meaning; Action = $Action; ActionText = $ActionText }
 }
 
+# '1 device' / '3 devices' - never 'device(s)'.
+function Format-Count ([int]$n, [string]$One, [string]$Many) { if ($n -eq 1) { "1 $One" } else { "$n $Many" } }
+
 function Get-HealthFindings ([hashtable]$F) {
     $r = @()
     if ($F.ContainsKey('DiskC')) {
@@ -130,7 +133,8 @@ function Get-HealthFindings ([hashtable]$F) {
     }
     if ($F.ContainsKey('Ram')) {
         $lvl = Get-MetricLevel $F.Ram.Pct 'ram'
-        $top = if ($F.Ram.App) { " $($F.Ram.App) uses the most ($($F.Ram.AppMB) MB)." } else { '' }
+        $mem = if ($F.Ram.AppMB -ge 1024) { "$([math]::Round($F.Ram.AppMB / 1024, 1)) GB" } else { "$($F.Ram.AppMB) MB" }
+        $top = if ($F.Ram.App) { " $($F.Ram.App) uses the most ($mem)." } else { '' }
         if     ($lvl -eq 'crit') { $r += New-Finding 'crit' "Memory is full - $($F.Ram.Pct)% in use" "Close apps and browser tabs you do not need.$top" 'Processes' 'See what is using it' }
         elseif ($lvl -eq 'warn') { $r += New-Finding 'warn' "Memory is fairly full - $($F.Ram.Pct)% in use" "Fine for now, but opening more apps may slow the PC down.$top" 'Processes' 'See what is using it' }
         else                     { $r += New-Finding 'ok' "memory ($($F.Ram.Pct)% in use)" }
@@ -175,10 +179,10 @@ function Get-HealthFindings ([hashtable]$F) {
         else { $r += New-Finding 'ok' 'internet connection' }
     }
     if ($F.ContainsKey('Bsod')) {
-        if ($F.Bsod -gt 0) { $r += New-Finding $(if ($F.Bsod -ge 3) { 'crit' } else { 'warn' }) "Windows crashed $($F.Bsod) time(s) in the last 30 days (blue screen)" 'Often a driver or faulty hardware. The details name the error code to search for.' 'CrashDetail' 'See crash details' }
+        if ($F.Bsod -gt 0) { $r += New-Finding $(if ($F.Bsod -ge 3) { 'crit' } else { 'warn' }) "Windows crashed $(Format-Count $F.Bsod 'time' 'times') in the last 30 days (blue screen)" 'Often a driver or faulty hardware. The details name the error code to search for.' 'CrashDetail' 'See crash details' }
         # Every blue screen also logs an unexpected shutdown - only the surplus is news.
         $off = $F.PowerLoss - $F.Bsod
-        if ($off -gt 0) { $r += New-Finding 'warn' "The PC turned off unexpectedly $off time(s) in the last 30 days" 'Power loss, overheating, or someone holding the power button.' 'CrashDetail' 'See crash details' }
+        if ($off -gt 0) { $r += New-Finding 'warn' "The PC turned off unexpectedly $(Format-Count $off 'time' 'times') in the last 30 days" 'Power loss, overheating, or someone holding the power button.' 'CrashDetail' 'See crash details' }
         if ($F.Bsod -le 0 -and $off -le 0) { $r += New-Finding 'ok' 'no Windows crashes' }
     }
     if ($F.ContainsKey('AppCrash')) {
@@ -187,7 +191,7 @@ function Get-HealthFindings ([hashtable]$F) {
     }
     if ($F.ContainsKey('BadDevices')) {
         $d = @($F.BadDevices)
-        if ($d.Count) { $r += New-Finding 'warn' "$($d.Count) device(s) not working properly" "$((@($d | Select-Object -First 3) -join ', ')). Usually a missing driver: run Windows Update, or get the driver from the PC maker's website." 'Devices' 'See devices' }
+        if ($d.Count) { $r += New-Finding 'warn' "$(Format-Count $d.Count 'device is' 'devices are') not working properly" "$((@($d | Select-Object -First 3) -join ', '))$(if ($d.Count -gt 3) { ' and more' }). Usually a missing driver: run Windows Update, or get the driver from the PC maker's website." 'Devices' 'See devices' }
         else { $r += New-Finding 'ok' 'devices and drivers' }
     }
     if ($F.ContainsKey('Print')) {
@@ -197,11 +201,11 @@ function Get-HealthFindings ([hashtable]$F) {
             $r += New-Finding $(if ($F.Topic -eq 'Print') { 'crit' } else { 'warn' }) 'The Windows printing service is not running' 'Nothing can print until it runs again.' 'Spooler' 'Restart printing service'
         } else {
             if (@($q.Offline).Count) { $bad = $true; $r += New-Finding 'warn' "Printer not ready: $(@($q.Offline) -join ', ')" 'Check that it is on, has paper, shows no error and is on the same network.' 'Printers' 'See printers' }
-            if ($q.Stuck -gt 0)      { $bad = $true; $r += New-Finding 'warn' "$($q.Stuck) print job(s) are stuck" 'One stuck document blocks everything behind it. Clear the queue and print again.' 'ClearJobs' 'Clear stuck jobs' }
-            elseif ($q.Jobs -gt 0 -and $F.Topic -eq 'Print') { $bad = $true; $r += New-Finding 'warn' "$($q.Jobs) document(s) waiting to print" 'If nothing comes out of the printer, clear the queue and print again.' 'Queue' 'See the queue' }
+            if ($q.Stuck -gt 0)      { $bad = $true; $r += New-Finding 'warn' "$(Format-Count $q.Stuck 'print job is' 'print jobs are') stuck" 'One stuck document blocks everything behind it. Clear the queue and print again.' 'ClearJobs' 'Clear stuck jobs' }
+            elseif ($q.Jobs -gt 0 -and $F.Topic -eq 'Print') { $bad = $true; $r += New-Finding 'warn' "$(Format-Count $q.Jobs 'document is' 'documents are') waiting to print" 'If nothing comes out of the printer, clear the queue and print again.' 'Queue' 'See the queue' }
             if ($q.Printers -eq 0 -and $F.Topic -eq 'Print') { $bad = $true; $r += New-Finding 'warn' 'No printer is installed' 'Add it in Windows Settings, under Printers and scanners.' 'Printers' 'See printers' }
         }
-        if (-not $bad) { $r += New-Finding 'ok' 'printing' }
+        if (-not $bad) { $r += New-Finding 'ok' $(if ($q.Printers -eq 0) { 'printing service (no printer installed)' } else { 'printing' }) }
     }
     if ($F.ContainsKey('SignIn')) {
         $s = $F.SignIn

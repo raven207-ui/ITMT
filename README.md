@@ -11,7 +11,7 @@ Built for managed fleets: **zero external dependencies** (WPF ships with .NET on
 | **Stack** | PowerShell 5.1 + WPF (XAML), no third-party packages |
 | **Editions** | Enterprise (curated, Intune-safe) · Personal (full home-user set) |
 | **Current** | Enterprise GUI v5.15 · Personal GUI v1.18 |
-| **Tests** | 174 assertions + static checks + CI that starts both real GUIs and clicks through them, on Windows PowerShell 5.1 |
+| **Tests** | 178 assertions + static checks + CI that starts both real GUIs and clicks through them, on Windows PowerShell 5.1 |
 | **Scale** | ~8,900 lines across 24 scripts |
 
 ![ITMT Dashboard — tiles for hostname, OS, CPU, RAM, disk, uptime and admin state, auto-refreshing](docs/screenshots/dashboard.png)
@@ -104,7 +104,7 @@ What the codebase is actually trying to prove:
 - **Tested without a Windows machine.** Every pull request starts both packaged GUIs on Windows PowerShell 5.1
   in CI, clicks through the read-only buttons, and uploads page screenshots and a sample report.
 - **A pure renderer.** `itmt-lib.ps1` takes one hashtable and produces HTML — no live queries, no
-  GUI code — which is what makes the 174-assertion test suite possible without a framework or a
+  GUI code — which is what makes the 178-assertion test suite possible without a framework or a
   desktop session.
 - **Live Monitor.** Rolling 60-second sparklines for CPU, RAM, disk queue and network, drawn as
   plain WPF `Polyline` — no charting library. One long-lived sampler runspace, active only while
@@ -203,7 +203,7 @@ technician runs a network check (the connectivity ladder and the Home page's int
 windows/     both GUIs, the shared renderer + triage libs, the headless collector and tray
 tools/       signing, packaging preview, remote collect, scheduled collect, desktop button
 build/       per-edition self-contained zip builder
-tests/       dependency-free unit tests (174 assertions), static checks, Windows + GUI smoke tests
+tests/       dependency-free unit tests (178 assertions), static checks, Windows + GUI smoke tests
 ```
 
 Both GUIs are split into dot-sourced modules that must ship together (the packaging and signing

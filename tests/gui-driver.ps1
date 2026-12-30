@@ -251,6 +251,9 @@ Test-Button 'btnCopySummary' { (Text 'reportOut') -match 'IT Support Summary' }
 Save-Shot 'report'
 if ($isEnt) {
     Test-Button 'btnBundle' { (Text 'reportOut') -match 'Bundle saved to' } 240
+    $zip = [regex]::Match((Text 'reportOut'), '(?m)^(.+ITMT_Bundle_\d+_\d+\.zip)\s*$').Groups[1].Value
+    Check ($zip -and (Test-Path -LiteralPath $zip)) "the bundle file exists"
+    if ($zip) { Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue }
     Check ([bool](Select-String -Path $script:LogFile -Pattern 'Disk cleanup: ' -Quiet)) "the action log records the cleanup"
 }
 

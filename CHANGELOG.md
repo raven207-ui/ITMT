@@ -25,10 +25,15 @@ First step of making ITMT easier for beginners. No tool was moved or removed.
   the new section.
 - "No internet" uses Windows' own connection status. Only if that says "offline" does it
   try `1.1.1.1:443`; when online it looks up `www.microsoft.com` to test DNS.
+- The Operating System tile drops the word "Microsoft", so the Windows version is readable.
+
+### Fixed
+- CPU cores are added up over all processors. A PC with two showed only the first one's.
+- Problem devices without a name are listed as "Unknown device" instead of a blank.
 
 ### Tests
 - Findings are a pure function in `itmt-lib.ps1`, with unit tests. The GUI smoke test runs
-  every tile in both editions and takes screenshots.
+  every tile in both editions and takes screenshots. It now also removes the bundle it creates.
 
 ## [Enterprise GUI v5.14 / Personal GUI v1.17] - 2026-12-28  (shared modules, nothing blocks the window, GUI-tested in CI)
 

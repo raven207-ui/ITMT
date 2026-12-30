@@ -67,7 +67,7 @@ function Get-SystemSummary {
     # per field instead of throwing and taking down the dashboard / report / collect.
     $cs   = try { Get-CimInstance Win32_ComputerSystem -ErrorAction Stop } catch { $null }
     $os   = try { Get-CimInstance Win32_OperatingSystem -ErrorAction Stop } catch { $null }
-    $cpu  = try { Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1 } catch { $null }
+    $cpu  = @(try { Get-CimInstance Win32_Processor -ErrorAction Stop } catch { })   # one entry per socket
     $bios = try { Get-CimInstance Win32_BIOS -ErrorAction Stop } catch { $null }
     if ($os) {
         $totalRam  = [math]::Round($os.TotalVisibleMemorySize / 1MB, 1)
@@ -87,8 +87,8 @@ function Get-SystemSummary {
         BIOS      = if ($bios) { "$($bios.Manufacturer) v$($bios.SMBIOSBIOSVersion)" } else { 'unavailable' }
         Serial    = if ($bios) { "$($bios.SerialNumber)".Trim() } else { 'unavailable' }
         Domain    = if ($cs)   { $cs.Domain } else { 'unavailable' }
-        CPU       = if ($cpu)  { $cpu.Name } else { 'unavailable' }
-        Cores     = if ($cpu)  { "$($cpu.NumberOfCores)C / $($cpu.NumberOfLogicalProcessors)T" } else { 'n/a' }
+        CPU       = if ($cpu)  { $cpu[0].Name } else { 'unavailable' }
+        Cores     = if ($cpu)  { "$(($cpu | Measure-Object NumberOfCores -Sum).Sum)C / $(($cpu | Measure-Object NumberOfLogicalProcessors -Sum).Sum)T" } else { 'n/a' }
         RamTotal  = $totalRam
         RamUsed   = $usedRam
         RamPct    = $ramPct
@@ -283,7 +283,7 @@ function Get-DiskHealth {
 function Get-ProblemDevices {
     Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue |
         Where-Object { $_.ConfigManagerErrorCode -and $_.ConfigManagerErrorCode -ne 0 } |
-        Select-Object Name, @{N='ErrorCode';E={$_.ConfigManagerErrorCode}}, @{N='DeviceID';E={$_.DeviceID}}
+        Select-Object @{N='Name';E={ if ($_.Name) { $_.Name } elseif ($_.Description) { $_.Description } else { 'Unknown device' } }}, @{N='ErrorCode';E={$_.ConfigManagerErrorCode}}, @{N='DeviceID';E={$_.DeviceID}}
 }
 
 function Get-DriverInventory {
@@ -723,8 +723,9 @@ function Get-ProblemCheck ([string]$Topic) {
                 }
                 'Devices' {
                     # 22 = disabled on purpose, 45 = not plugged in right now: neither is a fault.
-                    $f.BadDevices = @(Get-ProblemDevices | Where-Object { $_ -and $_.ErrorCode -notin 22, 45 } |
-                        ForEach-Object { if ($_.Name) { $_.Name } else { "unknown device ($($_.DeviceID))" } })
+                    # Named devices first: the user can recognise those.
+                    $names = @(Get-ProblemDevices | Where-Object { $_ -and $_.ErrorCode -notin 22, 45 } | ForEach-Object { $_.Name })
+                    $f.BadDevices = @($names | Where-Object { $_ -ne 'Unknown device' }) + @($names | Where-Object { $_ -eq 'Unknown device' })
                 }
                 'Print'  { $f.Print = Get-PrintFacts }
                 # Enterprise only: Get-SignInFacts lives in itmt-ent-data.ps1.
