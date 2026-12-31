@@ -473,11 +473,11 @@ function Receive-DashPoll {
     $script:dashNext = (Get-Date).AddSeconds(3)
     if ($snap) { $script:dashSnap = $snap; Update-DashboardTiles $snap }
     else { (& $ctl "dashUpdated").Text = "refresh failed $(Get-Date -Format 'HH:mm:ss')" }
-    if ($script:dashLoud) { $script:dashLoud = $false; Set-Status $(if ($snap) { "Ready" } else { "Dashboard refresh failed" }) }
+    if ($script:dashLoud) { $script:dashLoud = $false; Set-Status $(if ($snap) { "Ready" } else { "Could not refresh" }) }
 }
 
 function Refresh-Dashboard {
-    Set-Status "Loading dashboard..."
+    Set-Status "Reading this PC..."
     $script:dashLoud = $true
     Start-DashPoll
 }
@@ -575,7 +575,7 @@ function New-HardwareCard ($s) {
 }
 
 function New-DefenderCard ($d) {
-    $c = New-KvCard "Antivirus Posture"
+    $c = New-KvCard "Antivirus"
     if ($d.Kind -eq 'ThirdParty') {
         Add-KvRow $c.Stack "Microsoft Defender" "Not primary (third-party AV registered)" 'mut'
         foreach ($p in $d.Products) { Add-KvRow $c.Stack "Registered AV" $p $null }
@@ -583,7 +583,7 @@ function New-DefenderCard ($d) {
         Add-KvRow $c.Stack "Antivirus enabled" $d.AntivirusEnabled $(if ($d.AntivirusEnabled) {'ok'} else {'crit'})
         Add-KvRow $c.Stack "Real-time protection" $d.RealTimeProtection $(if ($d.RealTimeProtection) {'ok'} else {'crit'})
         Add-KvRow $c.Stack "Tamper protection" $d.TamperProtected $(if ($d.TamperProtected) {'ok'} else {'warn'})
-        Add-KvRow $c.Stack "Signature age" "$($d.SigAgeDays) day(s)" (Get-MetricLevel $d.SigAgeDays 'sigAge')
+        Add-KvRow $c.Stack "Signature age" (Format-Count $d.SigAgeDays 'day' 'days') (Get-MetricLevel $d.SigAgeDays 'sigAge')
         Add-KvRow $c.Stack "Signatures updated" $d.SigLastUpdated $null
         if ($d.LastQuickScan) { Add-KvRow $c.Stack "Last quick scan" $d.LastQuickScan $null }
         Add-KvRow $c.Stack "Engine" $d.Engine $null

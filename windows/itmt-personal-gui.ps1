@@ -481,13 +481,13 @@ function Write-ActionLog ($message) { }
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <TextBlock Grid.Row="0" Grid.Column="0" Style="{StaticResource ToolCap}" Text="WHERE"/>
             <WrapPanel Grid.Row="0" Grid.Column="1">
-              <TextBlock Text="Website or address:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
+              <TextBlock Text="Website or address:" VerticalAlignment="Center" Margin="0,0,8,8" Foreground="{DynamicResource TextPrimary}"/>
               <TextBox x:Name="netTarget" Width="180" Height="30" VerticalContentAlignment="Center" Text="8.8.8.8" Margin="0,0,8,8"
                        ToolTip="Hostname, FQDN or IP for ping / traceroute / DNS / pathping / port test. Validated: letters, digits, dots, dashes and colons only."/>
-              <TextBlock Text="Port:" Uid="adv" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
+              <TextBlock Text="Port:" Uid="adv" VerticalAlignment="Center" Margin="0,0,8,8" Foreground="{DynamicResource TextPrimary}"/>
               <TextBox x:Name="netPort" Uid="adv" Width="52" Height="30" VerticalContentAlignment="Center" Text="443" Margin="0,0,8,8"
                        ToolTip="TCP port for the port test, 1-65535. Empty defaults to 443 (HTTPS)."/>
-              <TextBlock Uid="adv" Text="Shared folder:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
+              <TextBlock Uid="adv" Text="Shared folder:" VerticalAlignment="Center" Margin="0,0,8,8" Foreground="{DynamicResource TextPrimary}"/>
               <TextBox x:Name="shareUnc" Uid="adv" Width="200" Height="30" VerticalContentAlignment="Center" Margin="0,0,8,8"
                        ToolTip="UNC path for the shared folder test, e.g. \\server\share or \\nas.local\media\films. Validated."/>
             </WrapPanel>
@@ -632,8 +632,9 @@ function Write-ActionLog ($message) { }
         <!-- Logs -->
         <Grid x:Name="pgLogs" Visibility="Collapsed">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-          <WrapPanel Grid.Row="0" Margin="0,0,0,10">
-            <ComboBox x:Name="logType" Width="220" Height="30" SelectedIndex="0" VerticalContentAlignment="Center">
+          <StackPanel Grid.Row="0" Margin="0,0,0,10">
+            <WrapPanel>
+              <ComboBox x:Name="logType" Width="220" Height="30" SelectedIndex="0" VerticalContentAlignment="Center">
               <ComboBoxItem Content="System errors (last 50)"/>
               <ComboBoxItem Content="Application errors (last 50)"/>
               <ComboBoxItem Content="System warnings (last 30)"/>
@@ -641,16 +642,19 @@ function Write-ActionLog ($message) { }
               <ComboBoxItem Content="BSOD / critical (41,1001)"/>
               <ComboBoxItem Content="Application crashes (1000)"/>
             </ComboBox>
-            <Button x:Name="btnLogLoad" Style="{StaticResource Action}" Content="Show" Margin="10,0,16,0" ToolTip="Load the selected event-log preset into the grid. Failed logins need admin."/>
-            <TextBlock Text="Around:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
-            <TextBox x:Name="logAroundTime" Width="70" Height="30" VerticalContentAlignment="Center" Margin="0,0,8,0"
+              <Button x:Name="btnLogLoad" Style="{StaticResource Action}" Content="Show" Margin="10,0,16,0" ToolTip="Load the selected event-log preset into the grid. Failed logins need admin."/>
+              <TextBlock Text="Time:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
+              <TextBox x:Name="logAroundTime" Width="70" Height="30" VerticalContentAlignment="Center" Margin="0,0,8,0"
                      ToolTip="'It broke at 14:02' - a time like 14:02 (today) or 2026-07-12 14:02."/>
-            <Button x:Name="btnEventsAround" Style="{StaticResource Ghost}" Content="Show around this time" Margin="0,0,16,0"
-                    ToolTip="System + Application events +/- 5 minutes around the Around box's time, oldest first - correlate a crash with what happened around it."/>
-            <TextBlock Text="Filter:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
-            <TextBox x:Name="logFilter" Width="240" Height="30" VerticalContentAlignment="Center"/>
-            <TextBlock x:Name="logCount" VerticalAlignment="Center" Margin="12,0,0,0" Foreground="{DynamicResource TextMuted}" FontSize="12"/>
-          </WrapPanel>
+              <Button x:Name="btnEventsAround" Style="{StaticResource Ghost}" Margin="0" Content="Show around this time"
+                    ToolTip="System + Application events +/- 5 minutes around the time in the box, oldest first - correlate a crash with what happened around it."/>
+            </WrapPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+              <TextBlock Text="Filter:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
+              <TextBox x:Name="logFilter" Width="240" Height="30" VerticalContentAlignment="Center"/>
+              <TextBlock x:Name="logCount" VerticalAlignment="Center" Margin="12,0,0,0" Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+            </StackPanel>
+          </StackPanel>
           <DataGrid Grid.Row="1" x:Name="logGrid"/>
         </Grid>
 
@@ -751,7 +755,7 @@ function Write-ActionLog ($message) { }
                      VerticalContentAlignment="Center" ToolTip="Filter startup entries by name, location or command."/>
             <Button x:Name="btnStartupEnable"  Style="{StaticResource Ghost}"  Content="Turn on selected"  DockPanel.Dock="Right" ToolTip="Re-enable the selected startup entries."/>
             <Button x:Name="btnStartupDisable" Style="{StaticResource Action}" Content="Turn off selected" DockPanel.Dock="Right" ToolTip="Disable the selected startup entries - reversible (Task Manager's mechanism). HKLM entries need admin."/>
-            <Button x:Name="btnStartupLoad"    Style="{StaticResource Ghost}"  Content="Show startup apps"             DockPanel.Dock="Right" ToolTip="Load all auto-start entries (Run keys and Startup folders)."/>
+            <Button x:Name="btnStartupLoad"    Style="{StaticResource Ghost}"  Content="Show list"             DockPanel.Dock="Right" ToolTip="Load all auto-start entries (Run keys and Startup folders)."/>
           </DockPanel>
           <DataGrid Grid.Row="4" x:Name="startupGrid" AutoGenerateColumns="False" SelectionMode="Extended">
             <DataGrid.Columns>

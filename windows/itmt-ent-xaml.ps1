@@ -439,18 +439,18 @@
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <TextBlock Grid.Row="0" Grid.Column="0" Style="{StaticResource ToolCap}" Text="WHERE"/>
             <WrapPanel Grid.Row="0" Grid.Column="1">
-              <TextBlock Text="Website or address:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
+              <TextBlock Text="Website or address:" VerticalAlignment="Center" Margin="0,0,8,8" Foreground="{DynamicResource TextPrimary}"/>
               <TextBox x:Name="netTarget" Width="200" Height="30" VerticalContentAlignment="Center" Text="8.8.8.8" Margin="0,0,8,8"
                        ToolTip="Hostname, FQDN or IP for ping / traceroute / DNS. Validated: letters, digits, dots, dashes and colons only."/>
-              <TextBlock Text="Count:" Uid="adv" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
+              <TextBlock Text="Count:" Uid="adv" VerticalAlignment="Center" Margin="0,0,8,8" Foreground="{DynamicResource TextPrimary}"/>
               <TextBox x:Name="netCount" Uid="adv" Width="52" Height="30" VerticalContentAlignment="Center" Text="4" Margin="0,0,8,8"
                        ToolTip="Number of echo requests (ping -n), 1-10000. Ignored when Continuous is on."/>
               <CheckBox x:Name="netCont" Uid="adv" Content="Continuous (-t)" VerticalAlignment="Center" Margin="0,0,14,8"
                         ToolTip="Ping until you press Stop (ping -t)."/>
-              <TextBlock Text="Port:" Uid="adv" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
+              <TextBlock Text="Port:" Uid="adv" VerticalAlignment="Center" Margin="0,0,8,8" Foreground="{DynamicResource TextPrimary}"/>
               <TextBox x:Name="netPort" Uid="adv" Width="52" Height="30" VerticalContentAlignment="Center" Text="443" Margin="0,0,8,8"
                        ToolTip="TCP port for the port test, 1-65535. Empty defaults to 443 (HTTPS)."/>
-              <TextBlock Uid="adv" Text="Shared folder:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
+              <TextBlock Uid="adv" Text="Shared folder:" VerticalAlignment="Center" Margin="0,0,8,8" Foreground="{DynamicResource TextPrimary}"/>
               <TextBox x:Name="netUnc" Uid="adv" Width="230" Height="30" VerticalContentAlignment="Center" Margin="0,0,8,8"
                        ToolTip="UNC path for the shared folder test - \\server\share[\folder]. Letters, digits, . _ $ &amp; ( ) - and spaces only."/>
             </WrapPanel>
@@ -686,8 +686,9 @@
         <!-- Logs -->
         <Grid x:Name="pgLogs" Visibility="Collapsed">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-          <WrapPanel Grid.Row="0" Margin="0,0,0,10">
-            <ComboBox x:Name="logType" Width="220" Height="30" SelectedIndex="0" VerticalContentAlignment="Center"
+          <StackPanel Grid.Row="0" Margin="0,0,0,10">
+            <WrapPanel>
+              <ComboBox x:Name="logType" Width="220" Height="30" SelectedIndex="0" VerticalContentAlignment="Center"
                       ToolTip="Which event-log preset to load. Failed logins (4625) needs admin.">
               <ComboBoxItem Content="System errors (last 50)"/>
               <ComboBoxItem Content="Application errors (last 50)"/>
@@ -698,18 +699,21 @@
               <ComboBoxItem Content="Hardware errors (WHEA)"/>
               <ComboBoxItem Content="Disk errors (7,11,51,...)"/>
             </ComboBox>
-            <Button x:Name="btnLogLoad" Style="{StaticResource Action}" Content="Show" Margin="10,0,16,0"
+              <Button x:Name="btnLogLoad" Style="{StaticResource Action}" Content="Show" Margin="10,0,16,0"
                     ToolTip="Load the selected event-log preset into the grid. Failed logins need admin."/>
-            <TextBlock Text="Filter:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
-            <TextBox x:Name="logFilter" Width="240" Height="30" VerticalContentAlignment="Center"
-                     ToolTip="Live filter for the loaded events - matches any column."/>
-            <TextBlock x:Name="logCount" VerticalAlignment="Center" Margin="12,0,0,0" Foreground="{DynamicResource TextMuted}" FontSize="12"/>
-            <TextBlock Text="Around:" VerticalAlignment="Center" Margin="14,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
-            <TextBox x:Name="logAround" Width="130" Height="30" VerticalContentAlignment="Center" Margin="0,0,8,8"
+              <TextBlock Text="Time:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
+              <TextBox x:Name="logAround" Width="130" Height="30" VerticalContentAlignment="Center" Margin="0,0,8,0"
                      ToolTip="Correlation time: HH:mm (assumes today) or yyyy-MM-dd HH:mm."/>
-            <Button x:Name="btnLogAround" Style="{StaticResource Ghost}" Content="Show around this time"
+              <Button x:Name="btnLogAround" Style="{StaticResource Ghost}" Margin="0" Content="Show around this time"
                     ToolTip="System + Application events within +/- 5 minutes of the time in the box - the 'it broke at 14:02' correlation."/>
-          </WrapPanel>
+            </WrapPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+              <TextBlock Text="Filter:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimary}"/>
+              <TextBox x:Name="logFilter" Width="240" Height="30" VerticalContentAlignment="Center"
+                     ToolTip="Live filter for the loaded events - matches any column."/>
+              <TextBlock x:Name="logCount" VerticalAlignment="Center" Margin="12,0,0,0" Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+            </StackPanel>
+          </StackPanel>
           <DataGrid Grid.Row="1" x:Name="logGrid"/>
         </Grid>
 
