@@ -473,7 +473,7 @@ function New-ItmtHtmlReport ($D) {
     $ticketBlock = if ($D.Ticket -or $D.Notes) {
         $tRow = if ($D.Ticket) { "<div class='kv'><span class='k'>Ticket #</span><span>$(_enc $D.Ticket)</span></div>" } else { "" }
         $nRow = if ($D.Notes)  { "<div class='kv'><span class='k'>Notes</span><span style='text-align:right;max-width:70%'>$((_enc $D.Notes) -replace "`r`n","<br>")</span></div>" } else { "" }
-        "<div class='card'><h2>Ticket</h2>$tRow$nRow</div>"
+        "<div class='card'><h2>$(if ($D.Ticket) { 'Ticket' } else { 'Notes' })</h2>$tRow$nRow</div>"
     } else { "" }
 
     # Disk bars (per drive)

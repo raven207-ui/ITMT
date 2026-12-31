@@ -81,7 +81,7 @@ try {
 $reads = [ordered]@{
     'Get-SystemSummary' = { $r = Get-SystemSummary; $r.Hostname -and $r.OS }
     'Get-PendingReboot' = { $r = Get-PendingReboot; $null -ne $r.Pending }
-    'Get-DiskInfo'      = { @(Get-DiskInfo).Count -ge 1 }
+    'Get-DiskInfo'      = { $cd = @([System.IO.DriveInfo]::GetDrives() | Where-Object { "$($_.DriveType)" -eq 'CDRom' } | ForEach-Object { $_.Name[0] }); $r = @(Get-DiskInfo); $r.Count -ge 1 -and -not @($r | Where-Object { $cd -contains $_.Drive }).Count }
     'Get-ItmtDesktop'   = { [bool](Get-ItmtDesktop) }
 }
 foreach ($k in $reads.Keys) {

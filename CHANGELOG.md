@@ -26,6 +26,7 @@ Third step of making ITMT easier for beginners.
 - `[Enterprise GUI]` `[Personal GUI]` "Last successful search" and "Last successful install"
   of Windows Update were always blank on current Windows versions.
 - A PC without a battery had an empty gap in the report.
+- A CD or DVD in the drive was listed as a full disk, in red.
 
 ## [Enterprise GUI v5.16 / Personal GUI v1.19] - 2026-12-31  (a simpler menu, plain names, fewer buttons)
 

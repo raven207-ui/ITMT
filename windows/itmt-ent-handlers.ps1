@@ -714,7 +714,7 @@ function Export-Report ($button) {
 
 (& $ctl "btnBundle").Add_Click({
     if (Test-ReadBusy) { return }
-    (& $ctl "reportOut").Text = "Building handover bundle (report, dsregcmd, gpresult, ipconfig, connections, recent errors, deep triage, action log)...`r`nThis takes ~15-25s while gpresult / dsregcmd and the triage reads run - the window stays responsive.`r`n"
+    (& $ctl "reportOut").Text = "Building handover bundle (report, dsregcmd, gpresult, ipconfig, connections, recent errors, deep triage, action log)...`r`nThis can take up to a minute while the checks, gpresult and dsregcmd run - the window stays responsive.`r`n"
     # True off-thread since v5.10: Export-HandoverBundle lives in itmt-ent-data.ps1 and
     # runs in the Invoke-AsyncRead runspace (replaces the v4.6 Dispatcher deferral,
     # which still ran on the UI thread and froze the window for the whole build). The
