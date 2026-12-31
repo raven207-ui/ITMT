@@ -35,7 +35,7 @@ tools/
 build/
   package.ps1                Per-edition self-contained zip builder (bundles every module the edition loads)
 tests/
-  run-tests.ps1              Dependency-free unit tests (178 assertions)
+  run-tests.ps1              Dependency-free unit tests (180 assertions)
   check-static.ps1           Parse + ASCII-only + no hard-coded Desktop + no function defined twice per edition + every -FunctionName exists in the runspace modules
   smoke-windows.ps1          Real-Windows smoke (CI): both XAMLs load + every $ctl name resolves, live reads, collector end-to-end, scheduled collect
   smoke-gui.ps1              Starts BOTH real GUIs from the built packages (CI); gui-driver.ps1 clicks through them and saves screenshots
@@ -162,6 +162,17 @@ Tile -> `Start-HomeCheck` -> `Get-ProblemCheck <topic>` (itmt-data, gathers fact
   Home buttons only press buttons that already exist, so confirm gates and logging stay in one place.
 - The page key is still `Dashboard` in code; only the visible name is Home.
 
+### Simple view and names (v5.16 / v1.19)
+- Expert-only elements carry `Uid="adv"` in the XAML and are hidden until "Show all tools" is ticked
+  (default: off in Personal, on in Enterprise; saved in `%APPDATA%\ITMT\alltools-<edition>.txt`).
+  A button used by `HOME_ACTIONS` must not be `adv` - a unit test checks it.
+- Labels are plain words with the technical term in brackets where a technician looks for it, e.g.
+  "Repair system files (SFC)". Page keys in code keep their old names (`Triage` = Deep checks,
+  `Health` = This PC, `Optimize` = Speed up, `Device` = Work device, `Logs` = Event logs).
+- Colours: blue = one or two main buttons per group, gray = look-ups and small safe jobs, red =
+  deletes, resets, stops or disconnects, always behind a confirmation.
+- Scrollbar, TextBox and ComboBox styles live once, in `$script:SHARED_STYLES` (itmt-ui.ps1).
+
 ### One bundle builder
 `Export-HandoverBundle` lives in `itmt-ent-data.ps1` and runs in the background
 runspace; `itmt-collect.ps1` calls the same builder. The runspace has no UI or
@@ -183,7 +194,7 @@ Use `_enc` from `itmt-lib.ps1` for any user-visible strings in the report — ne
 
 Editions version independently. CHANGELOG entries are tagged: `[Personal GUI]` `[Enterprise GUI]`
 
-Current versions: Enterprise GUI v5.15 · Personal GUI v1.18 (tests: 178 assertions + static checks + Windows and GUI smoke in CI)
+Current versions: Enterprise GUI v5.16 · Personal GUI v1.19 (tests: 180 assertions + static checks + Windows and GUI smoke in CI)
 
 ## What NOT to do
 

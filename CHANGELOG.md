@@ -6,6 +6,33 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Enterprise GUI v5.16 / Personal GUI v1.19] - 2026-12-31  (a simpler menu, plain names, fewer buttons)
+
+Second step of making ITMT easier for beginners. No tool was removed.
+
+### Added
+- `[Enterprise GUI]` `[Personal GUI]` **"Show all tools" switch**, bottom left. When it is
+  off, only the everyday tools are shown. It starts **off in Personal** and **on in
+  Enterprise**, and each edition remembers your choice.
+
+### Changed
+- **Menu grouped by what you want to do:** Check, Fix, Manage, Share. New page names:
+  Internet and network (was Network), This PC (System Health), Deep checks (Triage), Event
+  logs (Logs and Events), Speed up (Optimize), Free up space (Disk Cleanup), Repair Windows
+  (System Repair), Windows services (Services), Work device (Device and Compliance).
+- **Buttons have plain names**, with the technical term in brackets where it helps, such as
+  "Repair system files (SFC)".
+- **Button colours mean one thing each.** Blue is the main button of a group, gray shows
+  information or does a small safe job, red deletes, resets, stops or disconnects. "Repair
+  Windows image (DISM)" and "Update all apps" are now blue. They still ask first.
+- Scrollbars, text boxes and drop-downs follow the dark theme.
+- The live tiles on Home are now under "At a glance". The step-by-step guides are part of
+  "Show all tools".
+
+### Fixed
+- `[Personal GUI]` Home counted fewer startup apps than the startup list, because it left out
+  packaged (Store) apps.
+
 ## [Enterprise GUI v5.15 / Personal GUI v1.18] - 2026-12-30  (a Home page that starts from the problem)
 
 First step of making ITMT easier for beginners. No tool was moved or removed.

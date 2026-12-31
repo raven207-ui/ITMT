@@ -89,7 +89,7 @@ function Resolve-NetTarget {
 })
 (& $ctl "btnFlush").Add_Click({
     $o = & $ctl "netOut"
-    $o.AppendText("`r`n=== Flush DNS ===`r`n"); $o.AppendText((ipconfig /flushdns | Out-String)); $o.ScrollToEnd()
+    $o.AppendText("`r`n=== Clear DNS cache ===`r`n"); $o.AppendText((ipconfig /flushdns | Out-String)); $o.ScrollToEnd()
     Write-ActionLog "Flushed DNS cache"
 })
 (& $ctl "btnArp").Add_Click({
@@ -145,7 +145,7 @@ function Resolve-NetTarget {
 })
 (& $ctl "btnShareTest").Add_Click({
     $u = (& $ctl "netUnc").Text.Trim()
-    if (-not (Test-UncPath $u)) { Set-Status "UNC box: use \\server\share[\folder] - letters, digits, . _ `$ & ( ) - and spaces"; return }
+    if (-not (Test-UncPath $u)) { Set-Status "Shared folder: use \\server\share[\folder] - letters, digits, . _ `$ & ( ) - and spaces"; return }
     # Async on purpose: DNS/445/Test-Path against a dead server can hang for many seconds.
     Invoke-AsyncRead -FunctionName 'Get-ShareTest' -Arguments @($u) -Label "share test $u" -Button (& $ctl "btnShareTest") -OnResult {
         param($result)
@@ -449,7 +449,7 @@ function Show-DeviceKv ($cards)  { Show-KvCards 'device' $cards }
 })
 (& $ctl "btnCmdkeyDel").Add_Click({
     $t = (& $ctl "credTarget").Text.Trim()
-    if (-not (Test-CredTarget $t)) { Set-Status "Enter the exact target name from the Stored Credentials list (no quotes)"; return }
+    if (-not (Test-CredTarget $t)) { Set-Status "Enter the exact target name from the Saved credentials list (no quotes)"; return }
     if ([System.Windows.MessageBox]::Show("Delete the stored credential for:`r`n`r`n$t","Delete credential","YesNo","Warning") -ne "Yes") { return }
     # cmdkey.exe receives the target as one argv element (no shell, no quoting games);
     # Test-CredTarget already rejected quotes/newlines as belt-and-braces.
@@ -516,7 +516,7 @@ if (Test-Path -LiteralPath `$cab) { "CAB created: `$cab" } else { 'CAB was not c
 
 (& $ctl "btnTestPage").Add_Click({
     $row = (& $ctl "printerGrid").SelectedItem
-    if (-not $row -or -not $row.Name) { Set-Status "Select a printer first (Load Printers)"; return }
+    if (-not $row -or -not $row.Name) { Set-Status "Select a printer first (Show printers)"; return }
     if ([System.Windows.MessageBox]::Show("Print a test page on '$($row.Name)'?","Test page","YesNo","Question") -ne "Yes") { return }
     Invoke-AsyncRead -FunctionName 'Send-TestPage' -Arguments @("$($row.Name)") -Label 'test page' -Button (& $ctl "btnTestPage") -Changes -OnResult {
         param($d); Set-Status "Test page sent to $(@($d)[0])"; Write-ActionLog "Test page sent: $(@($d)[0])"
@@ -628,23 +628,23 @@ foreach ($op in $repairOps) {
         param($d)
         $o = & $ctl "optimizeOut"
         foreach ($c in $d) { $o.AppendText(("  [{0,-4}] {1,-24} {2}`r`n" -f $c.Result, $c.Check, $c.Detail)) }
-        $o.AppendText("`r`nTip: WARN/FAIL rows are your remediation list. Use Quick Optimize or a reboot.`r`n")
+        $o.AppendText("`r`nTip: WARN/FAIL rows are your remediation list. Use Quick clean-up or a reboot.`r`n")
         Set-Status "Triage complete"
     } -OnFail { param($e); (& $ctl "optimizeOut").AppendText("Failed: $e`r`n") }
 })
 
 (& $ctl "btnQuickOpt").Add_Click({
     if (Test-ReadBusy) { return }
-    if ([System.Windows.MessageBox]::Show("Quick Optimize clears temp, Windows Update cache, thumbnails, prefetch, empties the Recycle Bin and flushes DNS. Caches only - no user files. Continue?","Quick Optimize","YesNo","Warning") -ne "Yes") { return }
+    if ([System.Windows.MessageBox]::Show("Quick clean-up clears temp, Windows Update cache, thumbnails, prefetch, empties the Recycle Bin and flushes DNS. Caches only - no user files. Continue?","Quick clean-up","YesNo","Warning") -ne "Yes") { return }
     (& $ctl "optimizeOut").Text = "QUICK OPTIMIZE  -  $(Get-Date -Format 'HH:mm:ss')`r`n`r`n"
     $steps = [string[]]('UserTemp','WinTemp','Thumbs','Prefetch','WuCache','Recycle','Dns')
-    Write-ActionLog "Started: Quick Optimize ($($steps -join ', '))"
-    Invoke-AsyncRead -FunctionName 'Invoke-CleanupSet' -Arguments @(,$steps) -Label 'Quick Optimize' -Button (& $ctl "btnQuickOpt") -Changes -OnResult {
+    Write-ActionLog "Started: Quick clean-up ($($steps -join ', '))"
+    Invoke-AsyncRead -FunctionName 'Invoke-CleanupSet' -Arguments @(,$steps) -Label 'Quick clean-up' -Button (& $ctl "btnQuickOpt") -Changes -OnResult {
         param($d)
         $t = Show-CleanupResults (& $ctl "optimizeOut") $d
-        Write-ActionLog "Quick Optimize: $($t.Deleted) files deleted, $($t.FreedMB) MB freed"
-        Set-Status "Quick Optimize complete: $($t.FreedMB) MB freed"
-    } -OnFail { param($e); (& $ctl "optimizeOut").AppendText("  Quick Optimize failed: $e`r`n") }
+        Write-ActionLog "Quick clean-up: $($t.Deleted) files deleted, $($t.FreedMB) MB freed"
+        Set-Status "Quick clean-up complete: $($t.FreedMB) MB freed"
+    } -OnFail { param($e); (& $ctl "optimizeOut").AppendText("  Quick clean-up failed: $e`r`n") }
 })
 
 # ------ wire: report ----------------------------------------------------------
@@ -692,7 +692,7 @@ function Export-Report ($button) {
         $o.AppendText("  Update failures : $($d.Updates.Failures.Count)`r`n")
         $o.AppendText("  Problem devices : $($d.ProblemDevices.Count)`r`n")
         $o.AppendText("  Crash records   : $($d.Crashes.Count)`r`n`r`n")
-        $o.AppendText("Now click 'Generate HTML Report' for the full document, or 'Copy Summary' for a ticket paste.`r`n")
+        $o.AppendText("Now click 'Save report (HTML)' for the full document, or 'Copy summary' for a ticket paste.`r`n")
     }
 })
 
@@ -773,7 +773,7 @@ function Run-TriageRead ($fn, $label, $btn) {
 })
 
 (& $ctl "btnCompare").Add_Click({
-    if (-not $script:SNAP_A) { (& $ctl "reportOut").Text = "Capture a baseline first."; return }
+    if (-not $script:SNAP_A) { (& $ctl "reportOut").Text = "Click 'Remember state before fix' first, then compare after the fix."; return }
     Invoke-AsyncRead -FunctionName 'Get-Snapshot' -Label 'comparison' -Button (& $ctl "btnCompare") -OnResult {
         param($d); Show-Comparison $script:SNAP_A @($d)[0]; Set-Status "Comparison complete"
     }

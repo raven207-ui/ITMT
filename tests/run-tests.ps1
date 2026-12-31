@@ -310,6 +310,11 @@ $keys = @(@($b) + @(Get-HealthFindings @{ Topic='Print'; Print=@{Spooler='Stoppe
 foreach ($e in @{ File='itmt-personal-gui.ps1'; Skip='Enroll','Trust','TimeSync' }, @{ File='itmt-enterprise-gui.ps1'; Skip=@('Startup') }) {
     $src = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "..\windows\$($e.File)"))
     $miss = @($keys | Where-Object { $e.Skip -notcontains $_ -and $src -notmatch "(?m)^    $_ += @\{ Page=" })
+    # The simple view hides Uid="adv" elements, so a finding must never lead to one of those.
+    $xsrc = if ($e.File -like '*enterprise*') { [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\windows\itmt-ent-xaml.ps1')) } else { $src }
+    $used = @([regex]::Matches($src, "@\{ Page='\w+'; +Button='(\w+)'") | ForEach-Object { $_.Groups[1].Value })
+    $hid  = @($used | Where-Object { $xsrc -match "x:Name=`"$_`" Uid=`"adv`"" })
+    Assert ($used.Count -ge 18 -and -not $hid.Count) "$($e.File): no finding leads to a hidden button$(if ($hid.Count) { ' - hidden: ' + ($hid -join ', ') })"
     Assert ($keys.Count -ge 18 -and -not $miss.Count) "$($e.File): every finding's button exists$(if ($miss.Count) { ' - missing: ' + ($miss -join ', ') })"
 }
 Assert (@(try { Get-ProblemCheck 'Nope' } catch { 'threw' })[0] -eq 'threw') "an unknown check fails instead of saying 'no problems'"

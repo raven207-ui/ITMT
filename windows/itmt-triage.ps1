@@ -143,7 +143,7 @@ function Get-ErrorRollupText {
         $out += ("  {0,5}  {1,-11} {2,-6} {3}" -f $g.Count, $p[0], $p[1], $p[2])
     }
     $out += ""
-    $out += "  Tip: use Logs > Events Around, or the ID above, to read the full message."
+    $out += "  Tip: use Event logs > Show around this time, or the ID above, to read the full message."
     ($out -join "`r`n")
 }
 

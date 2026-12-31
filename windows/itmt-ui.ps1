@@ -3,7 +3,8 @@
 # Every function runs after the window exists and expects from the GUI:
 #   $win, $ctl (control lookup), $script:T / ThemeName / ThemeFile / ThemeBrushKeys /
 #   BrushConv, $script:ModuleDir, $script:ReadModules, $script:CLEANUP_STATS,
-#   $script:currentPage, $script:HOME_TOPICS / HOME_ACTIONS and a Write-ActionLog function.
+#   $script:currentPage, navMap, ToolViewFile / AllTools, HOME_TOPICS / HOME_ACTIONS and a
+#   Write-ActionLog function.
 # No data reads live here (itmt-data.ps1 + the edition data module own those).
 
 # ------ async state --------------------------------------------------------------
@@ -38,6 +39,157 @@ function Apply-Theme ($name) {
     # re-render code-built content so cards/pills pick up the new palette
     if ($script:dashSnap) { Update-DashboardTiles $script:dashSnap }
     if ($script:homeFindings) { Show-HomeResult }
+}
+
+# Scrollbars, text boxes and drop-downs that follow the theme. Merged into the window's
+# resources by Initialize-ToolView, so both editions share one copy. The consoles set
+# their own colours and keep them.
+$script:SHARED_STYLES = @'
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Style x:Key="SbPage" TargetType="RepeatButton">
+    <Setter Property="Focusable" Value="False"/>
+    <Setter Property="IsTabStop" Value="False"/>
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate>
+    </Setter.Value></Setter>
+  </Style>
+  <Style x:Key="SbThumb" TargetType="Thumb">
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="Thumb">
+        <Border x:Name="b" Background="{DynamicResource BtnGhost}" CornerRadius="4" Margin="2"/>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource Accent}"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate>
+    </Setter.Value></Setter>
+  </Style>
+  <ControlTemplate x:Key="SbVertical" TargetType="ScrollBar">
+    <Grid Background="Transparent">
+      <Track x:Name="PART_Track" IsDirectionReversed="True">
+        <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageUpCommand" Style="{StaticResource SbPage}"/></Track.DecreaseRepeatButton>
+        <Track.Thumb><Thumb Style="{StaticResource SbThumb}"/></Track.Thumb>
+        <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageDownCommand" Style="{StaticResource SbPage}"/></Track.IncreaseRepeatButton>
+      </Track>
+    </Grid>
+  </ControlTemplate>
+  <ControlTemplate x:Key="SbHorizontal" TargetType="ScrollBar">
+    <Grid Background="Transparent">
+      <Track x:Name="PART_Track">
+        <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageLeftCommand" Style="{StaticResource SbPage}"/></Track.DecreaseRepeatButton>
+        <Track.Thumb><Thumb Style="{StaticResource SbThumb}"/></Track.Thumb>
+        <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageRightCommand" Style="{StaticResource SbPage}"/></Track.IncreaseRepeatButton>
+      </Track>
+    </Grid>
+  </ControlTemplate>
+  <Style TargetType="ScrollBar">
+    <Setter Property="Width" Value="12"/>
+    <Setter Property="MinWidth" Value="12"/>
+    <Setter Property="Template" Value="{StaticResource SbVertical}"/>
+    <Style.Triggers>
+      <Trigger Property="Orientation" Value="Horizontal">
+        <Setter Property="Width" Value="Auto"/>
+        <Setter Property="MinWidth" Value="0"/>
+        <Setter Property="Height" Value="12"/>
+        <Setter Property="MinHeight" Value="12"/>
+        <Setter Property="Template" Value="{StaticResource SbHorizontal}"/>
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+  <Style TargetType="TextBox">
+    <Setter Property="Background" Value="{DynamicResource CardBg}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+    <Setter Property="CaretBrush" Value="{DynamicResource TextPrimary}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource BtnGhost}"/>
+    <Setter Property="Padding" Value="4,0,4,0"/>
+  </Style>
+  <Style TargetType="ComboBoxItem">
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="ComboBoxItem">
+        <Border x:Name="b" Background="Transparent" Padding="8,5,8,5"><ContentPresenter/></Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsHighlighted" Value="True">
+            <Setter TargetName="b" Property="Background" Value="{DynamicResource BtnPrimary}"/>
+            <Setter Property="Foreground" Value="White"/>
+          </Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate>
+    </Setter.Value></Setter>
+  </Style>
+  <Style TargetType="ComboBox">
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="ComboBox">
+        <Grid>
+          <ToggleButton Focusable="False" ClickMode="Press"
+                        IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+            <ToggleButton.Template>
+              <ControlTemplate TargetType="ToggleButton">
+                <Border Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource BtnGhost}" BorderThickness="1">
+                  <Path Data="M 0 0 L 4 4 L 8 0" Stroke="{DynamicResource TextMuted}" StrokeThickness="1.5"
+                        HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,9,0"/>
+                </Border>
+              </ControlTemplate>
+            </ToggleButton.Template>
+          </ToggleButton>
+          <ContentPresenter Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                            IsHitTestVisible="False" VerticalAlignment="Center" Margin="8,0,24,0"/>
+          <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" Focusable="False"
+                 IsOpen="{TemplateBinding IsDropDownOpen}">
+            <Border Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource BtnGhost}" BorderThickness="1"
+                    MinWidth="{TemplateBinding ActualWidth}" MaxHeight="{TemplateBinding MaxDropDownHeight}">
+              <ScrollViewer><ItemsPresenter/></ScrollViewer>
+            </Border>
+          </Popup>
+        </Grid>
+      </ControlTemplate>
+    </Setter.Value></Setter>
+  </Style>
+</ResourceDictionary>
+'@
+
+# ------ simple view / all tools ---------------------------------------------------
+# An expert-only element carries Uid="adv" in the XAML. It is hidden, never disabled, until
+# "Show all tools" is ticked. A button that a Home finding presses must not be "adv"
+# (tests/run-tests.ps1 checks it).
+
+function Get-AdvancedItem ($Root) {
+    foreach ($c in [System.Windows.LogicalTreeHelper]::GetChildren($Root)) {
+        if ($c -isnot [System.Windows.DependencyObject]) { continue }
+        if ($c -is [System.Windows.UIElement] -and $c.Uid -eq 'adv') { $c }
+        Get-AdvancedItem $c
+    }
+}
+
+# The page that is open keeps its menu entry, so a finding can lead to an expert page.
+function Update-ToolNav {
+    foreach ($k in $script:navMap.Keys) {
+        $n = $script:navMap[$k]
+        if ($n.Uid -eq 'adv') { $n.Visibility = if ($script:AllTools -or $k -eq $script:currentPage) { 'Visible' } else { 'Collapsed' } }
+    }
+}
+
+function Set-ToolView ([bool]$All) {
+    $script:AllTools = $All
+    foreach ($i in $script:advItems) { $i.Visibility = if ($All) { 'Visible' } else { 'Collapsed' } }
+    Update-ToolNav
+}
+
+function Initialize-ToolView {
+    $win.Resources.MergedDictionaries.Add([System.Windows.Markup.XamlReader]::Parse($script:SHARED_STYLES))
+    $script:advItems = @(Get-AdvancedItem $win | Where-Object { $_.Name -notlike 'nav*' })
+    $saved = "$(Get-Content $script:ToolViewFile -ErrorAction SilentlyContinue | Select-Object -First 1)".Trim()
+    Set-ToolView $(if ($saved -in 'on','off') { $saved -eq 'on' } else { $script:AllTools })
+    (& $ctl 'chkAllTools').IsChecked = $script:AllTools
+    (& $ctl 'chkAllTools').Add_Click({
+        Set-ToolView ([bool](& $ctl 'chkAllTools').IsChecked)
+        try {
+            $dir = Split-Path $script:ToolViewFile
+            if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+            Set-Content -Path $script:ToolViewFile -Value $(if ($script:AllTools) { 'on' } else { 'off' }) -ErrorAction SilentlyContinue
+        } catch {}
+    })
 }
 
 function Set-Status ($text) { (& $ctl "statusText").Text = $text }
@@ -321,11 +473,11 @@ function Receive-DashPoll {
     $script:dashNext = (Get-Date).AddSeconds(3)
     if ($snap) { $script:dashSnap = $snap; Update-DashboardTiles $snap }
     else { (& $ctl "dashUpdated").Text = "refresh failed $(Get-Date -Format 'HH:mm:ss')" }
-    if ($script:dashLoud) { $script:dashLoud = $false; Set-Status $(if ($snap) { "Ready" } else { "Dashboard refresh failed" }) }
+    if ($script:dashLoud) { $script:dashLoud = $false; Set-Status $(if ($snap) { "Ready" } else { "Could not refresh" }) }
 }
 
 function Refresh-Dashboard {
-    Set-Status "Loading dashboard..."
+    Set-Status "Reading this PC..."
     $script:dashLoud = $true
     Start-DashPoll
 }
@@ -423,7 +575,7 @@ function New-HardwareCard ($s) {
 }
 
 function New-DefenderCard ($d) {
-    $c = New-KvCard "Antivirus Posture"
+    $c = New-KvCard "Antivirus"
     if ($d.Kind -eq 'ThirdParty') {
         Add-KvRow $c.Stack "Microsoft Defender" "Not primary (third-party AV registered)" 'mut'
         foreach ($p in $d.Products) { Add-KvRow $c.Stack "Registered AV" $p $null }
@@ -431,7 +583,7 @@ function New-DefenderCard ($d) {
         Add-KvRow $c.Stack "Antivirus enabled" $d.AntivirusEnabled $(if ($d.AntivirusEnabled) {'ok'} else {'crit'})
         Add-KvRow $c.Stack "Real-time protection" $d.RealTimeProtection $(if ($d.RealTimeProtection) {'ok'} else {'crit'})
         Add-KvRow $c.Stack "Tamper protection" $d.TamperProtected $(if ($d.TamperProtected) {'ok'} else {'warn'})
-        Add-KvRow $c.Stack "Signature age" "$($d.SigAgeDays) day(s)" (Get-MetricLevel $d.SigAgeDays 'sigAge')
+        Add-KvRow $c.Stack "Signature age" (Format-Count $d.SigAgeDays 'day' 'days') (Get-MetricLevel $d.SigAgeDays 'sigAge')
         Add-KvRow $c.Stack "Signatures updated" $d.SigLastUpdated $null
         if ($d.LastQuickScan) { Add-KvRow $c.Stack "Last quick scan" $d.LastQuickScan $null }
         Add-KvRow $c.Stack "Engine" $d.Engine $null
