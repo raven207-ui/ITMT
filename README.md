@@ -10,8 +10,8 @@ Built for managed fleets: **zero external dependencies** (WPF ships with .NET on
 |---|---|
 | **Stack** | PowerShell 5.1 + WPF (XAML), no third-party packages |
 | **Editions** | Enterprise (curated, Intune-safe) · Personal (full home-user set) |
-| **Current** | Enterprise GUI v5.15 · Personal GUI v1.18 |
-| **Tests** | 178 assertions + static checks + CI that starts both real GUIs and clicks through them, on Windows PowerShell 5.1 |
+| **Current** | Enterprise GUI v5.16 · Personal GUI v1.19 |
+| **Tests** | 180 assertions + static checks + CI that starts both real GUIs and clicks through them, on Windows PowerShell 5.1 |
 | **Scale** | ~8,900 lines across 24 scripts |
 
 ![ITMT Dashboard — tiles for hostname, OS, CPU, RAM, disk, uptime and admin state, auto-refreshing](docs/screenshots/dashboard.png)
@@ -72,6 +72,9 @@ the powercfg battery-report fallback).
 *Can't print*, *Disk is full* or *Not sure* (Enterprise also has *Can't sign in*). ITMT runs the matching
 read-only checks, says what it found in plain words, and gives each problem a button for the next step.
 
+**Fewer buttons, or all of them:** "Show all tools" (bottom left) switches between the everyday tools and the
+full set, including the expert pages. It starts off in Personal and on in Enterprise, and is remembered.
+
 Run the test suite with `.\tests\run-tests.ps1` and the static checks (parse, ASCII-only, duplicate
 functions) with `.\tests\check-static.ps1` — no framework required. CI runs both on every pull request, then
 starts both GUIs from the built packages, clicks the read-only buttons and uploads screenshots.
@@ -84,7 +87,7 @@ starts both GUIs from the built packages, clicks the read-only buttons and uploa
 - **Personal** — the full home-user set. Adds app removal and updates, startup programs, power plans,
   browser-cache cleanup, Wi-Fi passwords, benchmarks, and a guarded set of repair tools (permissions
   repair, profile backup, free-space wipe) behind validated safety checks. Runs with or without
-  administrator rights. Fleet-only features (Device and Compliance, Live Monitor, handover bundle,
+  administrator rights. Fleet-only features (Work device, Live Monitor, handover bundle,
   action log) stay in Enterprise.
 
 ## Engineering notes
@@ -104,7 +107,7 @@ What the codebase is actually trying to prove:
 - **Tested without a Windows machine.** Every pull request starts both packaged GUIs on Windows PowerShell 5.1
   in CI, clicks through the read-only buttons, and uploads page screenshots and a sample report.
 - **A pure renderer.** `itmt-lib.ps1` takes one hashtable and produces HTML — no live queries, no
-  GUI code — which is what makes the 178-assertion test suite possible without a framework or a
+  GUI code — which is what makes the 180-assertion test suite possible without a framework or a
   desktop session.
 - **Live Monitor.** Rolling 60-second sparklines for CPU, RAM, disk queue and network, drawn as
   plain WPF `Polyline` — no charting library. One long-lived sampler runspace, active only while
@@ -116,48 +119,48 @@ What the codebase is actually trying to prove:
 
 - **Home** — problem tiles with plain-language results. Below them: host, model, OS, CPU, RAM, disk C:, uptime, admin state, and battery when there is
   one; auto-refreshes in the background. Step-by-step guides for common complaints.
-- **Network** — ping, traceroute, pathping, DNS lookup, port test, share test, adapters, ARP, routes,
-  mapped drives, Wi-Fi report, flush DNS.
-- **System Health** — battery and capacity, hardware, GPU, disk health (SMART), problem devices,
+- **Internet and network** — connection test (ping), traceroute, pathping, DNS lookup, port test, shared folder
+  test, adapters, ARP, routes, network drives, Wi-Fi report, clear DNS cache.
+- **This PC** — battery and capacity, hardware, GPU, disk health (SMART), problem devices,
   drivers, performance scores, crash history, top processes, installed software; live row filter.
-- **Triage** — memory pressure, boot performance, crash/bugcheck detail, recurring errors, software
+- **Deep checks** — memory pressure, boot performance, crash/bugcheck detail, recurring errors, software
   timeline, network configuration; or all six in one run, saved to the Desktop.
-- **Services** — filterable list; start / stop / restart.
+- **Windows services** — filterable list; start / stop / restart.
 - **Printers** — list, print queue, test page, restart spooler, clear stuck jobs.
-- **Logs and Events** — System/Application errors, warnings, BSOD/critical, app crashes, and every
+- **Event logs** — System/Application errors, warnings, BSOD/critical, app crashes, and every
   event around a given time.
-- **System Repair** — SFC, DISM (Check/Scan/Restore), chkdsk scan, dirty-bit check, reset TCP/IP,
+- **Repair Windows** — SFC, DISM (Check/Scan/Restore), chkdsk scan, dirty-bit check, reset TCP/IP,
   reset Winsock, license status.
-- **Disk Cleanup** — size preview, then clean: temp, Windows Update cache, thumbnails, prefetch,
+- **Free up space** — size preview, then clean: temp, Windows Update cache, thumbnails, prefetch,
   Recycle Bin. Reports the space really freed; files in use are listed as skipped.
-- **Optimize** — slowness triage, quick optimize.
-- **Report** — Collect Full Diagnostics, Generate HTML Report, Copy Summary, and Baseline/Compare to
+- **Speed up** — a checklist of what slows the PC, quick clean-up.
+- **Report** — collect details, save an HTML report, copy a summary, and compare before and after to
   show what a fix changed.
 
 ### Enterprise only
 
 - **Live Monitor** — 60-second CPU / RAM / disk-queue / network sparklines, one sample per second.
-- **Device and Compliance** — Entra/AD join and enrolment, BitLocker, Windows Update, Defender, pending
+- **Work device** — Entra/AD join and enrolment, BitLocker, Windows Update, Defender, pending
   reboot, MDM diagnostics, Group Policy, certificates, domain trust, Kerberos tickets, stored
   credentials, time sync.
-- **Network** — connectivity ladder (gateway, DNS, internal host, internet, proxy), active
+- **Internet and network** — connectivity ladder (gateway, DNS, internal host, internet, proxy), active
   connections, Wi-Fi and VPN status, release/renew IP, continuous ping.
-- **System Health** — reliability records, VSS writers and shadow copies, displays, audio, camera, USB
+- **This PC** — reliability records, VSS writers and shadow copies, displays, audio, camera, USB
   and docks.
-- **Logs and Events** — failed logins, hardware (WHEA) and disk errors.
-- **Report** — ticket number, **Export Handover Bundle (ZIP)**, Open Action Log.
+- **Event logs** — failed logins, hardware (WHEA) and disk errors.
+- **Report** — ticket number, **Save everything (ZIP)**, open action log.
 
 ### Personal only
 
 - **Apps** — list Store apps and remove the ones you don't want.
-- **Network** — saved Wi-Fi passwords, public IP, time sync, speed test (needs the optional `fast-cli`;
+- **Internet and network** — saved Wi-Fi passwords, public IP, time sync, speed test (needs the optional `fast-cli`;
   otherwise it points to fast.com).
-- **System Health** — disk wear, antivirus and firewall status, recent updates, power-plan switching,
+- **This PC** — disk wear, antivirus and firewall status, recent updates, power-plan switching,
   environment variables, disk and memory benchmarks, battery / energy / sleep reports.
-- **Logs and Events** — logon and logoff history.
-- **System Repair** — component-store analysis and cleanup, memory diagnostic, timed restart.
-- **Disk Cleanup** — Chrome, Edge and Firefox caches.
-- **Optimize** — app updates (winget), startup manager, scheduled-task autoruns, defrag/TRIM analysis,
+- **Event logs** — logon and logoff history.
+- **Repair Windows** — component-store analysis and cleanup, memory diagnostic, timed restart.
+- **Free up space** — Chrome, Edge and Firefox caches.
+- **Speed up** — app updates (winget), startup manager, scheduled-task autoruns, defrag/TRIM analysis,
   Store cache reset, restart Explorer, fix permissions, back up profile, wipe free space.
 
 ### The handover bundle
@@ -203,7 +206,7 @@ technician runs a network check (the connectivity ladder and the Home page's int
 windows/     both GUIs, the shared renderer + triage libs, the headless collector and tray
 tools/       signing, packaging preview, remote collect, scheduled collect, desktop button
 build/       per-edition self-contained zip builder
-tests/       dependency-free unit tests (178 assertions), static checks, Windows + GUI smoke tests
+tests/       dependency-free unit tests (180 assertions), static checks, Windows + GUI smoke tests
 ```
 
 Both GUIs are split into dot-sourced modules that must ship together (the packaging and signing

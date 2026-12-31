@@ -122,6 +122,24 @@ if ($isEnt) {
     Check (-not $script:monPs) "live monitor stops off-page"
 }
 
+# --- simple view / all tools: only marked elements are hidden, everything comes back ---
+function Switch-Tools ([bool]$on) { (& $ctl 'chkAllTools').IsChecked = $on; Press 'chkAllTools'; Pump 40 }
+$allBefore = $script:AllTools
+$advNav = @($script:navMap.Values | Where-Object { $_.Uid -eq 'adv' })
+Press 'navDashboard'
+Switch-Tools $false
+Check ($script:advItems.Count -ge 15 -and $advNav.Count -ge 3 -and -not @(@($script:advItems) + $advNav | Where-Object { $_.Visibility -ne 'Collapsed' }).Count) "simple view hides the $($script:advItems.Count) expert items and $($advNav.Count) pages"
+Check ((Get-Content $script:ToolViewFile) -eq 'off') "the choice is saved"
+foreach ($k in 'Network','Health','Repair','Optimize','Report') { Press "nav$k"; Save-Shot "simple-$($k.ToLower())" }
+Invoke-HomeAction 'NetConfig'; [void](Wait-Until { -not $script:readPs } 60); Pump 60
+Check ($script:currentPage -eq 'Triage' -and (& $ctl 'navTriage').Visibility -eq 'Visible') "a finding can open an expert page, and the menu shows it"
+Press 'navDashboard'
+Check ((& $ctl 'navTriage').Visibility -eq 'Collapsed') "it leaves the menu again afterwards"
+Switch-Tools $true
+Check (-not @(@($script:advItems) + $advNav | Where-Object { $_.Visibility -ne 'Visible' }).Count) "all tools shows everything"
+foreach ($k in 'Network','Health','Repair','Optimize') { Press "nav$k"; Save-Shot "all-$($k.ToLower())" }
+Switch-Tools $allBefore
+
 # --- network ---
 Press 'navNetwork'
 (& $ctl 'netTarget').Text = 'localhost'

@@ -26,7 +26,7 @@ foreach ($m in ($script:ReadModules + 'itmt-ui.ps1' + 'itmt-ent-xaml.ps1')) {
     . $mp
 }
 
-$VERSION   = "5.15"
+$VERSION   = "5.16"
 $MODE      = "Enterprise GUI"
 
 # ------ theme state -----------------------------------------------------------
@@ -36,6 +36,8 @@ $MODE      = "Enterprise GUI"
 $script:T         = $script:THEMES.Dark
 $script:ThemeName = 'Dark'
 $script:ThemeFile = Join-Path $env:APPDATA 'ITMT\theme.txt'
+$script:ToolViewFile = Join-Path $env:APPDATA 'ITMT\alltools-enterprise.txt'   # 'Show all tools' switch
+$script:AllTools = $true                          # default until the user changes it
 
 # Brushes that the XAML references via DynamicResource and we swap at runtime.
 $script:ThemeBrushKeys = 'ContentBg','CardBg','CardBorder','TextPrimary','TextMuted','Divider','StatusBg','GridBg','GridAltRow','GridLine'
@@ -111,10 +113,10 @@ $script:navMap = @{
     Monitor=(& $ctl "navMonitor")
 }
 $script:titleMap = @{
-    Dashboard='Home'; Network='Network'; Health='System Health'; Device='Device and Compliance'
-    Services='Services'; Printers='Printers'; Logs='Logs and Events'; Repair='System Repair'
-    Cleanup='Disk Cleanup'; Optimize='Optimize'; Report='Report'; Triage='Triage'
-    Monitor='Live Monitor'
+    Dashboard='Home'; Network='Internet and network'; Health='This PC'; Device='Work device'
+    Services='Windows services'; Printers='Printers'; Logs='Event logs'; Repair='Repair Windows'
+    Cleanup='Free up space'; Optimize='Speed up'; Report='Report'; Triage='Deep checks'
+    Monitor='Live monitor'
 }
 $script:currentPage = 'Dashboard'
 
@@ -162,6 +164,7 @@ function Show-Page ($name) {
         $script:navMap[$k].Style = if ($k -eq $name) { $win.Resources["NavActive"] } else { $win.Resources["Nav"] }
     }
     (& $ctl "pageTitle").Text = $script:titleMap[$name]
+    Update-ToolNav
     # Live Monitor samples only while its page is visible (v5.12) - entering
     # starts the sampler (unless paused), leaving stops it. Functions are
     # defined later in this file; by first call the window is fully built.
@@ -299,6 +302,7 @@ $win.Dispatcher.add_UnhandledException({
 })
 
 Initialize-Home
+Initialize-ToolView
 Show-Page "Dashboard"
 
 # Theme: load saved preference (default Dark), apply, and wire the toggle.

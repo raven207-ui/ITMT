@@ -692,7 +692,11 @@ function Get-ProblemCheck ([string]$Topic) {
                 }
                 'Cleanable'  { $f.CleanableMB = [double](Get-CleanupSizes | Measure-Object MB -Sum).Sum }
                 'Reboot'     { $f.Reboot = [bool](Get-PendingReboot).Pending }
-                'Startup'    { $f.Startup = @(Get-StartupItems | Where-Object { $_.Status -eq 'Enabled' }).Count }
+                'Startup'    {
+                    # Count what the Personal startup list shows (it also has packaged apps).
+                    $list = if (Get-Command Get-AllStartupItems -ErrorAction SilentlyContinue) { Get-AllStartupItems } else { Get-StartupItems }
+                    $f.Startup = @($list | Where-Object { $_.Status -eq 'Enabled' }).Count
+                }
                 'DiskHealth' {
                     $dh = @(Get-DiskHealth | Where-Object { $_ })
                     if (-not $dh.Count) { throw 'no disk reported' }
