@@ -10,8 +10,8 @@ Built for managed fleets: **zero external dependencies** (WPF ships with .NET on
 |---|---|
 | **Stack** | PowerShell 5.1 + WPF (XAML), no third-party packages |
 | **Editions** | Enterprise (curated, Intune-safe) · Personal (full home-user set) |
-| **Current** | Enterprise GUI v5.16 · Personal GUI v1.19 |
-| **Tests** | 180 assertions + static checks + CI that starts both real GUIs and clicks through them, on Windows PowerShell 5.1 |
+| **Current** | Enterprise GUI v5.17 · Personal GUI v1.20 |
+| **Tests** | 192 assertions + static checks + CI that starts both real GUIs and clicks through them, on Windows PowerShell 5.1 |
 | **Scale** | ~8,900 lines across 24 scripts |
 
 ![ITMT Dashboard — tiles for hostname, OS, CPU, RAM, disk, uptime and admin state, auto-refreshing](docs/screenshots/dashboard.png)
@@ -134,8 +134,8 @@ What the codebase is actually trying to prove:
 - **Free up space** — size preview, then clean: temp, Windows Update cache, thumbnails, prefetch,
   Recycle Bin. Reports the space really freed; files in use are listed as skipped.
 - **Speed up** — a checklist of what slows the PC, quick clean-up.
-- **Report** — collect details, save an HTML report, copy a summary, and compare before and after to
-  show what a fix changed.
+- **Report** — an HTML report that starts with what needs attention, worst first; a summary to copy;
+  and a before/after comparison to show what a fix changed.
 
 ### Enterprise only
 
@@ -206,7 +206,7 @@ technician runs a network check (the connectivity ladder and the Home page's int
 windows/     both GUIs, the shared renderer + triage libs, the headless collector and tray
 tools/       signing, packaging preview, remote collect, scheduled collect, desktop button
 build/       per-edition self-contained zip builder
-tests/       dependency-free unit tests (180 assertions), static checks, Windows + GUI smoke tests
+tests/       dependency-free unit tests (192 assertions), static checks, Windows + GUI smoke tests
 ```
 
 Both GUIs are split into dot-sourced modules that must ship together (the packaging and signing

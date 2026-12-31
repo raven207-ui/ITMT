@@ -163,8 +163,12 @@ function Get-PendingReboot {
 function Get-UpdateInfo {
     $hotfix = Get-HotFix -ErrorAction SilentlyContinue | Sort-Object InstalledOn -Descending |
         Select-Object -First 15 HotFixID, Description, InstalledOn
-    $lastInstall = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\Results\Install' -ErrorAction SilentlyContinue).LastSuccessTime
-    $lastSearch  = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\Results\Detect'  -ErrorAction SilentlyContinue).LastSuccessTime
+    # Windows 10/11 no longer write these two dates to the registry (Auto Update\Results).
+    # The update agent still knows them; it answers in UTC.
+    $au = try { (New-Object -ComObject Microsoft.Update.AutoUpdate -ErrorAction Stop).Results } catch { $null }
+    $when = { param($t) if ($t -is [datetime] -and $t.Year -gt 2000) { $t.ToLocalTime().ToString('yyyy-MM-dd HH:mm') } else { 'not available' } }
+    $lastInstall = & $when $au.LastInstallationSuccessDate
+    $lastSearch  = & $when $au.LastSearchSuccessDate
     $failures = Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Microsoft-Windows-WindowsUpdateClient'; Id=20} -MaxEvents 10 -ErrorAction SilentlyContinue |
         Select-Object TimeCreated, @{N='Detail';E={$_.Message -replace '\s+',' '}}
     [PSCustomObject]@{ Hotfixes=$hotfix; LastInstall=$lastInstall; LastSearch=$lastSearch; Failures=@($failures) }

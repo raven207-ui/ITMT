@@ -26,7 +26,7 @@ foreach ($m in ($script:ReadModules + 'itmt-ui.ps1' + 'itmt-ent-xaml.ps1')) {
     . $mp
 }
 
-$VERSION   = "5.16"
+$VERSION   = "5.17"
 $MODE      = "Enterprise GUI"
 
 # ------ theme state -----------------------------------------------------------

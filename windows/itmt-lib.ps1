@@ -13,6 +13,8 @@
 #   Ticket        : string
 #   Notes         : string
 #   Version       : string
+#   Findings      : array from Get-ProblemCheck 'All' (absent = nothing was checked, so
+#                   the report has no summary - it must never claim "no problems")
 
 function _enc ($t) {
     if ($null -eq $t) { return "" }
@@ -233,6 +235,27 @@ function Get-HealthHeadline ($Findings) {
     else { 'No problems found' }
 }
 
+# What the report's summary lists: the Home findings plus what only the report data knows
+# (battery wear, BitLocker). Empty when nothing was checked. Worst first.
+function Get-ReportFindings ($D) {
+    $r = @($D.Findings | Where-Object { $_ })
+    if (-not $r.Count) { return }
+    if ($D.Battery -and $D.Battery.Health) {
+        $h = $D.Battery.Health
+        switch (Get-MetricLevel $h 'batHealth') {
+            'crit'  { $r += New-Finding 'crit' "The battery is worn out - it holds $h% of its original charge" 'It will run empty quickly and may switch off without warning. Plan a replacement.' }
+            'warn'  { $r += New-Finding 'warn' "The battery is worn - it holds $h% of its original charge" 'It runs out sooner than when it was new. No action needed unless that is a problem.' }
+            default { $r += New-Finding 'ok' "battery health ($h%)" }
+        }
+    }
+    if ($D.Diag -and @($D.Diag.BitLocker | Where-Object { $_ }).Count) {
+        $off = @($D.Diag.BitLocker | Where-Object { $_ -and "$($_.Protection)" -match '^(Off|0)$' } | ForEach-Object { $_.Drive })
+        if ($off.Count) { $r += New-Finding 'warn' "BitLocker protection is off on $($off -join ', ')" 'If the device is lost or stolen, its files may be readable. Turn BitLocker on, or resume it if it was paused.' }
+        else { $r += New-Finding 'ok' 'drive encryption (BitLocker)' }
+    }
+    foreach ($lv in 'crit','warn','mut','ok') { $r | Where-Object { $_.Level -eq $lv } }
+}
+
 # Shown when a check finds nothing: the user still has a problem, so say what to try next.
 function Get-HealthNextStep ([string]$Topic) {
     switch ($Topic) {
@@ -421,6 +444,21 @@ function New-ItmtHtmlReport ($D) {
     $bVal   = if ($bH) { "$bH%" } else { "N/A" }
     $bBar   = if ($bH) { $bH } else { 0 }
 
+    # Summary: problems first, in the words of the Home page
+    $found = @(Get-ReportFindings $D)
+    $sumBlock = ""
+    if ($found.Count) {
+        $probs = @($found | Where-Object { $_.Level -eq 'crit' -or $_.Level -eq 'warn' })
+        $list  = ($probs | ForEach-Object {
+            "<div class='find $($_.Level)-l'><div class='ft'><span>$(_enc $_.Title)</span><span class='pill $($_.Level)'>$(if ($_.Level -eq 'crit') {'Fix first'} else {'Attention'})</span></div><div class='fm'>$(_enc $_.Meaning)</div></div>" }) -join "`n"
+        $mut   = @($found | Where-Object { $_.Level -eq 'mut' } | ForEach-Object { $_.Title })
+        $fine  = @($found | Where-Object { $_.Level -eq 'ok' }  | ForEach-Object { $_.Title })
+        $hCls  = if ($probs.Count) { $probs[0].Level } elseif ($mut.Count) { 'mut' } else { 'ok' }
+        $sumBlock = "<div class='card'><h2>Summary</h2><div class='headline txt-$hCls'>$(_enc (Get-HealthHeadline $found))</div>$list" +
+            $(if ($mut.Count)  { "<div class='fine'><b>Could not check:</b> $(_enc ($mut -join ', '))</div>" }) +
+            $(if ($fine.Count) { "<div class='fine'><b>Looks fine:</b> $(_enc ($fine -join ', '))</div>" }) + "</div>"
+    }
+
     # KPI tiles
     $kpis = @"
 <div class='kpis'>
@@ -501,7 +539,10 @@ function New-ItmtHtmlReport ($D) {
             $diagBlock += "<div class='card'><h2>Disk Health (SMART)</h2><table><tr><th>Disk</th><th>Media</th><th>Health</th><th>Size</th></tr>$dh</table></div>"
         }
         if ($diag.ProblemDevices -and @($diag.ProblemDevices).Count) {
-            $pd = (@($diag.ProblemDevices) | ForEach-Object { "<tr><td>$(_enc $_.Name)</td><td><span class='pill warn'>Error $($_.ErrorCode)</span></td></tr>" }) -join "`n"
+            $pd = (@($diag.ProblemDevices) | ForEach-Object {
+                # 22 and 45 are not faults (see Get-ProblemCheck) - say so instead of "Error".
+                $st = switch ([int]$_.ErrorCode) { 22 { "<span class='pill mut'>Disabled</span>" } 45 { "<span class='pill mut'>Not plugged in</span>" } default { "<span class='pill warn'>Error $_</span>" } }
+                "<tr><td>$(_enc $_.Name)</td><td>$st</td></tr>" }) -join "`n"
             $diagBlock += "<div class='card'><h2>Problem Devices</h2><table><tr><th>Device</th><th>Status</th></tr>$pd</table></div>"
         }
         if ($diag.Crashes -and @($diag.Crashes).Count) {
@@ -518,6 +559,9 @@ function New-ItmtHtmlReport ($D) {
         "<div class='card'><h2>Cleanup Performed</h2><table><tr><th>Location</th><th>Deleted</th><th>Skipped</th><th>MB Freed</th></tr>
          $rows<tr class='total'><td>TOTAL</td><td>$td</td><td></td><td>$tm</td></tr></table></div>"
     } else { "" }
+
+    # Side by side when both exist; one alone takes the full width (no empty half).
+    $pair = if ($batBlock -and $mgmtBlock) { "<div class='grid2'>$batBlock$mgmtBlock</div>" } else { "$batBlock$mgmtBlock" }
 
     @"
 <!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>
@@ -562,6 +606,12 @@ tr:last-child td{border-bottom:none}
 .dtop{display:flex;justify-content:space-between;margin-bottom:6px;font-size:13px}
 .mono{font-family:Consolas,monospace;font-size:12px;color:#c4ccda}
 .nowrap{white-space:nowrap}
+.headline{font-size:20px;font-weight:500;margin-bottom:14px}
+.find{border-left:4px solid var(--line);background:#11131b;border-radius:8px;padding:12px 16px;margin-bottom:10px}
+.find.crit-l{border-left-color:var(--crit)}.find.warn-l{border-left-color:var(--warn)}
+.ft{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;font-weight:500}.ft .pill{white-space:nowrap}
+.fm{color:var(--muted);margin-top:4px}
+.fine{color:var(--muted);font-size:13px;margin-top:12px}.fine b{color:#c4ccda;font-weight:500}
 .foot{text-align:center;color:var(--muted);font-size:12px;margin-top:6px}
 </style></head><body><div class='wrap'>
 
@@ -570,9 +620,11 @@ tr:last-child td{border-bottom:none}
   <div class='meta'><span>Host <b>$(_enc $s.Hostname)</b></span><span>User <b>$(_enc $s.User)</b></span><span>Model <b>$(_enc $s.Model)</b></span><span>Generated <b>$now</b></span></div>
 </div>
 
-$kpis
+$sumBlock
 
 $ticketBlock
+
+$kpis
 
 <div class='grid2'>
   <div class='card'><h2>System</h2>
@@ -586,10 +638,7 @@ $ticketBlock
   <div class='card'><h2>Disk Space</h2>$diskBars</div>
 </div>
 
-<div class='grid2'>
-  $(if($batBlock){$batBlock}else{"<div></div>"})
-  $(if($mgmtBlock){$mgmtBlock}else{"<div></div>"})
-</div>
+$pair
 
 $diagBlock
 
@@ -608,6 +657,15 @@ function New-ItmtTicketSummary ($D) {
     if ($D.Ticket) { [void]$sb.AppendLine("Ticket: $($D.Ticket)") }
     [void]$sb.AppendLine("Date: $(Get-Date -Format 'yyyy-MM-dd HH:mm')")
     [void]$sb.AppendLine("")
+    $found = @(Get-ReportFindings $D)
+    if ($found.Count) {
+        $probs = @($found | Where-Object { $_.Level -eq 'crit' -or $_.Level -eq 'warn' })
+        [void]$sb.AppendLine("$(Get-HealthHeadline $found)$(if ($probs.Count) { ':' } else { '.' })")
+        foreach ($p in $probs) { [void]$sb.AppendLine("- $(if ($p.Level -eq 'crit') { 'FIX FIRST: ' })$($p.Title)") }
+        $mut = @($found | Where-Object { $_.Level -eq 'mut' } | ForEach-Object { $_.Title })
+        if ($mut.Count) { [void]$sb.AppendLine("Could not check: $($mut -join ', ')") }
+        [void]$sb.AppendLine("")
+    }
     [void]$sb.AppendLine("Device:")
     [void]$sb.AppendLine("- Host: $($s.Hostname)  |  Model: $($s.Model)")
     [void]$sb.AppendLine("- OS: $($s.OS)")

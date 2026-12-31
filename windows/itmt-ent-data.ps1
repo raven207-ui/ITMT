@@ -414,6 +414,7 @@ function Build-ReportData ($Ticket, $Notes, $Diag, $CleanupStats, [string]$Versi
         Enrollment    = if ($Diag) { $Diag.Enrollment }    else { Get-EnrollmentInfo }
         PendingReboot = if ($Diag) { $Diag.PendingReboot } else { Get-PendingReboot }
         Diag          = $Diag
+        Findings      = @(Get-ProblemCheck 'All')   # same check as Home, run now
         Cleanup       = @($CleanupStats | Where-Object { $_ })
         Ticket        = $Ticket
         Notes         = $Notes

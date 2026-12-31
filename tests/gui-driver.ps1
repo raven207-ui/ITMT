@@ -261,6 +261,8 @@ Check ($file -and (Test-Path -LiteralPath $file)) "the report file exists"
 if ($file -and (Test-Path -LiteralPath $file)) {
     $html = Get-Content -LiteralPath $file -Raw
     Check ($html.Contains('smoke &lt;b&gt;note&lt;/b&gt;') -and $html.Contains('Thumbnail Cache')) "the report encodes notes and lists the cleanup"
+    Check ($html.Contains('<h2>Summary') -and $html -match "class='headline[^>]*>[^<]+<") "the report starts with a summary"
+    Check ($html -notmatch 'Last successful (search|install)</span><span></span>') "the Windows Update dates are not blank"
     if ($script:shotDir) { Copy-Item -LiteralPath $file (Join-Path $script:shotDir "$(if ($isEnt) {'enterprise'} else {'personal'})-report.html") }
     Remove-Item -LiteralPath $file -Force
 }

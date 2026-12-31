@@ -111,6 +111,7 @@ if ($zips.Count -eq 1) {
             $sr = New-Object System.IO.StreamReader($rep.Open())
             $html = $sr.ReadToEnd(); $sr.Close()
             Assert ($html.Contains('<!DOCTYPE html') -and $html.Contains('CI-SMOKE')) "report.html renders with the ticket number"
+            Assert ($html.Contains('<h2>Summary')) "report.html has the summary"
         }
     } finally { $z.Dispose() }
 }

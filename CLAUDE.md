@@ -35,7 +35,7 @@ tools/
 build/
   package.ps1                Per-edition self-contained zip builder (bundles every module the edition loads)
 tests/
-  run-tests.ps1              Dependency-free unit tests (180 assertions)
+  run-tests.ps1              Dependency-free unit tests (192 assertions)
   check-static.ps1           Parse + ASCII-only + no hard-coded Desktop + no function defined twice per edition + every -FunctionName exists in the runspace modules
   smoke-windows.ps1          Real-Windows smoke (CI): both XAMLs load + every $ctl name resolves, live reads, collector end-to-end, scheduled collect
   smoke-gui.ps1              Starts BOTH real GUIs from the built packages (CI); gui-driver.ps1 clicks through them and saves screenshots
@@ -97,8 +97,12 @@ $D schema:
   Ticket        — string
   Notes         — string
   Version       — string
+  Findings      — Get-ProblemCheck 'All' result (empty = nothing checked: no summary is shown)
   Edition       — string ('Enterprise' default; 'Personal' hides AAD/BitLocker rows)
 ```
+
+The report opens with a summary built by `Get-ReportFindings` (pure): the Home findings plus battery and
+BitLocker. Add wording and thresholds there or in `Get-HealthFindings`, never in the HTML.
 
 `Build-ReportData` (edition-specific, same signature in both) assembles `$D`; `New-ReportFile` / `New-ReportSummary` (itmt-data.ps1) call it off-thread. All state travels as arguments.
 
@@ -194,7 +198,7 @@ Use `_enc` from `itmt-lib.ps1` for any user-visible strings in the report — ne
 
 Editions version independently. CHANGELOG entries are tagged: `[Personal GUI]` `[Enterprise GUI]`
 
-Current versions: Enterprise GUI v5.16 · Personal GUI v1.19 (tests: 180 assertions + static checks + Windows and GUI smoke in CI)
+Current versions: Enterprise GUI v5.17 · Personal GUI v1.20 (tests: 192 assertions + static checks + Windows and GUI smoke in CI)
 
 ## What NOT to do
 

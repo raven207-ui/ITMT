@@ -652,6 +652,8 @@ foreach ($op in $repairOps) {
 # Build and save the HTML report off-thread, then open it. Shared by the Report tab's
 # Generate button and the top-bar Export button.
 function Export-Report ($button) {
+    if (Test-ReadBusy) { return }
+    (& $ctl "reportOut").Text = "Checking this PC and building the report. This can take up to a minute...`r`n"
     Invoke-AsyncRead -FunctionName 'New-ReportFile' -Label 'HTML report' -Button $button -Arguments @(
         (& $ctl "txtTicket").Text, (& $ctl "txtNotes").Text, $script:DIAG, @($script:CLEANUP_STATS), "$(Get-ItmtDesktop)", $VERSION
     ) -OnResult {
@@ -697,6 +699,8 @@ function Export-Report ($button) {
 })
 
 (& $ctl "btnCopySummary").Add_Click({
+    if (Test-ReadBusy) { return }
+    (& $ctl "reportOut").Text = "Checking this PC and writing the summary. This can take up to a minute...`r`n"
     Invoke-AsyncRead -FunctionName 'New-ReportSummary' -Label 'summary' -Button (& $ctl "btnCopySummary") -Arguments @(
         (& $ctl "txtTicket").Text, (& $ctl "txtNotes").Text, $script:DIAG, @($script:CLEANUP_STATS), $VERSION
     ) -OnResult {
@@ -705,7 +709,7 @@ function Export-Report ($button) {
         try { [System.Windows.Clipboard]::SetText($summary) } catch { Set-Clipboard -Value $summary }
         (& $ctl "reportOut").Text = "Copied to clipboard - paste into your ticket:`r`n`r`n$summary"
         Set-Status "Summary copied to clipboard"
-    }
+    } -OnFail { param($e); (& $ctl "reportOut").Text = "Summary failed: $e" }
 })
 
 (& $ctl "btnBundle").Add_Click({

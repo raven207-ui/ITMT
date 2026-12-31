@@ -26,7 +26,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$VERSION = 'collector-1.5'
+$VERSION = 'collector-1.6'
 
 try {
     . (Join-Path $PSScriptRoot 'itmt-lib.ps1')

@@ -6,6 +6,27 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 Because the editions version independently, entries are tagged with the affected build:
 `[Personal]` `[Enterprise]` `[Enterprise GUI]` `[Personal GUI]` `[Linux]`.
 
+## [Enterprise GUI v5.17 / Personal GUI v1.20] - 2026-12-31  (a report that starts with the problems)
+
+Third step of making ITMT easier for beginners.
+
+### Added
+- `[Enterprise GUI]` `[Personal GUI]` **The report starts with a summary.** It lists what needs
+  attention, worst first, in the same plain words as Home, then what could not be checked and
+  what looks fine. Battery wear is included, and in Enterprise also BitLocker being off (after
+  "Collect details"). The one-click collector (`collector-1.6`) gets the same report.
+- `[Enterprise GUI]` `[Personal GUI]` "Copy summary" starts with the same list of problems.
+
+### Changed
+- Saving a report or copying a summary takes a little longer, because it checks the PC first.
+  The Report page says so while it works.
+- Devices that are disabled on purpose or not plugged in are no longer shown as errors.
+
+### Fixed
+- `[Enterprise GUI]` `[Personal GUI]` "Last successful search" and "Last successful install"
+  of Windows Update were always blank on current Windows versions.
+- A PC without a battery had an empty gap in the report.
+
 ## [Enterprise GUI v5.16 / Personal GUI v1.19] - 2026-12-31  (a simpler menu, plain names, fewer buttons)
 
 Second step of making ITMT easier for beginners. No tool was removed.
