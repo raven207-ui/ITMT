@@ -55,7 +55,7 @@ $timer.Interval = 700
 function Start-Collect {
     if ($script:proc -and -not $script:proc.HasExited) { return }
     $miCollect.Enabled = $false
-    $icon.Text = 'ITMT Collect - collecting (15-30 s)...'
+    $icon.Text = 'ITMT Collect - collecting (30-60 s)...'
     $icon.ShowBalloonTip(3000, 'ITMT Collect', 'Gathering diagnostics - the zip lands on your Desktop in ~30 s.', 'Info')
     # Capture stdout so the balloon can name the finished zip ("done -> <path>").
     $script:outFile = Join-Path $env:TEMP ("itmt-tray-{0}.out" -f (Get-Date -Format 'yyyyMMdd_HHmmss'))

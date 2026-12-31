@@ -1,22 +1,16 @@
 # Screenshots
 
-Machine identity replaced by demo values before committing.
+All shots come from the GUI test in a throwaway Windows VM, so there is no real device identity in
+them. Sizes are cropped to the window (1024x661).
 
-| File | Edition | Shot |
+| File | Edition | Shot (test output it came from) |
 |---|---|---|
-| `dashboard.png` | Personal | Dashboard tile grid with auto-refresh and the "updated HH:mm:ss" heartbeat |
-| `monitor.png` | Enterprise | Live Monitor at a full 60/60 sample buffer |
-| `triage-mem.png` | Personal | Triage → Memory Pressure, ending in a plain-language verdict |
-| `health-hardware.png` | Personal | System Health → Hardware card |
-| `device.png` | Enterprise | Device and Compliance, antivirus card (CI capture) |
-| `optimize.png` | Personal | Optimize with the startup manager loaded (CI capture) |
-
-The Personal shots run as a standard user. Enterprise self-elevates, so its capture has to run from
-an already-elevated session — otherwise UIPI blocks both the UI Automation calls and `PrintWindow`
-against the higher-integrity window.
-
-`monitor.png` was taken at 1543x989 (the layout needs that width to keep the cards in 2x2) and
-cropped to 580px tall to drop the empty area below the fold.
+| `home.png` | Personal | Home with sample problems (`personal-home-sample-problems.png`) |
+| `report.png` | Enterprise | Top of the HTML report (`enterprise-report.html`, opened in Edge) |
+| `deep-checks.png` | Enterprise | Deep checks (`enterprise-triage.png`) |
+| `this-pc.png` | Personal | This PC, Hardware (`personal-health-hardware.png`) |
+| `work-device.png` | Enterprise | Work device, Antivirus (`enterprise-device.png`) |
+| `speed-up.png` | Personal | Speed up with the startup list (`personal-optimize.png`) |
 
 ## Replacing or adding shots
 
@@ -35,11 +29,11 @@ Export Report, Export Bundle) drops files on the Desktop.
 
 The GUI displays real device identity. Replace or redact:
 
-- Hostname and username — the header, the sidebar footer, the Dashboard hostname tile, and the
+- Hostname and username — the header, the sidebar footer, the hostname tile on Home, and the
   Hardware card all show them
-- BIOS serial (System Health → Hardware, below the fold)
-- Entra/AD tenant, device ID, join state, and BitLocker identifiers (Enterprise → Device & Compliance)
-- IP addresses, MAC addresses, adapter names, Wi-Fi SSIDs (Network)
+- BIOS serial (This PC → Hardware, below the fold)
+- Entra/AD tenant, device ID, join state, and BitLocker identifiers (Enterprise → Work device)
+- IP addresses, MAC addresses, adapter names, Wi-Fi SSIDs (Internet and network)
 - Process lists and installed software — these expose what the machine is actually used for
 
 Motherboard model, CPU, and RAM totals are generic consumer hardware and are fine to leave; they

@@ -81,7 +81,7 @@ try {
 $reads = [ordered]@{
     'Get-SystemSummary' = { $r = Get-SystemSummary; $r.Hostname -and $r.OS }
     'Get-PendingReboot' = { $r = Get-PendingReboot; $null -ne $r.Pending }
-    'Get-DiskInfo'      = { @(Get-DiskInfo).Count -ge 1 }
+    'Get-DiskInfo'      = { $cd = @([System.IO.DriveInfo]::GetDrives() | Where-Object { "$($_.DriveType)" -eq 'CDRom' } | ForEach-Object { $_.Name[0] }); $r = @(Get-DiskInfo); $r.Count -ge 1 -and -not @($r | Where-Object { $cd -contains $_.Drive }).Count }
     'Get-ItmtDesktop'   = { [bool](Get-ItmtDesktop) }
 }
 foreach ($k in $reads.Keys) {
@@ -111,6 +111,7 @@ if ($zips.Count -eq 1) {
             $sr = New-Object System.IO.StreamReader($rep.Open())
             $html = $sr.ReadToEnd(); $sr.Close()
             Assert ($html.Contains('<!DOCTYPE html') -and $html.Contains('CI-SMOKE')) "report.html renders with the ticket number"
+            Assert ($html.Contains('<h2>Summary')) "report.html has the summary"
         }
     } finally { $z.Dispose() }
 }

@@ -13,7 +13,7 @@ $sample = @{
         LastBoot='2026-05-31 06:14:00'; User='a.tanaka'; IsAdmin=$true
     }
     Disk = @(
-        [PSCustomObject]@{ Drive='C'; 'Total(GB)'=476.3; 'Used(GB)'=421.8; 'Free(GB)'=54.5; 'Used%'=89 }
+        [PSCustomObject]@{ Drive='C'; 'Total(GB)'=476.3; 'Used(GB)'=467.8; 'Free(GB)'=8.5; 'Used%'=98 }
         [PSCustomObject]@{ Drive='D'; 'Total(GB)'=931.5; 'Used(GB)'=402.1; 'Free(GB)'=529.4; 'Used%'=43 }
     )
     Battery = [PSCustomObject]@{ Charge=62; Status='Discharging'; DesignMwh=56999; FullMwh=41230; Health=72.3; Wear=27.7; Cycle=412; Manufacturer='HP' }
@@ -37,6 +37,8 @@ $sample = @{
         [PSCustomObject]@{ Label='Windows Temp'; Deleted=88;   Skipped=0;  FreedMB=64.1 }
         [PSCustomObject]@{ Label='WU Cache';     Deleted=311;  Skipped=0;  FreedMB=1871.6 }
     )
+    Findings = @(Get-HealthFindings @{ Topic='All'; Failed=@('printing'); DiskC=@{FreeGB=8.5}; Ram=@{Pct=76;App='chrome';AppMB=3277}
+        Reboot=$true; Startup=6; DiskBad=@(); UpdateDays=6; Bsod=1; PowerLoss=2; BadDevices=@('Intel(R) Wireless Bluetooth(R)') })
     Ticket = 'INC0049281'
     Notes  = "User reported slow boot and 'low disk space' warnings.`r`nCleared temp + WU cache, confirmed pending reboot. Advised reboot."
     Version = '3.3'

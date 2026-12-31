@@ -34,6 +34,7 @@ $full = @{
         Crashes = @([PSCustomObject]@{ TimeCreated='2026-05-30'; Type='BugCheck'; Detail='0x7E' })
     }
     Cleanup = @([PSCustomObject]@{ Label='User Temp'; Deleted=100; Skipped=2; FreedMB=50.5 })
+    Findings = @(Get-HealthFindings @{ Topic='All'; Failed=@('antivirus'); DiskC=@{FreeGB=4}; Reboot=$true; BadDevices=@('Cam <1>'); Startup=3 })
     Ticket = 'INC001'; Notes = "line1`r`nline2"; Version = 'test'
 }
 $minimal = @{
@@ -61,6 +62,24 @@ Has $h 'Disk Health'           "includes disk health (from Diag)"
 Has $h 'BitLocker'             "includes BitLocker (from Diag)"
 Has $h 'Cleanup Performed'     "includes cleanup summary"
 Has $h 'line1<br>line2'        "notes newlines become <br>"
+
+Write-Host "`nReport summary (problems first)" -ForegroundColor Cyan
+Assert ($h.IndexOf('<h2>Summary') -gt 0 -and $h.IndexOf('<h2>Summary') -lt $h.IndexOf("class='kpis'")) "the summary comes before everything else"
+Has $h '4 things need attention' "headline counts the Home findings and the worn battery"
+Assert ($h.IndexOf('almost full') -lt $h.IndexOf('A restart is waiting')) "worst problem first"
+Has $h 'Cam &lt;1&gt;'           "findings are HTML-encoded"
+Has $h 'Could not check:</b> antivirus' "what could not be read is said so"
+Has $h 'holds 72.3%'             "battery wear is in the summary"
+Has $h 'drive encryption (BitLocker)' "protected drives are listed as fine"
+Has $h '>Disabled</span>'        "a device disabled on purpose is not shown as an error"
+$t = New-ItmtTicketSummary $full
+Assert ($t.Contains('- FIX FIRST: Drive C: is almost full') -and $t.IndexOf('almost full') -lt $t.IndexOf('Device:')) "the text summary starts with the problems too"
+$none = $full.Clone(); $none.Findings = @()
+Assert (-not (New-ItmtHtmlReport $none).Contains('<h2>Summary') -and -not (New-ItmtTicketSummary $none).Contains('No problems')) "nothing checked: no summary, never 'no problems'"
+$fine = $minimal.Clone(); $fine.Findings = @(Get-HealthFindings @{ DiskC=@{FreeGB=120} })
+Assert ((New-ItmtHtmlReport $fine).Contains('No problems found') -and (New-ItmtTicketSummary $fine).Contains('No problems found.')) "a healthy PC says so"
+$bl = $fine.Clone(); $bl.Diag = @{ BitLocker = @([PSCustomObject]@{ Drive='C:'; Protection='Off' }) }
+Assert (@(Get-ReportFindings $bl)[0].Title -eq 'BitLocker protection is off on C:') "an unprotected drive is a problem"
 
 Write-Host "`nNew-ItmtHtmlReport (minimal data - no battery/diag/cleanup)" -ForegroundColor Cyan
 $m = New-ItmtHtmlReport $minimal

@@ -10,36 +10,36 @@ Built for managed fleets: **zero external dependencies** (WPF ships with .NET on
 |---|---|
 | **Stack** | PowerShell 5.1 + WPF (XAML), no third-party packages |
 | **Editions** | Enterprise (curated, Intune-safe) · Personal (full home-user set) |
-| **Current** | Enterprise GUI v5.16 · Personal GUI v1.19 |
-| **Tests** | 180 assertions + static checks + CI that starts both real GUIs and clicks through them, on Windows PowerShell 5.1 |
+| **Current** | Enterprise GUI v5.17 · Personal GUI v1.20 |
+| **Tests** | 192 assertions + static checks + CI that starts both real GUIs and clicks through them, on Windows PowerShell 5.1 |
 | **Scale** | ~8,900 lines across 24 scripts |
 
-![ITMT Dashboard — tiles for hostname, OS, CPU, RAM, disk, uptime and admin state, auto-refreshing](docs/screenshots/dashboard.png)
+![Home — pick a problem, and ITMT lists what it found, each with a button to the right tool](docs/screenshots/home.png)
 
-*Dashboard — every tile is colour-classified by one shared, unit-tested threshold function, and the grid re-polls itself in the background while the page is visible.*
+*Home — pick what is wrong. ITMT checks the PC and lists what it found, worst first, each with a button to the right tool. (Sample problems shown.)*
 
-![Live Monitor — rolling 60-second sparklines for CPU, RAM, disk queue and network throughput](docs/screenshots/monitor.png)
+![Report — a summary of what needs attention, followed by what looks fine](docs/screenshots/report.png)
 
-*Live Monitor — a rolling 60-second window, one sample per second, drawn as plain WPF `Polyline`. One long-lived sampler runspace feeds it, and sampling stops the moment you leave the page.*
+*Report — starts with what needs attention in plain words. The technical details follow below.*
 
 <details>
-<summary><b>More screenshots</b> — Triage, System Health, Device and Compliance, Optimize</summary>
+<summary><b>More screenshots</b> — Deep checks, This PC, Work device, Speed up</summary>
 
-![Triage — memory pressure output ending in a plain-language verdict](docs/screenshots/triage-mem.png)
+![Deep checks — memory pressure output ending in a plain-language verdict](docs/screenshots/deep-checks.png)
 
-*Triage — the runbook is encoded. Reads finish with a verdict in plain language, not a wall of counters for the tech to interpret.*
+*Deep checks — the runbook is encoded. Reads finish with a verdict in plain language, not a wall of counters for the tech to interpret.*
 
-![System Health — hardware card listing model, OS, BIOS, CPU, cores and RAM](docs/screenshots/health-hardware.png)
+![This PC — hardware card listing model, OS, BIOS, CPU, cores and RAM](docs/screenshots/this-pc.png)
 
-*System Health — grouped reads behind consistent buttons; output renders into one filterable surface.*
+*This PC — grouped reads behind consistent buttons; output renders into one filterable surface.*
 
-![Device and Compliance — enrolment, BitLocker, policy, identity and authentication checks with an antivirus card](docs/screenshots/device.png)
+![Work device — enrolment, BitLocker, policy, identity and authentication checks with an antivirus card](docs/screenshots/work-device.png)
 
-*Device and Compliance (Enterprise) — enrolment, encryption, policy, identity and authentication checks on one page.*
+*Work device (Enterprise) — enrolment, encryption, policy, identity and authentication checks on one page.*
 
-![Optimize — home-user maintenance tools above the startup manager](docs/screenshots/optimize.png)
+![Speed up — maintenance tools above the list of apps that start with Windows](docs/screenshots/speed-up.png)
 
-*Optimize (Personal) — maintenance tools, with the risky ones marked "Careful", above the startup manager.*
+*Speed up (Personal) — maintenance tools above the list of apps that start with Windows. Red buttons delete or stop something and always ask first.*
 
 </details>
 
@@ -134,8 +134,8 @@ What the codebase is actually trying to prove:
 - **Free up space** — size preview, then clean: temp, Windows Update cache, thumbnails, prefetch,
   Recycle Bin. Reports the space really freed; files in use are listed as skipped.
 - **Speed up** — a checklist of what slows the PC, quick clean-up.
-- **Report** — collect details, save an HTML report, copy a summary, and compare before and after to
-  show what a fix changed.
+- **Report** — an HTML report that starts with what needs attention, worst first; a summary to copy;
+  and a before/after comparison to show what a fix changed.
 
 ### Enterprise only
 
@@ -206,7 +206,7 @@ technician runs a network check (the connectivity ladder and the Home page's int
 windows/     both GUIs, the shared renderer + triage libs, the headless collector and tray
 tools/       signing, packaging preview, remote collect, scheduled collect, desktop button
 build/       per-edition self-contained zip builder
-tests/       dependency-free unit tests (180 assertions), static checks, Windows + GUI smoke tests
+tests/       dependency-free unit tests (192 assertions), static checks, Windows + GUI smoke tests
 ```
 
 Both GUIs are split into dot-sourced modules that must ship together (the packaging and signing

@@ -652,6 +652,8 @@ foreach ($op in $repairOps) {
 # Build and save the HTML report off-thread, then open it. Shared by the Report tab's
 # Generate button and the top-bar Export button.
 function Export-Report ($button) {
+    if (Test-ReadBusy) { return }
+    (& $ctl "reportOut").Text = "Checking this PC and building the report. This can take up to a minute...`r`n"
     Invoke-AsyncRead -FunctionName 'New-ReportFile' -Label 'HTML report' -Button $button -Arguments @(
         (& $ctl "txtTicket").Text, (& $ctl "txtNotes").Text, $script:DIAG, @($script:CLEANUP_STATS), "$(Get-ItmtDesktop)", $VERSION
     ) -OnResult {
@@ -697,6 +699,8 @@ function Export-Report ($button) {
 })
 
 (& $ctl "btnCopySummary").Add_Click({
+    if (Test-ReadBusy) { return }
+    (& $ctl "reportOut").Text = "Checking this PC and writing the summary. This can take up to a minute...`r`n"
     Invoke-AsyncRead -FunctionName 'New-ReportSummary' -Label 'summary' -Button (& $ctl "btnCopySummary") -Arguments @(
         (& $ctl "txtTicket").Text, (& $ctl "txtNotes").Text, $script:DIAG, @($script:CLEANUP_STATS), $VERSION
     ) -OnResult {
@@ -705,12 +709,12 @@ function Export-Report ($button) {
         try { [System.Windows.Clipboard]::SetText($summary) } catch { Set-Clipboard -Value $summary }
         (& $ctl "reportOut").Text = "Copied to clipboard - paste into your ticket:`r`n`r`n$summary"
         Set-Status "Summary copied to clipboard"
-    }
+    } -OnFail { param($e); (& $ctl "reportOut").Text = "Summary failed: $e" }
 })
 
 (& $ctl "btnBundle").Add_Click({
     if (Test-ReadBusy) { return }
-    (& $ctl "reportOut").Text = "Building handover bundle (report, dsregcmd, gpresult, ipconfig, connections, recent errors, deep triage, action log)...`r`nThis takes ~15-25s while gpresult / dsregcmd and the triage reads run - the window stays responsive.`r`n"
+    (& $ctl "reportOut").Text = "Building handover bundle (report, dsregcmd, gpresult, ipconfig, connections, recent errors, deep triage, action log)...`r`nThis can take up to a minute while the checks, gpresult and dsregcmd run - the window stays responsive.`r`n"
     # True off-thread since v5.10: Export-HandoverBundle lives in itmt-ent-data.ps1 and
     # runs in the Invoke-AsyncRead runspace (replaces the v4.6 Dispatcher deferral,
     # which still ran on the UI thread and froze the window for the whole build). The

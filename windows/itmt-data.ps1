@@ -87,7 +87,7 @@ function Get-SystemSummary {
         BIOS      = if ($bios) { "$($bios.Manufacturer) v$($bios.SMBIOSBIOSVersion)" } else { 'unavailable' }
         Serial    = if ($bios) { "$($bios.SerialNumber)".Trim() } else { 'unavailable' }
         Domain    = if ($cs)   { $cs.Domain } else { 'unavailable' }
-        CPU       = if ($cpu)  { $cpu[0].Name } else { 'unavailable' }
+        CPU       = if ($cpu)  { "$($cpu[0].Name)".Trim() } else { 'unavailable' }
         Cores     = if ($cpu)  { "$(($cpu | Measure-Object NumberOfCores -Sum).Sum)C / $(($cpu | Measure-Object NumberOfLogicalProcessors -Sum).Sum)T" } else { 'n/a' }
         RamTotal  = $totalRam
         RamUsed   = $usedRam
@@ -100,7 +100,9 @@ function Get-SystemSummary {
 }
 
 function Get-DiskInfo {
-    Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Used -ne $null } | ForEach-Object {
+    # No CD/DVD drives: a disc is always 100% full, which is not a problem.
+    Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Used -ne $null -and
+        ($_.Name.Length -ne 1 -or ([System.IO.DriveInfo]$_.Name).DriveType -ne 'CDRom') } | ForEach-Object {
         $total = [math]::Round(($_.Used + $_.Free) / 1GB, 1)
         $used  = [math]::Round($_.Used / 1GB, 1)
         $free  = [math]::Round($_.Free / 1GB, 1)
@@ -163,8 +165,12 @@ function Get-PendingReboot {
 function Get-UpdateInfo {
     $hotfix = Get-HotFix -ErrorAction SilentlyContinue | Sort-Object InstalledOn -Descending |
         Select-Object -First 15 HotFixID, Description, InstalledOn
-    $lastInstall = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\Results\Install' -ErrorAction SilentlyContinue).LastSuccessTime
-    $lastSearch  = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\Results\Detect'  -ErrorAction SilentlyContinue).LastSuccessTime
+    # Windows 10/11 no longer write these two dates to the registry (Auto Update\Results).
+    # The update agent still knows them; it answers in UTC.
+    $au = try { (New-Object -ComObject Microsoft.Update.AutoUpdate -ErrorAction Stop).Results } catch { $null }
+    $when = { param($t) if ($t -is [datetime] -and $t.Year -gt 2000) { $t.ToLocalTime().ToString('yyyy-MM-dd HH:mm') } else { 'not available' } }
+    $lastInstall = & $when $au.LastInstallationSuccessDate
+    $lastSearch  = & $when $au.LastSearchSuccessDate
     $failures = Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Microsoft-Windows-WindowsUpdateClient'; Id=20} -MaxEvents 10 -ErrorAction SilentlyContinue |
         Select-Object TimeCreated, @{N='Detail';E={$_.Message -replace '\s+',' '}}
     [PSCustomObject]@{ Hotfixes=$hotfix; LastInstall=$lastInstall; LastSearch=$lastSearch; Failures=@($failures) }

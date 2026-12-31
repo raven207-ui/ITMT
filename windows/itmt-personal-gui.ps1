@@ -30,7 +30,7 @@ foreach ($m in ($script:ReadModules + 'itmt-ui.ps1')) {
     . $mp
 }
 
-$VERSION   = "1.19"
+$VERSION   = "1.20"
 $MODE      = "Personal GUI"
 
 # ------ theme state ------------------------------------------------------------
@@ -1608,6 +1608,8 @@ function Test-Winget {
 # ------ wire: report ----------------------------------------------------------
 
 (& $ctl "btnGenReport").Add_Click({
+    if (Test-ReadBusy) { return }
+    (& $ctl "reportOut").Text = "Checking this PC and building the report. This can take up to a minute...`r`n"
     Invoke-AsyncRead -FunctionName 'New-ReportFile' -Label 'HTML report' -Button (& $ctl "btnGenReport") -Arguments @(
         '', (& $ctl "txtNotes").Text, $script:DIAG, @($script:CLEANUP_STATS), "$(Get-ItmtDesktop)", $VERSION
     ) -OnResult {
@@ -1636,6 +1638,8 @@ function Test-Winget {
     } -OnFail { param($e); (& $ctl "reportOut").AppendText("Collect failed: $e`r`n") }
 })
 (& $ctl "btnCopySummary").Add_Click({
+    if (Test-ReadBusy) { return }
+    (& $ctl "reportOut").Text = "Checking this PC and writing the summary. This can take up to a minute...`r`n"
     Invoke-AsyncRead -FunctionName 'New-ReportSummary' -Label 'summary' -Button (& $ctl "btnCopySummary") -Arguments @(
         '', (& $ctl "txtNotes").Text, $script:DIAG, @($script:CLEANUP_STATS), $VERSION
     ) -OnResult {
@@ -1644,7 +1648,7 @@ function Test-Winget {
         try { [System.Windows.Clipboard]::SetText($summary) } catch { Set-Clipboard -Value $summary }
         (& $ctl "reportOut").Text = "Copied to clipboard:`r`n`r`n$summary"
         Set-Status "Summary copied to clipboard"
-    }
+    } -OnFail { param($e); (& $ctl "reportOut").Text = "Summary failed: $e" }
 })
 (& $ctl "btnBaseline").Add_Click({
     Invoke-AsyncRead -FunctionName 'Get-Snapshot' -Label 'baseline' -Button (& $ctl "btnBaseline") -OnResult {

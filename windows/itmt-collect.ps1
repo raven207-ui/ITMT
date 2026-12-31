@@ -26,7 +26,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$VERSION = 'collector-1.5'
+$VERSION = 'collector-1.6'
 
 try {
     . (Join-Path $PSScriptRoot 'itmt-lib.ps1')
@@ -40,7 +40,7 @@ try {
 if (-not $OutDir) { $OutDir = Get-ItmtDesktop }
 
 try {
-    Write-Host "ITMT collector: gathering diagnostics (this takes ~15-30 s)..."
+    Write-Host "ITMT collector: gathering diagnostics (this takes ~30-60 s)..."
     $diag = Get-FullDiagnostics
 
     # One shared builder (itmt-ent-data.ps1, v5.10) - the exact zip the Enterprise
