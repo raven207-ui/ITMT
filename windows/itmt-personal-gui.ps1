@@ -30,7 +30,7 @@ foreach ($m in ($script:ReadModules + 'itmt-ui.ps1')) {
     . $mp
 }
 
-$VERSION   = "1.17"
+$VERSION   = "1.18"
 $MODE      = "Personal GUI"
 
 # ------ theme state ------------------------------------------------------------
@@ -179,6 +179,32 @@ function Write-ActionLog ($message) { }
     <Style x:Key="Ghost" TargetType="Button" BasedOn="{StaticResource Action}">
       <Setter Property="Background" Value="{StaticResource BtnGhost}"/>
     </Style>
+    <!-- Home page problem tile -->
+    <Style x:Key="Tile" TargetType="Button">
+      <Setter Property="Background" Value="{DynamicResource CardBg}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource CardBorder}"/>
+      <Setter Property="Width" Value="176"/>
+      <Setter Property="Height" Value="78"/>
+      <Setter Property="Margin" Value="0,0,10,10"/>
+      <Setter Property="ToolTipService.InitialShowDelay" Value="400"/>
+      <Setter Property="ToolTipService.ShowDuration" Value="20000"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="1" CornerRadius="10" Padding="13,8,8,8">
+              <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.6"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <!-- themed tooltip: dark/light card following Apply-Theme via DynamicResource tokens.
          Implicit style, so grid full-text tooltips pick it up too. (Ported from Enterprise v4.13.) -->
     <Style TargetType="ToolTip">
@@ -278,7 +304,7 @@ function Write-ActionLog ($message) { }
           <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
           <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="0,8,0,0">
-              <Button x:Name="navDashboard" Style="{StaticResource Nav}" Content="Dashboard" Tag="&#xE80F;" ToolTip="At-a-glance stat cards: host, OS, CPU, RAM, disk C:, battery health, uptime, admin rights."/>
+              <Button x:Name="navDashboard" Style="{StaticResource Nav}" Content="Home" Tag="&#xE80F;" ToolTip="Pick a problem and let ITMT check it, or see this PC at a glance."/>
               <TextBlock Style="{StaticResource NavSection}" Text="DIAGNOSTICS"/>
               <Button x:Name="navNetwork"   Style="{StaticResource Nav}" Content="Network" Tag="&#xE701;" ToolTip="Ping, traceroute, DNS, pathping, port test, ARP, routes, adapters, WiFi passwords, public IP, speed test."/>
               <Button x:Name="navHealth"    Style="{StaticResource Nav}" Content="System Health" Tag="&#xE95E;" ToolTip="Battery, hardware, GPU, disk SMART, problem devices, crashes, processes, software, power plan, env vars."/>
@@ -313,7 +339,7 @@ function Write-ActionLog ($message) { }
         <!-- Top bar -->
         <Border Grid.Row="0" Padding="24,16,24,8">
           <DockPanel>
-            <TextBlock x:Name="pageTitle" Text="Dashboard" DockPanel.Dock="Left" VerticalAlignment="Center"
+            <TextBlock x:Name="pageTitle" Text="Home" DockPanel.Dock="Left" VerticalAlignment="Center"
                        FontSize="18" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}"/>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
               <Button x:Name="btnTopStop"    Style="{StaticResource Danger}" Content="Stop Task" Margin="0,0,8,0" Visibility="Collapsed" ToolTip="Stop the running background task."/>
@@ -329,6 +355,19 @@ function Write-ActionLog ($message) { }
         <Grid x:Name="pgDashboard">
           <ScrollViewer VerticalScrollBarVisibility="Auto">
             <StackPanel>
+              <!-- Tiles and results are filled by Initialize-Home / Show-HomeResult (itmt-ui.ps1) -->
+              <TextBlock Text="What's the problem?" FontSize="18" FontWeight="SemiBold"
+                         Foreground="{DynamicResource TextPrimary}" Margin="4,0,0,2"/>
+              <TextBlock Text="Pick the closest one. ITMT checks this PC and tells you what it found."
+                         FontSize="12.5" Foreground="{DynamicResource TextMuted}" Margin="4,0,0,10"/>
+              <WrapPanel x:Name="homeTiles"/>
+              <TextBlock x:Name="homeHeadline" FontSize="16" FontWeight="SemiBold" Text="Not checked yet"
+                         Foreground="{DynamicResource TextPrimary}" Margin="4,8,0,2"/>
+              <TextBlock x:Name="homeHint" FontSize="12.5" TextWrapping="Wrap" Text="Checking only reads information. Nothing is changed."
+                         Foreground="{DynamicResource TextMuted}" Margin="4,0,0,8"/>
+              <StackPanel x:Name="homeResults"/>
+              <TextBlock Text="This PC" FontSize="15" FontWeight="SemiBold"
+                         Foreground="{DynamicResource TextPrimary}" Margin="4,16,0,6"/>
               <DockPanel Margin="4,0,4,8" LastChildFill="False">
                 <CheckBox x:Name="chkDashAuto" IsChecked="True" DockPanel.Dock="Left" VerticalAlignment="Center"
                           Foreground="{DynamicResource TextMuted}" FontSize="12"
@@ -826,11 +865,43 @@ $script:navMap = @{
     Optimize=(& $ctl "navOptimize"); Report=(& $ctl "navReport"); Triage=(& $ctl "navTriage")
 }
 $script:titleMap = @{
-    Dashboard='Dashboard'; Network='Network'; Health='System Health'; Services='Services'
+    Dashboard='Home'; Network='Network'; Health='System Health'; Services='Services'
     Apps='Apps'; Printers='Printers'; Logs='Logs and Events'; Repair='System Repair'
     Cleanup='Disk Cleanup'; Optimize='Optimize'; Report='Report'; Triage='Triage'
 }
 $script:currentPage = 'Dashboard'
+
+# ------ home page --------------------------------------------------------------
+# Tiles (Key = a Get-ProblemCheck topic), and what a finding's button does: open a page
+# and press a button that is already there. Used by Initialize-Home (itmt-ui.ps1).
+$script:HOME_TOPICS = @(
+    @{ Key='Slow'; Title='PC is slow'; Sub='Apps, memory, disk'; Glyph=0xEC4A; Tip='Checks memory, processor, disk space, startup apps and waiting restarts.' }
+    @{ Key='Internet'; Title='No internet'; Sub='Wi-Fi, router, websites'; Glyph=0xE774; Tip='Checks the network adapter, router, internet and website names.' }
+    @{ Key='Crash'; Title='It crashes'; Sub='Freezes, blue screens'; Glyph=0xE7BA; Tip='Looks for blue screens, sudden shutdowns, crashing apps and faulty devices.' }
+    @{ Key='Print'; Title='Can''t print'; Sub='Printer, stuck jobs'; Glyph=0xE749; Tip='Checks the printing service, printers and stuck documents.' }
+    @{ Key='Disk'; Title='Disk is full'; Sub='Free up space'; Glyph=0xEDA2; Tip='Checks free space, temporary files and the condition of the disk.' }
+    @{ Key='All'; Title='Not sure'; Sub='Check everything'; Glyph=0xE9D9; Tip='Runs all the general checks. Takes up to a minute.' }
+)
+$script:HOME_ACTIONS = @{
+    CleanDisk       = @{ Page='Cleanup';  Button='btnCalcSizes' }
+    Processes       = @{ Page='Health';   Button='btnTopProc' }
+    DiskHealth      = @{ Page='Health';   Button='btnDiskHealth' }
+    Devices         = @{ Page='Health';   Button='btnProblemDev' }
+    NetAdapters     = @{ Page='Network';  Button='btnAdapters' }
+    FlushDns        = @{ Page='Network';  Button='btnFlush' }
+    NetConfig       = @{ Page='Triage';   Button='btnNetConfig' }
+    CrashDetail     = @{ Page='Triage';   Button='btnCrashDetail' }
+    RecurringErrors = @{ Page='Triage';   Button='btnErrorRollup' }
+    FullTriage      = @{ Page='Triage';   Button='btnFullTriage' }
+    Spooler         = @{ Page='Printers'; Button='btnRestartSpool' }
+    ClearJobs       = @{ Page='Printers'; Button='btnClearJobs' }
+    Queue           = @{ Page='Printers'; Button='btnPrintQueue' }
+    Printers        = @{ Page='Printers'; Button='btnPrintersLoad' }
+    Restart         = @{ Page='Repair';   Button='btnRestartTimer'; Text='Restart in 1 hour' }
+    Startup         = @{ Page='Optimize'; Button='btnStartupLoad' }
+    Antivirus       = @{ Page='Health';   Button='btnDefender' }
+    Updates         = @{ Page='Health';   Button='btnHotfix' }
+}
 
 function Show-Page ($name) {
     $script:currentPage = $name
@@ -1628,6 +1699,7 @@ $win.Dispatcher.add_UnhandledException({
     $e.Handled = $true
 })
 
+Initialize-Home
 Show-Page "Dashboard"
 
 # Theme: load saved preference (default Dark), apply, and wire the toggle.

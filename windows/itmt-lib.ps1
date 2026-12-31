@@ -104,6 +104,148 @@ function Get-LevelColor ([string]$level) {
     switch ($level) { 'crit' {$script:T.BarCrit} 'warn' {$script:T.BarWarn} default {$script:T.BarOk} }
 }
 
+# ------ Home page checks: facts in, plain-language findings out (pure) ------------
+# Get-ProblemCheck (itmt-data.ps1) gathers the facts; everything the user reads on the
+# Home page is decided here, so it is unit-tested without a real machine's state.
+# A fact that was not gathered is simply absent. One that could not be read is listed in
+# $F.Failed and shown as "could not check" - never as "fine".
+# Action is a key into the GUI's $script:HOME_ACTIONS (page + existing button).
+
+function New-Finding ([string]$Level, [string]$Title, [string]$Meaning = '', [string]$Action = '', [string]$ActionText = '') {
+    [PSCustomObject]@{ Level = $Level; Title = $Title; Meaning = $Meaning; Action = $Action; ActionText = $ActionText }
+}
+
+# '1 device' / '3 devices' - never 'device(s)'.
+function Format-Count ([int]$n, [string]$One, [string]$Many) { if ($n -eq 1) { "1 $One" } else { "$n $Many" } }
+
+function Get-HealthFindings ([hashtable]$F) {
+    $r = @()
+    if ($F.ContainsKey('DiskC')) {
+        # Free GB, not used-%: "is there room to work" (same thresholds as Get-SlownessCore).
+        $g = $F.DiskC.FreeGB
+        if     ($g -lt 10) { $r += New-Finding 'crit' "Drive C: is almost full - $g GB left" 'Windows needs free space to run and update. A full drive makes everything slow.' 'CleanDisk' 'See what can be cleaned' }
+        elseif ($g -lt 25) { $r += New-Finding 'warn' "Drive C: is getting full - $g GB left" 'Clean up soon, before Windows runs short of space.' 'CleanDisk' 'See what can be cleaned' }
+        else               { $r += New-Finding 'ok' "disk space ($g GB free)" }
+    }
+    if ($F.ContainsKey('CleanableMB')) {
+        if ($F.CleanableMB -gt 1024) { $r += New-Finding 'warn' "About $([math]::Round($F.CleanableMB / 1024, 1)) GB of temporary files can be removed" 'These are leftovers from Windows and apps. You choose what to clean.' 'CleanDisk' 'See what can be cleaned' }
+        else { $r += New-Finding 'ok' 'temporary files' }
+    }
+    if ($F.ContainsKey('Ram')) {
+        $lvl = Get-MetricLevel $F.Ram.Pct 'ram'
+        $mem = if ($F.Ram.AppMB -ge 1024) { "$([math]::Round($F.Ram.AppMB / 1024, 1)) GB" } else { "$($F.Ram.AppMB) MB" }
+        $top = if ($F.Ram.App) { " $($F.Ram.App) uses the most ($mem)." } else { '' }
+        if     ($lvl -eq 'crit') { $r += New-Finding 'crit' "Memory is full - $($F.Ram.Pct)% in use" "Close apps and browser tabs you do not need.$top" 'Processes' 'See what is using it' }
+        elseif ($lvl -eq 'warn') { $r += New-Finding 'warn' "Memory is fairly full - $($F.Ram.Pct)% in use" "Fine for now, but opening more apps may slow the PC down.$top" 'Processes' 'See what is using it' }
+        else                     { $r += New-Finding 'ok' "memory ($($F.Ram.Pct)% in use)" }
+    }
+    if ($F.ContainsKey('Cpu')) {
+        if ($F.Cpu.Pct -ge 40) { $r += New-Finding 'warn' "$($F.Cpu.App) is keeping the processor busy - $($F.Cpu.Pct)%" 'If you are not using it right now, close it and see if the PC gets faster.' 'Processes' 'See running apps' }
+        else { $r += New-Finding 'ok' 'processor load' }
+    }
+    if ($F.ContainsKey('Reboot') -and $F.Reboot) {
+        $r += New-Finding 'warn' 'A restart is waiting' 'Windows or an app needs a restart to finish a change. This alone fixes many problems.' 'Restart' 'Restart'
+    } elseif ($F.ContainsKey('UptimeDays') -and $F.UptimeDays -gt 14) {
+        $r += New-Finding 'warn' "This PC has not been restarted for $($F.UptimeDays) days" 'Choose Restart, not Shut down: with Fast Startup, shutting down does not fully restart Windows.' 'Restart' 'Restart'
+    } elseif ($F.ContainsKey('Reboot') -or $F.ContainsKey('UptimeDays')) { $r += New-Finding 'ok' 'no restart needed' }
+    if ($F.ContainsKey('Startup')) {
+        if ($F.Startup -gt 15) { $r += New-Finding 'warn' "$($F.Startup) apps start together with Windows" 'Many startup apps make the PC slow after you turn it on.' 'Startup' 'Choose startup apps' }
+        else { $r += New-Finding 'ok' "startup apps ($($F.Startup))" }
+    }
+    if ($F.ContainsKey('DiskBad')) {
+        if (@($F.DiskBad).Count) { $r += New-Finding 'crit' "A disk reports a problem: $(@($F.DiskBad) -join ', ')" 'Back up your important files now, before doing anything else. The disk may be failing.' 'DiskHealth' 'See disk details' }
+        else { $r += New-Finding 'ok' 'disk condition' }
+    }
+    if ($F.ContainsKey('Antivirus')) {
+        $a = $F.Antivirus
+        if     ($a.ThirdParty)                        { $r += New-Finding 'ok' "antivirus ($($a.ThirdParty) is installed)" }
+        elseif (-not $a.Enabled -or -not $a.Realtime) { $r += New-Finding 'crit' 'Antivirus protection is off' 'This PC is not being protected right now. Turn it on in Windows Security.' 'Antivirus' 'See antivirus status' }
+        elseif ((Get-MetricLevel $a.SigAgeDays 'sigAge') -ne 'ok') { $r += New-Finding 'warn' "Antivirus definitions are $($a.SigAgeDays) days old" 'New threats may be missed. Connect to the internet and run Windows Update.' 'Antivirus' 'See antivirus status' }
+        else { $r += New-Finding 'ok' 'antivirus' }
+    }
+    if ($F.ContainsKey('UpdateDays')) {
+        if ($F.UpdateDays -gt 60) { $r += New-Finding 'warn' "No Windows update installed for $($F.UpdateDays) days" 'Updates fix security problems. Open Windows Update in Settings and check for new ones.' 'Updates' 'See installed updates' }
+        else { $r += New-Finding 'ok' 'Windows updates' }
+    }
+    if ($F.ContainsKey('Net')) {
+        $n = $F.Net
+        if (-not $n.Adapter) { $r += New-Finding 'crit' 'Not connected to any network' 'Check that the cable is plugged in, or that Wi-Fi is on and airplane mode is off.' 'NetAdapters' 'See network adapters' }
+        elseif (-not $n.Internet) {
+            if     (-not $n.Gateway)   { $r += New-Finding 'crit' 'Connected, but the network gives no way out' 'Turn Wi-Fi off and on, or unplug the cable and plug it back in. If that does not help, restart the router.' 'NetConfig' 'See network settings' }
+            elseif (-not $n.GatewayOk) { $r += New-Finding 'crit' 'The router does not answer' 'Restart the router, wait two minutes and check again. If other devices work, the problem is on this PC.' 'NetConfig' 'See network settings' }
+            else                       { $r += New-Finding 'crit' 'The router works, but there is no internet' 'The problem is probably with the internet provider. Check if other devices are offline too.' 'NetConfig' 'See network settings' }
+        }
+        elseif (-not $n.Dns) { $r += New-Finding 'crit' 'Website names cannot be found (DNS)' 'The internet works, but names like microsoft.com are not turned into addresses. Clearing the saved list often helps.' 'FlushDns' 'Clear saved addresses' }
+        else { $r += New-Finding 'ok' 'internet connection' }
+    }
+    if ($F.ContainsKey('Bsod')) {
+        if ($F.Bsod -gt 0) { $r += New-Finding $(if ($F.Bsod -ge 3) { 'crit' } else { 'warn' }) "Windows crashed $(Format-Count $F.Bsod 'time' 'times') in the last 30 days (blue screen)" 'Often a driver or faulty hardware. The details name the error code to search for.' 'CrashDetail' 'See crash details' }
+        # Every blue screen also logs an unexpected shutdown - only the surplus is news.
+        $off = $F.PowerLoss - $F.Bsod
+        if ($off -gt 0) { $r += New-Finding 'warn' "The PC turned off unexpectedly $(Format-Count $off 'time' 'times') in the last 30 days" 'Power loss, overheating, or someone holding the power button.' 'CrashDetail' 'See crash details' }
+        if ($F.Bsod -le 0 -and $off -le 0) { $r += New-Finding 'ok' 'no Windows crashes' }
+    }
+    if ($F.ContainsKey('AppCrash')) {
+        if ($F.AppCrash.Times -ge 3) { $r += New-Finding 'warn' "$($F.AppCrash.Name) crashed $($F.AppCrash.Times) times in the last 7 days" 'Update or reinstall this app first.' 'RecurringErrors' 'See repeated errors' }
+        else { $r += New-Finding 'ok' 'no repeated app crashes' }
+    }
+    if ($F.ContainsKey('BadDevices')) {
+        $d = @($F.BadDevices)
+        if ($d.Count) { $r += New-Finding 'warn' "$(Format-Count $d.Count 'device is' 'devices are') not working properly" "$((@($d | Select-Object -First 3) -join ', '))$(if ($d.Count -gt 3) { ' and more' }). Usually a missing driver: run Windows Update, or get the driver from the PC maker's website." 'Devices' 'See devices' }
+        else { $r += New-Finding 'ok' 'devices and drivers' }
+    }
+    if ($F.ContainsKey('Print')) {
+        $q = $F.Print; $bad = $false
+        if ($q.Spooler -ne 'Running') {
+            $bad = $true
+            $r += New-Finding $(if ($F.Topic -eq 'Print') { 'crit' } else { 'warn' }) 'The Windows printing service is not running' 'Nothing can print until it runs again.' 'Spooler' 'Restart printing service'
+        } else {
+            if (@($q.Offline).Count) { $bad = $true; $r += New-Finding 'warn' "Printer not ready: $(@($q.Offline) -join ', ')" 'Check that it is on, has paper, shows no error and is on the same network.' 'Printers' 'See printers' }
+            if ($q.Stuck -gt 0)      { $bad = $true; $r += New-Finding 'warn' "$(Format-Count $q.Stuck 'print job is' 'print jobs are') stuck" 'One stuck document blocks everything behind it. Clear the queue and print again.' 'ClearJobs' 'Clear stuck jobs' }
+            elseif ($q.Jobs -gt 0 -and $F.Topic -eq 'Print') { $bad = $true; $r += New-Finding 'warn' "$(Format-Count $q.Jobs 'document is' 'documents are') waiting to print" 'If nothing comes out of the printer, clear the queue and print again.' 'Queue' 'See the queue' }
+            if ($q.Printers -eq 0 -and $F.Topic -eq 'Print') { $bad = $true; $r += New-Finding 'warn' 'No printer is installed' 'Add it in Windows Settings, under Printers and scanners.' 'Printers' 'See printers' }
+        }
+        if (-not $bad) { $r += New-Finding 'ok' $(if ($q.Printers -eq 0) { 'printing service (no printer installed)' } else { 'printing' }) }
+    }
+    if ($F.ContainsKey('SignIn')) {
+        $s = $F.SignIn
+        if (-not $s.DomainJoined -and -not $s.CloudJoined) { $r += New-Finding 'warn' 'This device is not joined to the organisation' 'Work sign-in and company resources usually need a joined device.' 'Enroll' 'See enrollment' }
+        if ($s.DomainJoined) {
+            if     ($s.Trust -eq 'broken')  { $r += New-Finding 'crit' 'The device lost its trust with the company domain' 'Sign-in with a work account can fail. An administrator must repair the trust or rejoin the device.' 'Trust' 'See domain trust' }
+            elseif ($s.Trust -eq 'unknown') { $r += New-Finding 'warn' 'The company network cannot be reached' 'Connect to the office network or VPN, then check again.' 'Trust' 'See domain trust' }
+            else                            { $r += New-Finding 'ok' 'domain trust' }
+            if (-not $s.TimeService) { $r += New-Finding 'warn' 'Clock synchronisation is not running' 'A wrong clock breaks sign-in. Check the time, then the Windows Time service.' 'TimeSync' 'See time status' }
+        }
+        if ($s.CloudJoined) {
+            if ($s.DeviceAuthFailed) { $r += New-Finding 'crit' 'The organisation no longer accepts this device' 'It may be disabled or deleted in Entra ID. An administrator must re-enable or re-enroll it.' 'Enroll' 'See enrollment' }
+            else { $r += New-Finding 'ok' 'cloud join (Entra ID)' }
+        }
+    }
+    foreach ($x in @($F.Failed)) { if ($x) { $r += New-Finding 'mut' "$x" } }
+    # Worst first; Sort-Object is not stable in 5.1, so filter per level to keep the order above.
+    foreach ($lv in 'crit','warn','mut','ok') { $r | Where-Object { $_.Level -eq $lv } }
+}
+
+function Get-HealthHeadline ($Findings) {
+    $n = @($Findings | Where-Object { $_.Level -eq 'crit' -or $_.Level -eq 'warn' }).Count
+    if ($n -eq 1) { '1 thing needs attention' } elseif ($n) { "$n things need attention" }
+    elseif (@($Findings | Where-Object { $_.Level -eq 'mut' }).Count) { 'No problems found, but not everything could be checked' }
+    else { 'No problems found' }
+}
+
+# Shown when a check finds nothing: the user still has a problem, so say what to try next.
+function Get-HealthNextStep ([string]$Topic) {
+    switch ($Topic) {
+        'Slow'     { New-Finding 'mut' 'Still slow?'             'Look at the running apps while it is slow. The busiest one is at the top.' 'Processes' 'See running apps' }
+        'Internet' { New-Finding 'mut' 'One website or app still fails?' 'Try it on your phone. If it fails there too, the website is down. If not, check for a proxy.' 'NetConfig' 'See network settings' }
+        'Crash'    { New-Finding 'mut' 'Still crashing?'         'Look for an error that repeats around the time of the crash.' 'RecurringErrors' 'See repeated errors' }
+        'Print'    { New-Finding 'mut' 'Still not printing?'     'Check that the right printer is set as default, then print a test page.' 'Printers' 'See printers' }
+        'Disk'     { New-Finding 'mut' 'Need more space anyway?' 'Temporary files are the safest thing to remove.' 'CleanDisk' 'See what can be cleaned' }
+        'SignIn'   { New-Finding 'mut' 'Still cannot sign in?'   'Check the password and Caps Lock, and whether the account is locked.' 'Enroll' 'See enrollment' }
+        default    { New-Finding 'mut' 'Something still wrong?'  'Pick the closest problem above, or run the detailed checks for a technician.' 'FullTriage' 'Run detailed checks' }
+    }
+}
+
 # Validate a user-supplied network target (ping/traceroute/DNS). Allows only the
 # characters a hostname, FQDN or IPv4/IPv6 literal can contain - no quotes, spaces
 # or shell metacharacters - so the value can never break out of the command string.

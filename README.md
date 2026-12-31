@@ -10,9 +10,9 @@ Built for managed fleets: **zero external dependencies** (WPF ships with .NET on
 |---|---|
 | **Stack** | PowerShell 5.1 + WPF (XAML), no third-party packages |
 | **Editions** | Enterprise (curated, Intune-safe) · Personal (full home-user set) |
-| **Current** | Enterprise GUI v5.14 · Personal GUI v1.17 |
-| **Tests** | 157 assertions + static checks + CI that starts both real GUIs and clicks through them, on Windows PowerShell 5.1 |
-| **Scale** | ~8,300 lines across 24 scripts |
+| **Current** | Enterprise GUI v5.15 · Personal GUI v1.18 |
+| **Tests** | 178 assertions + static checks + CI that starts both real GUIs and clicks through them, on Windows PowerShell 5.1 |
+| **Scale** | ~8,900 lines across 24 scripts |
 
 ![ITMT Dashboard — tiles for hostname, OS, CPU, RAM, disk, uptime and admin state, auto-refreshing](docs/screenshots/dashboard.png)
 
@@ -68,8 +68,9 @@ The **Personal** GUI runs as a standard user and has a **Run as Admin** button i
 elevation-only actions (SFC, DISM, Winsock/TCP-IP reset, Windows Update cache clear, logon history,
 the powercfg battery-report fallback).
 
-**Not sure where to start?** The Dashboard has step-by-step guides for the common complaints (slow PC,
-sign-in or network-drive trouble, crashes). Each step names the exact page and button.
+**Not sure where to start?** On the Home page, pick the problem: *PC is slow*, *No internet*, *It crashes*,
+*Can't print*, *Disk is full* or *Not sure* (Enterprise also has *Can't sign in*). ITMT runs the matching
+read-only checks, says what it found in plain words, and gives each problem a button for the next step.
 
 Run the test suite with `.\tests\run-tests.ps1` and the static checks (parse, ASCII-only, duplicate
 functions) with `.\tests\check-static.ps1` — no framework required. CI runs both on every pull request, then
@@ -103,7 +104,7 @@ What the codebase is actually trying to prove:
 - **Tested without a Windows machine.** Every pull request starts both packaged GUIs on Windows PowerShell 5.1
   in CI, clicks through the read-only buttons, and uploads page screenshots and a sample report.
 - **A pure renderer.** `itmt-lib.ps1` takes one hashtable and produces HTML — no live queries, no
-  GUI code — which is what makes the 157-assertion test suite possible without a framework or a
+  GUI code — which is what makes the 178-assertion test suite possible without a framework or a
   desktop session.
 - **Live Monitor.** Rolling 60-second sparklines for CPU, RAM, disk queue and network, drawn as
   plain WPF `Polyline` — no charting library. One long-lived sampler runspace, active only while
@@ -113,7 +114,7 @@ What the codebase is actually trying to prove:
 
 ### Both editions
 
-- **Dashboard** — host, model, OS, CPU, RAM, disk C:, uptime, admin state, and battery when there is
+- **Home** — problem tiles with plain-language results. Below them: host, model, OS, CPU, RAM, disk C:, uptime, admin state, and battery when there is
   one; auto-refreshes in the background. Step-by-step guides for common complaints.
 - **Network** — ping, traceroute, pathping, DNS lookup, port test, share test, adapters, ARP, routes,
   mapped drives, Wi-Fi report, flush DNS.
@@ -193,8 +194,8 @@ The full signing chain is documented and verified end-to-end in [DEPLOYMENT.md](
 
 Package with `build/package.ps1 -Edition Enterprise`, sign, and deliver as a Win32 app or platform
 script. ITMT sends no telemetry and downloads nothing itself. Network traffic happens only when a
-technician runs a network check (the connectivity ladder queries `microsoft.com` and connects to
-`1.1.1.1:443`) or a repair that needs it (`DISM /RestoreHealth` may pull its payload from Windows Update).
+technician runs a network check (the connectivity ladder and the Home page's internet check look up
+`microsoft.com` names and may connect to `1.1.1.1:443`) or a repair that needs it (`DISM /RestoreHealth` may pull its payload from Windows Update).
 
 ## Repo layout
 
@@ -202,7 +203,7 @@ technician runs a network check (the connectivity ladder queries `microsoft.com`
 windows/     both GUIs, the shared renderer + triage libs, the headless collector and tray
 tools/       signing, packaging preview, remote collect, scheduled collect, desktop button
 build/       per-edition self-contained zip builder
-tests/       dependency-free unit tests (157 assertions), static checks, Windows + GUI smoke tests
+tests/       dependency-free unit tests (178 assertions), static checks, Windows + GUI smoke tests
 ```
 
 Both GUIs are split into dot-sourced modules that must ship together (the packaging and signing

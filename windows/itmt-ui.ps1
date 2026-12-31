@@ -3,7 +3,7 @@
 # Every function runs after the window exists and expects from the GUI:
 #   $win, $ctl (control lookup), $script:T / ThemeName / ThemeFile / ThemeBrushKeys /
 #   BrushConv, $script:ModuleDir, $script:ReadModules, $script:CLEANUP_STATS,
-#   $script:currentPage and a Write-ActionLog function.
+#   $script:currentPage, $script:HOME_TOPICS / HOME_ACTIONS and a Write-ActionLog function.
 # No data reads live here (itmt-data.ps1 + the edition data module own those).
 
 # ------ async state --------------------------------------------------------------
@@ -17,6 +17,8 @@ $script:readLabel = ""; $script:readButton = $null; $script:readChanges = $false
 # Dashboard poll
 $script:dashPollPs = $null; $script:dashPollRs = $null; $script:dashPollHandle = $null; $script:dashPollOut = $null
 $script:dashTimer = $null; $script:dashNext = [datetime]::MinValue; $script:dashLoud = $false; $script:dashSnap = $null
+# Home page: tile buttons by topic, and the last check
+$script:homeTiles = @{}; $script:homeTopic = ''; $script:homeFindings = $null
 
 # ------ theme + status -----------------------------------------------------------
 
@@ -35,6 +37,7 @@ function Apply-Theme ($name) {
     if ((& $ctl "btnTheme")) { (& $ctl "btnTheme").Content = if ($name -eq 'Dark') { 'Light' } else { 'Dark' } }
     # re-render code-built content so cards/pills pick up the new palette
     if ($script:dashSnap) { Update-DashboardTiles $script:dashSnap }
+    if ($script:homeFindings) { Show-HomeResult }
 }
 
 function Set-Status ($text) { (& $ctl "statusText").Text = $text }
@@ -100,6 +103,110 @@ function Apply-LogFilter {
     (& $ctl "logCount").Text = "$(@($grid.ItemsSource).Count) / $(@($script:logData).Count) shown"
 }
 
+# ------ home: "What's the problem?" ------------------------------------------------
+# Problem tiles -> one background check -> findings in plain words, each with a button.
+# The buttons never fix anything themselves: they open the page and press the button that
+# already exists there, so every confirmation dialog and log entry stays in one place.
+
+function New-HomeText ($text, $size, $brushKey, $weight = 'Normal') {
+    $tb = New-Object System.Windows.Controls.TextBlock
+    $tb.Text = "$text"; $tb.FontSize = $size; $tb.FontWeight = $weight; $tb.FontFamily = 'Segoe UI'; $tb.TextWrapping = 'Wrap'
+    # Resource reference, not a colour: follows a theme switch by itself.
+    $tb.SetResourceReference([System.Windows.Controls.TextBlock]::ForegroundProperty, $brushKey)
+    $tb
+}
+
+function Initialize-Home {
+    foreach ($t in $script:HOME_TOPICS) {
+        $b = New-Object System.Windows.Controls.Button
+        $b.Style = $win.Resources['Tile']; $b.Tag = $t.Key; $b.ToolTip = $t.Tip
+        [System.Windows.Automation.AutomationProperties]::SetName($b, $t.Title)
+        $row = New-Object System.Windows.Controls.StackPanel; $row.Orientation = 'Horizontal'
+        $ic = New-HomeText ([string][char]$t.Glyph) 20 'TextPrimary'
+        $ic.FontFamily = 'Segoe MDL2 Assets'; $ic.Width = 32; $ic.VerticalAlignment = 'Center'
+        $sp = New-Object System.Windows.Controls.StackPanel; $sp.Width = 114
+        $sp.Children.Add((New-HomeText $t.Title 14 'TextPrimary' 'SemiBold')) | Out-Null
+        $sp.Children.Add((New-HomeText $t.Sub 11.5 'TextMuted')) | Out-Null
+        $row.Children.Add($ic) | Out-Null; $row.Children.Add($sp) | Out-Null
+        $b.Content = $row
+        $b.Add_Click({ param($s, $e) Start-HomeCheck "$($s.Tag)" })
+        $script:homeTiles[$t.Key] = $b
+        (& $ctl "homeTiles").Children.Add($b) | Out-Null
+    }
+}
+
+function Start-HomeCheck ([string]$Topic) {
+    if (Test-ReadBusy) { return }
+    $t = @($script:HOME_TOPICS | Where-Object { $_.Key -eq $Topic })[0]
+    $what = if ($Topic -eq 'All') { 'everything' } else { "`"$($t.Title)`"" }
+    $script:homeTopic = $Topic; $script:homeFindings = $null
+    (& $ctl "homeResults").Children.Clear()
+    (& $ctl "homeHeadline").Text = "Checking $what ..."
+    (& $ctl "homeHint").Text = 'This can take up to a minute. Nothing on this PC is changed.'
+    Invoke-AsyncRead -FunctionName 'Get-ProblemCheck' -Arguments @($Topic) -Label "check $what" -Button $script:homeTiles[$Topic] -OnResult {
+        param($d)
+        $script:homeFindings = @($d)
+        Show-HomeResult
+        Write-ActionLog "Home check '$($script:homeTopic)': $(Get-HealthHeadline $script:homeFindings)"
+    } -OnFail {
+        param($e)
+        (& $ctl "homeHeadline").Text = 'The check could not finish'
+        (& $ctl "homeHint").Text = "Try again. Details: $e"
+    }
+}
+
+function New-FindingCard ($f) {
+    $card = New-Object System.Windows.Controls.Border
+    $card.Background = $script:T.CardBg; $card.BorderBrush = $script:T.CardBorder; $card.BorderThickness = 1
+    $card.CornerRadius = 10; $card.Padding = '16,12,8,12'; $card.Margin = '0,0,14,8'
+    $row = New-Object System.Windows.Controls.DockPanel
+    $glyph = switch ($f.Level) { 'crit' { 0xEA39 } 'warn' { 0xE7BA } default { 0xE946 } }
+    $ic = New-Object System.Windows.Controls.TextBlock
+    $ic.Text = [string][char]$glyph; $ic.FontFamily = 'Segoe MDL2 Assets'; $ic.FontSize = 18; $ic.Width = 34
+    $ic.VerticalAlignment = 'Center'; $ic.Foreground = (Get-PillColors $f.Level)[1]
+    [System.Windows.Controls.DockPanel]::SetDock($ic, 'Left'); $row.Children.Add($ic) | Out-Null
+    $act = if ($f.Action) { $script:HOME_ACTIONS[$f.Action] } else { $null }
+    if ($act) {   # an action this edition does not have (startup apps in Enterprise) gets no button
+        $b = New-Object System.Windows.Controls.Button
+        $b.Style = $win.Resources[$(if ($f.Level -eq 'mut') { 'Ghost' } else { 'Action' })]
+        $b.Content = $(if ($act.Text) { $act.Text } else { $f.ActionText }); $b.Tag = $f.Action
+        $b.Margin = '12,0,8,0'; $b.VerticalAlignment = 'Center'
+        $b.Add_Click({ param($s, $e) Invoke-HomeAction "$($s.Tag)" })
+        [System.Windows.Controls.DockPanel]::SetDock($b, 'Right'); $row.Children.Add($b) | Out-Null
+    }
+    $sp = New-Object System.Windows.Controls.StackPanel; $sp.VerticalAlignment = 'Center'
+    $sp.Children.Add((New-HomeText $f.Title 14 'TextPrimary' 'SemiBold')) | Out-Null
+    if ($f.Meaning) { $m = New-HomeText $f.Meaning 12.5 'TextMuted'; $m.Margin = '0,2,0,0'; $sp.Children.Add($m) | Out-Null }
+    $row.Children.Add($sp) | Out-Null
+    $card.Child = $row
+    $card
+}
+
+function Show-HomeResult {
+    $all  = @($script:homeFindings)
+    $todo = @($all | Where-Object { $_.Level -eq 'crit' -or $_.Level -eq 'warn' })
+    $ok   = @($all | Where-Object { $_.Level -eq 'ok' }  | ForEach-Object { $_.Title })
+    $skip = @($all | Where-Object { $_.Level -eq 'mut' } | ForEach-Object { $_.Title })
+    (& $ctl "homeHeadline").Text = Get-HealthHeadline $all
+    (& $ctl "homeHint").Text = if ($todo.Count) { 'Start at the top. ITMT asks before it restarts, deletes or stops anything.' } else { 'Nothing on this PC was changed.' }
+    $h = & $ctl "homeResults"; $h.Children.Clear()
+    foreach ($f in $todo) { $h.Children.Add((New-FindingCard $f)) | Out-Null }
+    if (-not $todo.Count) { $h.Children.Add((New-FindingCard (Get-HealthNextStep $script:homeTopic))) | Out-Null }
+    if ($ok.Count)   { $x = New-HomeText "Looks fine: $($ok -join ', ')." 12.5 'TextMuted'; $x.Margin = '4,4,14,0'; $h.Children.Add($x) | Out-Null }
+    if ($skip.Count) { $x = New-HomeText "Could not check: $($skip -join ', ')." 12.5 'TextMuted'; $x.Margin = '4,4,14,0'; $h.Children.Add($x) | Out-Null }
+}
+
+function Invoke-Click ($name) {
+    (& $ctl $name).RaiseEvent((New-Object System.Windows.RoutedEventArgs([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
+}
+function Invoke-HomeAction ([string]$Key) {
+    if (Test-ReadBusy) { return }
+    $a = $script:HOME_ACTIONS[$Key]
+    if (-not $a) { return }
+    Invoke-Click "nav$($a.Page)"
+    Invoke-Click $a.Button
+}
+
 # ------ dashboard ----------------------------------------------------------------
 
 # Stat card: muted uppercase label, large value, subtitle, threshold-coloured progress bar.
@@ -154,7 +261,7 @@ function Update-DashboardTiles ($snap) {
     $s = $snap.System; $disk = $snap.DiskC; $bat = $snap.Battery
     (& $ctl "dashCards").Children.Clear()
     Add-StatCard "Hostname"         $s.Hostname                       $s.Model  $null $null
-    Add-StatCard "Operating System" (($s.OS -split '\(')[0].Trim())   $s.BIOS   $null $null
+    Add-StatCard "Operating System" ((($s.OS -split '\(')[0] -replace '^Microsoft ','').Trim())   $s.BIOS   $null $null
     Add-StatCard "CPU"              $s.Cores  (($s.CPU -replace '\(R\)|\(TM\)','').Trim()) $null $null
     Add-StatCard "RAM Used"  "$($s.RamPct)%"  "$($s.RamUsed) / $($s.RamTotal) GB"  $s.RamPct (Get-MetricLevel $s.RamPct 'ram')
     if ($disk) {

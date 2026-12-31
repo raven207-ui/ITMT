@@ -35,7 +35,7 @@ tools/
 build/
   package.ps1                Per-edition self-contained zip builder (bundles every module the edition loads)
 tests/
-  run-tests.ps1              Dependency-free unit tests (157 assertions)
+  run-tests.ps1              Dependency-free unit tests (178 assertions)
   check-static.ps1           Parse + ASCII-only + no hard-coded Desktop + no function defined twice per edition + every -FunctionName exists in the runspace modules
   smoke-windows.ps1          Real-Windows smoke (CI): both XAMLs load + every $ctl name resolves, live reads, collector end-to-end, scheduled collect
   smoke-gui.ps1              Starts BOTH real GUIs from the built packages (CI); gui-driver.ps1 clicks through them and saves screenshots
@@ -154,6 +154,14 @@ one-at-a-time guard:
   (no charting library - zero-dep holds). Sampling runs **only while the page is
   visible**; entering starts it, leaving stops it, window close tears it down.
 
+### Home page checks (v5.15 / v1.18)
+Tile -> `Start-HomeCheck` -> `Get-ProblemCheck <topic>` (itmt-data, gathers facts off-thread) ->
+`Get-HealthFindings` (itmt-lib, pure: all wording and thresholds) -> `Show-HomeResult` (itmt-ui).
+- A fact that could not be read goes into `Failed` and shows as "could not check" - never as fine.
+- A finding's `Action` is a key into the entry script's `$script:HOME_ACTIONS` (page + existing button).
+  Home buttons only press buttons that already exist, so confirm gates and logging stay in one place.
+- The page key is still `Dashboard` in code; only the visible name is Home.
+
 ### One bundle builder
 `Export-HandoverBundle` lives in `itmt-ent-data.ps1` and runs in the background
 runspace; `itmt-collect.ps1` calls the same builder. The runspace has no UI or
@@ -175,7 +183,7 @@ Use `_enc` from `itmt-lib.ps1` for any user-visible strings in the report — ne
 
 Editions version independently. CHANGELOG entries are tagged: `[Personal GUI]` `[Enterprise GUI]`
 
-Current versions: Enterprise GUI v5.14 · Personal GUI v1.17 (tests: 157 assertions + static checks + Windows and GUI smoke in CI)
+Current versions: Enterprise GUI v5.15 · Personal GUI v1.18 (tests: 178 assertions + static checks + Windows and GUI smoke in CI)
 
 ## What NOT to do
 

@@ -67,7 +67,7 @@ function Get-SystemSummary {
     # per field instead of throwing and taking down the dashboard / report / collect.
     $cs   = try { Get-CimInstance Win32_ComputerSystem -ErrorAction Stop } catch { $null }
     $os   = try { Get-CimInstance Win32_OperatingSystem -ErrorAction Stop } catch { $null }
-    $cpu  = try { Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1 } catch { $null }
+    $cpu  = @(try { Get-CimInstance Win32_Processor -ErrorAction Stop } catch { })   # one entry per socket
     $bios = try { Get-CimInstance Win32_BIOS -ErrorAction Stop } catch { $null }
     if ($os) {
         $totalRam  = [math]::Round($os.TotalVisibleMemorySize / 1MB, 1)
@@ -87,8 +87,8 @@ function Get-SystemSummary {
         BIOS      = if ($bios) { "$($bios.Manufacturer) v$($bios.SMBIOSBIOSVersion)" } else { 'unavailable' }
         Serial    = if ($bios) { "$($bios.SerialNumber)".Trim() } else { 'unavailable' }
         Domain    = if ($cs)   { $cs.Domain } else { 'unavailable' }
-        CPU       = if ($cpu)  { $cpu.Name } else { 'unavailable' }
-        Cores     = if ($cpu)  { "$($cpu.NumberOfCores)C / $($cpu.NumberOfLogicalProcessors)T" } else { 'n/a' }
+        CPU       = if ($cpu)  { $cpu[0].Name } else { 'unavailable' }
+        Cores     = if ($cpu)  { "$(($cpu | Measure-Object NumberOfCores -Sum).Sum)C / $(($cpu | Measure-Object NumberOfLogicalProcessors -Sum).Sum)T" } else { 'n/a' }
         RamTotal  = $totalRam
         RamUsed   = $usedRam
         RamPct    = $ramPct
@@ -283,7 +283,7 @@ function Get-DiskHealth {
 function Get-ProblemDevices {
     Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue |
         Where-Object { $_.ConfigManagerErrorCode -and $_.ConfigManagerErrorCode -ne 0 } |
-        Select-Object Name, @{N='ErrorCode';E={$_.ConfigManagerErrorCode}}, @{N='DeviceID';E={$_.DeviceID}}
+        Select-Object @{N='Name';E={ if ($_.Name) { $_.Name } elseif ($_.Description) { $_.Description } else { 'Unknown device' } }}, @{N='ErrorCode';E={$_.ConfigManagerErrorCode}}, @{N='DeviceID';E={$_.DeviceID}}
 }
 
 function Get-DriverInventory {
@@ -606,6 +606,134 @@ function Get-SlownessCore ([int]$StartupEnabled, $ExtraRows = @()) {
         $r += [PSCustomObject]@{ Check='Top RAM app'; Result='INFO'; Detail="$($top.Name) ~$mb MB ($($top.Count) procs)" }
     }
     $r
+}
+
+# ------ Home page checks -----------------------------------------------------------
+# Gather only the facts the picked problem needs, then let Get-HealthFindings (itmt-lib)
+# turn them into findings. Read-only. A read that throws lands in Failed.
+
+# Events of one kind in the last N days. "None found" is a result; anything else throws.
+function Get-EventsSince ([hashtable]$Filter, [int]$Days) {
+    $Filter.StartTime = (Get-Date).AddDays(-$Days)
+    try { Get-WinEvent -FilterHashtable $Filter -MaxEvents 200 -ErrorAction Stop }
+    catch { if ("$($_.FullyQualifiedErrorId)" -notlike 'NoMatching*') { throw } }
+}
+
+function Get-NetFacts {
+    $n = @{ Adapter = $false; Internet = $false; Gateway = ''; GatewayOk = $false; Dns = $false }
+    $n.Adapter = @(Get-NetAdapter -ErrorAction Stop | Where-Object { "$($_.Status)" -eq 'Up' }).Count -gt 0
+    if (-not $n.Adapter) { return $n }
+    # Windows' own verdict first (no extra traffic). Some networks block the test it uses,
+    # so when it says "no internet" get a second opinion before alarming anyone.
+    $n.Internet = @(Get-NetConnectionProfile -ErrorAction SilentlyContinue |
+        Where-Object { "$($_.IPv4Connectivity)" -eq 'Internet' -or "$($_.IPv6Connectivity)" -eq 'Internet' }).Count -gt 0
+    if (-not $n.Internet) {
+        $tcp = New-Object System.Net.Sockets.TcpClient
+        try { $n.Internet = $tcp.ConnectAsync('1.1.1.1', 443).Wait(3000) } catch {} finally { $tcp.Close() }
+    }
+    if ($n.Internet) {
+        try { $n.Dns = @([System.Net.Dns]::GetHostAddresses('www.microsoft.com')).Count -gt 0 } catch {}
+    } else {
+        $n.Gateway = "$((Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Sort-Object RouteMetric | Select-Object -First 1).NextHop)"
+        if ($n.Gateway) { $n.GatewayOk = [bool](Test-Connection -ComputerName $n.Gateway -Count 2 -Quiet -ErrorAction SilentlyContinue) }
+    }
+    $n
+}
+
+function Get-PrintFacts {
+    $q = @{ Spooler = "$((Get-Service Spooler -ErrorAction Stop).Status)"; Printers = 0; Offline = @(); Jobs = 0; Stuck = 0 }
+    if ($q.Spooler -ne 'Running') { return $q }
+    $real = @(Get-Printers | Where-Object { $_ -and $_.Name -notmatch '^(Microsoft (Print to PDF|XPS)|Fax$|OneNote|Send To OneNote)' })
+    $q.Printers = $real.Count
+    $q.Offline  = @($real | Where-Object { "$($_.Status)" -match 'Offline|Error|PaperOut|PaperJam|DoorOpen|NoToner|NotAvailable' } | ForEach-Object { $_.Name })
+    $jobs = @(Get-PrintQueue | Where-Object { $_ })
+    $q.Jobs  = $jobs.Count
+    $q.Stuck = @($jobs | Where-Object { "$($_.Status)" -match 'Error|Blocked|PaperOut|Offline|UserIntervention' }).Count
+    $q
+}
+
+function Get-ProblemCheck ([string]$Topic) {
+    $plan = @{
+        Slow     = @('System','Cpu','Disk','Reboot','Startup','DiskHealth')
+        Internet = @('Net')
+        Crash    = @('Crashes','AppCrashes','Devices','DiskHealth','Reboot','Updates')
+        Print    = @('Print')
+        Disk     = @('Disk','Cleanable','DiskHealth')
+        SignIn   = @('Net','SignIn','Reboot')
+        All      = @('Disk','System','Cpu','Reboot','Startup','DiskHealth','Antivirus','Updates','Net','Crashes','AppCrashes','Devices','Print')
+    }
+    $names = @{ System='memory'; Cpu='processor load'; Disk='disk space'; Reboot='waiting restart'; Startup='startup apps'
+        DiskHealth='disk condition'; Antivirus='antivirus'; Updates='Windows updates'; Net='internet connection'; Crashes='Windows crashes'
+        AppCrashes='app crashes'; Devices='devices and drivers'; Print='printing'; Cleanable='temporary files'; SignIn='work sign-in' }
+    if (-not $plan.ContainsKey($Topic)) { throw "Unknown check: $Topic" }
+    $f = @{ Topic = $Topic; Failed = @() }
+    foreach ($step in $plan[$Topic]) {
+        try {
+            switch ($step) {
+                'System' {
+                    $s = Get-SystemSummary
+                    if (-not $s.LastBoot) { throw 'Win32_OperatingSystem did not answer' }
+                    $top = Get-Process | Group-Object ProcessName | ForEach-Object {
+                        [PSCustomObject]@{ Name = $_.Name; MB = [math]::Round(($_.Group | Measure-Object WorkingSet64 -Sum).Sum / 1MB) } } |
+                        Sort-Object MB -Descending | Select-Object -First 1
+                    $f.Ram = @{ Pct = $s.RamPct; App = $top.Name; AppMB = $top.MB }
+                    $f.UptimeDays = ((Get-Date) - $s.LastBoot).Days
+                }
+                'Cpu' {
+                    # PID 0 is "Idle"; $PID is ITMT itself, busy with this very check.
+                    $c = Get-TopProcessSample -Seconds 2 | Where-Object { $_.Id -ne 0 -and $_.Id -ne $PID } | Select-Object -First 1
+                    if (-not $c) { throw 'no process sample' }
+                    $f.Cpu = @{ App = $c.Name; Pct = [double]$c.'CPU %' }
+                }
+                'Disk' {
+                    $d = Get-DiskInfo | Where-Object Drive -eq 'C' | Select-Object -First 1
+                    if (-not $d) { throw 'drive C: not found' }
+                    $f.DiskC = @{ FreeGB = $d.'Free(GB)' }
+                }
+                'Cleanable'  { $f.CleanableMB = [double](Get-CleanupSizes | Measure-Object MB -Sum).Sum }
+                'Reboot'     { $f.Reboot = [bool](Get-PendingReboot).Pending }
+                'Startup'    { $f.Startup = @(Get-StartupItems | Where-Object { $_.Status -eq 'Enabled' }).Count }
+                'DiskHealth' {
+                    $dh = @(Get-DiskHealth | Where-Object { $_ })
+                    if (-not $dh.Count) { throw 'no disk reported' }
+                    $f.DiskBad = @($dh | Where-Object { "$($_.Health)" -and "$($_.Health)" -notin 'Healthy','OK','Unknown' } |
+                        ForEach-Object { "$(if ($_.Disk) { $_.Disk } else { $_.Model }) ($($_.Health))" })
+                }
+                'Antivirus' {
+                    $a = Get-DefenderStatus
+                    if (-not $a) { throw 'no antivirus status' }
+                    $f.Antivirus = if ($a.Kind -eq 'ThirdParty') { @{ ThirdParty = ($a.Products -join ', ') } }
+                                   else { @{ Enabled = $a.AntivirusEnabled; Realtime = $a.RealTimeProtection; SigAgeDays = $a.SigAgeDays } }
+                }
+                'Updates' {
+                    $h = Get-HotFix -ErrorAction Stop | Where-Object { $_.InstalledOn } | Sort-Object InstalledOn -Descending | Select-Object -First 1
+                    if (-not $h) { throw 'no dated update' }
+                    $f.UpdateDays = ((Get-Date) - $h.InstalledOn).Days
+                }
+                'Net'     { $f.Net = Get-NetFacts }
+                'Crashes' {
+                    $bug = @(Get-EventsSince @{ LogName='System'; ProviderName='Microsoft-Windows-WER-SystemErrorReporting'; Id=1001 } 30).Count
+                    $off = @(Get-EventsSince @{ LogName='System'; ProviderName='Microsoft-Windows-Kernel-Power'; Id=41 } 30).Count
+                    $f.Bsod = $bug; $f.PowerLoss = $off
+                }
+                'AppCrashes' {
+                    $g = Get-EventsSince @{ LogName='Application'; ProviderName='Application Error'; Id=1000 } 7 |
+                        Group-Object { "$($_.Properties[0].Value)" } | Sort-Object Count -Descending | Select-Object -First 1
+                    $f.AppCrash = @{ Name = "$($g.Name)"; Times = $(if ($g) { [int]$g.Count } else { 0 }) }
+                }
+                'Devices' {
+                    # 22 = disabled on purpose, 45 = not plugged in right now: neither is a fault.
+                    # Named devices first: the user can recognise those.
+                    $names = @(Get-ProblemDevices | Where-Object { $_ -and $_.ErrorCode -notin 22, 45 } | ForEach-Object { $_.Name })
+                    $f.BadDevices = @($names | Where-Object { $_ -ne 'Unknown device' }) + @($names | Where-Object { $_ -eq 'Unknown device' })
+                }
+                'Print'  { $f.Print = Get-PrintFacts }
+                # Enterprise only: Get-SignInFacts lives in itmt-ent-data.ps1.
+                'SignIn' { $f.SignIn = & (Get-Command Get-SignInFacts -ErrorAction Stop) }
+            }
+        } catch { $f.Failed += $names[$step] }
+    }
+    Get-HealthFindings $f
 }
 
 # ------ cleanup -------------------------------------------------------------------
