@@ -89,7 +89,7 @@ function Resolve-NetTarget {
 })
 (& $ctl "btnFlush").Add_Click({
     $o = & $ctl "netOut"
-    $o.AppendText("`r`n=== Flush DNS ===`r`n"); $o.AppendText((ipconfig /flushdns | Out-String)); $o.ScrollToEnd()
+    $o.AppendText("`r`n=== Clear DNS cache ===`r`n"); $o.AppendText((ipconfig /flushdns | Out-String)); $o.ScrollToEnd()
     Write-ActionLog "Flushed DNS cache"
 })
 (& $ctl "btnArp").Add_Click({
@@ -692,7 +692,7 @@ function Export-Report ($button) {
         $o.AppendText("  Update failures : $($d.Updates.Failures.Count)`r`n")
         $o.AppendText("  Problem devices : $($d.ProblemDevices.Count)`r`n")
         $o.AppendText("  Crash records   : $($d.Crashes.Count)`r`n`r`n")
-        $o.AppendText("Now click 'Generate HTML Report' for the full document, or 'Copy Summary' for a ticket paste.`r`n")
+        $o.AppendText("Now click 'Save report (HTML)' for the full document, or 'Copy summary' for a ticket paste.`r`n")
     }
 })
 
@@ -773,7 +773,7 @@ function Run-TriageRead ($fn, $label, $btn) {
 })
 
 (& $ctl "btnCompare").Add_Click({
-    if (-not $script:SNAP_A) { (& $ctl "reportOut").Text = "Capture a baseline first."; return }
+    if (-not $script:SNAP_A) { (& $ctl "reportOut").Text = "Click 'Remember state before fix' first, then compare after the fix."; return }
     Invoke-AsyncRead -FunctionName 'Get-Snapshot' -Label 'comparison' -Button (& $ctl "btnCompare") -OnResult {
         param($d); Show-Comparison $script:SNAP_A @($d)[0]; Set-Status "Comparison complete"
     }
