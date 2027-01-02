@@ -645,6 +645,7 @@ function Invoke-LongOp {
     Set-JobRunning $true
     $rs = [runspacefactory]::CreateRunspace(); $rs.Open()
     $ps = [powershell]::Create(); $ps.Runspace = $rs
+    $script:jobRobocopy = $Command -match '^robocopy\s'
     $ps.AddScript($Command) | Out-Null
     $inp = New-Object System.Management.Automation.PSDataCollection[psobject]; $inp.Complete()
     $script:jobOut = New-Object System.Management.Automation.PSDataCollection[psobject]
@@ -672,11 +673,16 @@ function Invoke-LongOp {
                 foreach ($e in $script:jobPs.Streams.Error) { Add-JobLine "ERROR: $($e.ToString())" }
             }
             if ($jobErr) { Add-JobLine "ERROR: $jobErr" }
+            $exitCode = $null
+            try { $exitCode = $script:jobRs.SessionStateProxy.GetVariable('LASTEXITCODE') }
+            catch { $jobErr = "Could not read exit status: $_"; Add-JobLine "ERROR: $jobErr" }
+            $outcome = Get-LongJobOutcome $jobErr $script:jobPs.Streams.Error.Count $exitCode $script:jobRobocopy
             $script:jobPs.Dispose(); $script:jobRs.Close()
             $script:jobPs = $null
-            $script:jobBox.AppendText("=== $($script:jobLabel) complete ===`r`n`r`n")
+            $script:jobBox.AppendText("=== $($script:jobLabel) $outcome ===`r`n`r`n")
             Set-JobRunning $false
-            Set-Status "Ready"
+            Set-Status "$($script:jobLabel) $outcome"
+            Write-ActionLog "$($script:jobLabel) $outcome"
         }
     })
     $script:jobTimer = $t; $t.Start()
@@ -752,9 +758,9 @@ foreach ($m in $modules) { . (Join-Path $moduleDir $m) }
         $script:readTimer.Stop()
         $data = @(); $err = $null
         try { $script:readPs.EndInvoke($script:readHandle); $data = @($script:readOut) } catch { $err = $_.Exception.Message }
-        # Nothing came back but something was written to the error stream: that is a
+        # Even with partial output, an error in the worker is a
         # failure, not an empty result ("no problem devices" must never mean "read broke").
-        if (-not $err -and -not $data.Count -and $script:readPs.Streams.Error.Count) { $err = $script:readPs.Streams.Error[0].ToString() }
+        if (-not $err -and $script:readPs.Streams.Error.Count) { $err = $script:readPs.Streams.Error[0].ToString() }
         try { $script:readPs.Dispose(); $script:readRs.Close() } catch {}
         $script:readPs = $null; $script:readChanges = $false
         if ($script:readButton) { $script:readButton.IsEnabled = $true }
@@ -818,7 +824,7 @@ function Show-CleanupResults ($box, $results) {
     $del = [int]($results | Measure-Object Deleted -Sum).Sum
     $mb  = [math]::Round([double]($results | Measure-Object FreedMB -Sum).Sum, 1)
     $box.AppendText("  ----------------------------------------`r`n")
-    $box.AppendText(("  TOTAL: {0} files deleted, {1} MB freed`r`n" -f $del, $mb))
+    $box.AppendText(("  MEASURED TOTAL: {0} files deleted, {1} MB freed`r`n" -f $del, $mb))
     if (@($results | Where-Object { $_.Skipped }).Count) { $box.AppendText("  Skipped files are in use by a running app - they were left alone.`r`n") }
     $box.ScrollToEnd()
     [PSCustomObject]@{ Deleted = $del; FreedMB = $mb }

@@ -287,7 +287,7 @@ function Get-DiskHealth {
 }
 
 function Get-ProblemDevices {
-    Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue |
+    Get-CimInstance Win32_PnPEntity -ErrorAction Stop |
         Where-Object { $_.ConfigManagerErrorCode -and $_.ConfigManagerErrorCode -ne 0 } |
         Select-Object @{N='Name';E={ if ($_.Name) { $_.Name } elseif ($_.Description) { $_.Description } else { 'Unknown device' } }}, @{N='ErrorCode';E={$_.ConfigManagerErrorCode}}, @{N='DeviceID';E={$_.DeviceID}}
 }
@@ -599,9 +599,11 @@ function Get-SlownessCore ([int]$StartupEnabled, $ExtraRows = @()) {
     $pr = Get-PendingReboot
     $r += [PSCustomObject]@{ Check='Pending reboot'; Result=$(if($pr.Pending){'WARN'}else{'OK'}); Detail=$(if($pr.Pending){$pr.Reasons -join ', '}else{'none'}) }
     $r += [PSCustomObject]@{ Check='Startup apps (enabled)'; Result=$(if($StartupEnabled -gt 15){'WARN'}else{'OK'}); Detail="$StartupEnabled enabled" }
-    $dh  = Get-DiskHealth
-    $bad = @($dh | Where-Object { "$($_.Health)" -ne 'Healthy' -and "$($_.Health)" -ne 'OK' })
-    $r += [PSCustomObject]@{ Check='Disk health'; Result=$(if($bad.Count){'FAIL'}else{'OK'}); Detail=(($dh | ForEach-Object {"$($_.Disk)=$($_.Health)"}) -join '; ') }
+    $dh  = @(Get-DiskHealth)
+    $bad = @($dh | Where-Object { (Get-DiskLevel $_.Health) -eq 'crit' })
+    $unknown = @($dh | Where-Object { (Get-DiskLevel $_.Health) -eq 'mut' })
+    $diskResult = if ($bad.Count) { 'FAIL' } elseif (-not $dh.Count -or $unknown.Count) { 'UNKNOWN' } else { 'OK' }
+    $r += [PSCustomObject]@{ Check='Disk health'; Result=$diskResult; Detail=(($dh | ForEach-Object {"$($_.Disk)=$($_.Health)"}) -join '; ') }
     $tmp = (Get-FolderSizeMB $env:TEMP) + (Get-FolderSizeMB "$env:SystemRoot\Temp") + (Get-FolderSizeMB "$env:SystemRoot\SoftwareDistribution\Download")
     $r += [PSCustomObject]@{ Check='Reclaimable temp/cache'; Result=$(if($tmp -gt 1024){'WARN'}else{'OK'}); Detail="$([math]::Round($tmp)) MB" }
     $r += @($ExtraRows)
@@ -668,7 +670,7 @@ function Get-ProblemCheck ([string]$Topic) {
         SignIn   = @('Net','SignIn','Reboot')
         All      = @('Disk','System','Cpu','Reboot','Startup','DiskHealth','Antivirus','Updates','Net','Crashes','AppCrashes','Devices','Print')
     }
-    $names = @{ System='memory'; Cpu='processor load'; Disk='disk space'; Reboot='waiting restart'; Startup='startup apps'
+    $checkNames = @{ System='memory'; Cpu='processor load'; Disk='disk space'; Reboot='waiting restart'; Startup='startup apps'
         DiskHealth='disk condition'; Antivirus='antivirus'; Updates='Windows updates'; Net='internet connection'; Crashes='Windows crashes'
         AppCrashes='app crashes'; Devices='devices and drivers'; Print='printing'; Cleanable='temporary files'; SignIn='work sign-in' }
     if (-not $plan.ContainsKey($Topic)) { throw "Unknown check: $Topic" }
@@ -706,7 +708,8 @@ function Get-ProblemCheck ([string]$Topic) {
                 'DiskHealth' {
                     $dh = @(Get-DiskHealth | Where-Object { $_ })
                     if (-not $dh.Count) { throw 'no disk reported' }
-                    $f.DiskBad = @($dh | Where-Object { "$($_.Health)" -and "$($_.Health)" -notin 'Healthy','OK','Unknown' } |
+                    $f.DiskUnknown = @($dh | Where-Object { (Get-DiskLevel $_.Health) -eq 'mut' }).Count -gt 0
+                    $f.DiskBad = @($dh | Where-Object { (Get-DiskLevel $_.Health) -eq 'crit' } |
                         ForEach-Object { "$(if ($_.Disk) { $_.Disk } else { $_.Model }) ($($_.Health))" })
                 }
                 'Antivirus' {
@@ -741,7 +744,7 @@ function Get-ProblemCheck ([string]$Topic) {
                 # Enterprise only: Get-SignInFacts lives in itmt-ent-data.ps1.
                 'SignIn' { $f.SignIn = & (Get-Command Get-SignInFacts -ErrorAction Stop) }
             }
-        } catch { $f.Failed += $names[$step] }
+        } catch { $f.Failed += $checkNames[$step] }
     }
     Get-HealthFindings $f
 }
@@ -800,16 +803,31 @@ function Invoke-CleanupSet ([string[]]$Items) {
             'Prefetch' { Remove-WithCount -Path "$env:SystemRoot\Prefetch" -Label 'Prefetch' }
             'Thumbs'   { Remove-ThumbnailCache }
             'WuCache'  {
-                Stop-Service wuauserv -Force -ErrorAction SilentlyContinue
-                try { Remove-WithCount -Path "$env:SystemRoot\SoftwareDistribution\Download" -Label 'WU Cache' }
-                finally { Start-Service wuauserv -ErrorAction SilentlyContinue }
+                $svc = Get-Service wuauserv -ErrorAction Stop
+                $initial = "$($svc.Status)"
+                if ($initial -notin 'Running','Stopped' -or $svc.StartType -eq 'Disabled') { throw 'Windows Update state unsafe for cleanup' }
+                try {
+                    if ($initial -eq 'Running') { Stop-Service wuauserv -ErrorAction Stop }
+                    if ((Get-Service wuauserv -ErrorAction Stop).Status -ne 'Stopped') { throw 'Windows Update did not stop' }
+                    Remove-WithCount -Path "$env:SystemRoot\SoftwareDistribution\Download" -Label 'WU Cache'
+                } finally {
+                    if ($initial -eq 'Running') {
+                        try {
+                            $current = Get-Service wuauserv -ErrorAction Stop
+                            if ($current.Status -eq 'StopPending') { $current.WaitForStatus('Stopped',[timespan]::FromSeconds(30)) }
+                            if ($current.Status -eq 'Stopped') { Start-Service wuauserv -ErrorAction Stop }
+                            if ((Get-Service wuauserv -ErrorAction Stop).Status -ne 'Running') { throw 'service is not running' }
+                        } catch { throw "Windows Update restoration failed: $_" }
+                    }
+                }
             }
             'Recycle'  {
-                Clear-RecycleBin -Force -ErrorAction SilentlyContinue
-                [PSCustomObject]@{ Label='Recycle Bin'; Deleted=0; Skipped=0; FreedMB=0; Note='emptied' }
+                Clear-RecycleBin -Force -ErrorAction Stop
+                [PSCustomObject]@{ Label='Recycle Bin'; Deleted=0; Skipped=0; FreedMB=0; Note='emptied (counts and space unmeasured)' }
             }
             'Dns'      {
                 ipconfig /flushdns | Out-Null
+                if ($LASTEXITCODE) { throw "DNS flush failed ($LASTEXITCODE)" }
                 [PSCustomObject]@{ Label='DNS cache'; Deleted=0; Skipped=0; FreedMB=0; Note='flushed' }
             }
         }

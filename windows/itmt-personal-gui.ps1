@@ -706,7 +706,7 @@ function Write-ActionLog ($message) { }
             <CheckBox x:Name="ckChrome"   Content="Chrome cache" Margin="0,3"/>
             <CheckBox x:Name="ckEdge"     Content="Edge cache" Margin="0,3"/>
             <CheckBox x:Name="ckFirefox"  Content="Firefox cache (all profiles)" Margin="0,3"/>
-            <CheckBox x:Name="ckRecycle"  Content="Empty Recycle Bin" Margin="0,3"/>
+            <CheckBox x:Name="ckRecycle"  Content="Permanently empty Recycle Bin" IsChecked="False" Margin="0,3"/>
           </StackPanel>
           <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">
             <Button x:Name="btnCalcSizes" Style="{StaticResource Action}"  Content="See what can be cleaned" ToolTip="Measure how much space each ticked category would free. Read-only."/>
@@ -728,7 +728,7 @@ function Write-ActionLog ($message) { }
           </Grid.RowDefinitions>
           <WrapPanel Grid.Row="0" Margin="0,0,0,10">
             <Button x:Name="btnTriage"   Style="{StaticResource Action}" Content="Find what slows this PC" ToolTip="Read-only checklist for slow-device tickets: RAM, disk, uptime, pending reboot, startup count, disk health, reclaimable space - each OK / WARN / FAIL."/>
-            <Button x:Name="btnQuickOpt" Style="{StaticResource Danger}" Content="Quick clean-up" ToolTip="One-click safe cleanup (temp, WU cache, thumbnails, prefetch, recycle bin) plus DNS flush (asks for confirmation)."/>
+            <Button x:Name="btnQuickOpt" Style="{StaticResource Danger}" Content="Quick clean-up" ToolTip="Clear temp, thumbnails, prefetch, Chrome and Edge caches plus DNS flush (asks for confirmation)."/>
             <Button x:Name="btnRestartExplorer" Style="{StaticResource Ghost}" Content="Restart desktop (Explorer)" ToolTip="Restart Windows Explorer (explorer.exe) - fixes a hung taskbar / shell. Personal only."/>
             <Button x:Name="btnFlushDns2" Uid="adv" Style="{StaticResource Ghost}" Content="Clear DNS cache" ToolTip="Clear the DNS resolver cache (ipconfig /flushdns)."/>
             <Button x:Name="btnWingetList" Style="{StaticResource Ghost}" Content="Check for app updates" ToolTip="List installed apps with an update available (winget upgrade). Read-only. Outdated apps are the #1 home security gap."/>
@@ -742,7 +742,7 @@ function Write-ActionLog ($message) { }
             <TextBlock Grid.Column="0" Style="{StaticResource ToolCap}" Text="CAREFUL" VerticalAlignment="Center"/>
             <WrapPanel Grid.Column="1">
               <Button x:Name="btnPermFix"   Style="{StaticResource Danger}" Content="Fix folder permissions" ToolTip="Take ownership and reset NTFS permissions on a folder you own but can't open/delete (common after a reinstall or on an external drive). Prompts for the folder; refuses system locations; asks for confirmation. Needs admin."/>
-              <Button x:Name="btnProfileBackup" Style="{StaticResource Danger}" Content="Back up my profile" ToolTip="Mirror your user profile to an external/other-drive folder (robocopy /MIR). WARNING: /MIR makes the destination an exact copy - anything already in it that isn't in your profile is deleted. Prompts for the destination; refuses drive roots and system folders; asks for confirmation."/>
+              <Button x:Name="btnProfileBackup" Style="{StaticResource Danger}" Content="Back up my profile" ToolTip="Mirror your user profile to an external/other-drive folder (robocopy /MIR). WARNING: /MIR makes the destination an exact copy - anything already in it that isn't in your profile is deleted. Requires a new local folder outside profiles and system folders."/>
               <Button x:Name="btnFreeWipe"  Style="{StaticResource Danger}" Content="Wipe free space" ToolTip="Overwrite the already-deleted files on a drive so they can't be recovered (cipher /w) - privacy before selling or gifting a device. Existing files are untouched. Prompts for the drive; can take a long time; asks for confirmation."/>
             </WrapPanel>
           </Grid>
@@ -1434,7 +1434,7 @@ foreach ($op in $repairOps) {
     $steps    = [string[]](Get-CheckedSteps ([ordered]@{ ckUserTemp='UserTemp'; ckWinTemp='WinTemp'; ckWuCache='WuCache'; ckThumbs='Thumbs'; ckPrefetch='Prefetch'; ckRecycle='Recycle' }))
     $browsers = [string[]](Get-CheckedSteps ([ordered]@{ ckChrome='Chrome'; ckEdge='Edge'; ckFirefox='Firefox' }))
     if (-not ($steps.Count + $browsers.Count)) { Set-Status "Tick at least one item to clean"; return }
-    if ([System.Windows.MessageBox]::Show("Delete the selected cache/temp files?","Confirm cleanup","YesNo","Warning") -ne "Yes") { return }
+    if ([System.Windows.MessageBox]::Show((Get-CleanupPrompt $steps $browsers ([Security.Principal.WindowsIdentity]::GetCurrent().Name)),"Confirm cleanup","YesNo","Warning","No") -ne "Yes") { return }
     (& $ctl "cleanOut").AppendText("`r`n=== Cleanup ===`r`n")
     Invoke-AsyncRead -FunctionName 'Invoke-PersonalCleanup' -Arguments @($steps, $browsers) -Label 'disk cleanup' -Button (& $ctl "btnClean") -Changes -OnResult {
         param($d); $t = Show-CleanupResults (& $ctl "cleanOut") $d; Set-Status "Cleanup complete: $($t.FreedMB) MB freed"
@@ -1501,9 +1501,9 @@ function Test-Winget {
 })
 (& $ctl "btnQuickOpt").Add_Click({
     if (Test-ReadBusy) { return }
-    if ([System.Windows.MessageBox]::Show("Quick clean-up clears temp, Windows Update cache, thumbnails, prefetch, browser caches, empties the Recycle Bin and flushes DNS. Caches only - no documents. Continue?","Quick clean-up","YesNo","Warning") -ne "Yes") { return }
+    if ([System.Windows.MessageBox]::Show("Quick clean-up clears temp files, thumbnails, prefetch, Chrome and Edge caches and flushes DNS. Continue?","Quick clean-up","YesNo","Warning") -ne "Yes") { return }
     (& $ctl "optimizeOut").Text = "QUICK OPTIMIZE  -  $(Get-Date -Format 'HH:mm:ss')`r`n`r`n"
-    $steps = [string[]]('UserTemp','WinTemp','Thumbs','Prefetch','WuCache','Recycle','Dns')
+    $steps = [string[]]('UserTemp','WinTemp','Thumbs','Prefetch','Dns')
     Invoke-AsyncRead -FunctionName 'Invoke-PersonalCleanup' -Arguments @($steps, [string[]]('Chrome','Edge')) -Label 'Quick clean-up' -Button (& $ctl "btnQuickOpt") -Changes -OnResult {
         param($d); $t = Show-CleanupResults (& $ctl "optimizeOut") $d; Set-Status "Quick clean-up complete: $($t.FreedMB) MB freed"
     } -OnFail { param($e); (& $ctl "optimizeOut").AppendText("  Quick clean-up failed: $e`r`n") }
@@ -1547,16 +1547,30 @@ function Test-Winget {
     # backtick, so nothing in it can expand or break out of the quotes. Trailing '\' is
     # trimmed - PS 5.1 would hand "C:\my dir\" to the exe with an escaped closing quote.
     $q = ConvertTo-PsLiteral $p.Trim().TrimEnd('\')
-    Invoke-LongOp -Command "takeown /f $q /r /d y; icacls $q /reset /t /c" -OutBox $o -Label "Fix permissions"
+    Invoke-LongOp -Command "takeown /f $q /r /d y; if (`$LASTEXITCODE) { throw 'takeown failed' }; icacls $q /reset /t /c" -OutBox $o -Label "Fix permissions"
 })
 (& $ctl "btnProfileBackup").Add_Click({
+    if ($script:jobPs) { Set-Status "A task is already running"; return }
     $src = $env:USERPROFILE
-    $dest = [Microsoft.VisualBasic.Interaction]::InputBox("Destination folder to MIRROR your profile into.`r`n`r`nProfile: $src`r`n`r`nWARNING: /MIR makes the destination an EXACT copy - anything already in it that is not in your profile will be DELETED. Use an empty or new folder on another drive.","Backup Profile","")
+    $dest = [Microsoft.VisualBasic.Interaction]::InputBox("Destination folder to MIRROR your profile into.`r`n`r`nProfile: $src`r`n`r`nWARNING: /MIR makes the destination an EXACT copy - anything already in it that is not in your profile will be DELETED. Use a new folder on another drive.","Backup Profile","")
     if (-not $dest) { return }
-    if (-not (Test-BackupDestination $dest $src)) { [System.Windows.MessageBox]::Show("That destination is unsafe: empty, a drive root, a system folder, inside your profile, or contains your profile. Pick a separate empty folder (ideally on another drive).","Refused","OK","Warning") | Out-Null; return }
-    $existing = if (Test-Path -LiteralPath $dest) { @(Get-ChildItem -LiteralPath $dest -Force -ErrorAction SilentlyContinue).Count } else { 0 }
-    $warn = if ($existing) { "`r`n`r`nThe destination already has $existing item(s) - /MIR will DELETE any that aren't in your profile." } else { "" }
-    if ([System.Windows.MessageBox]::Show("Mirror your profile:`r`n  from  $src`r`n  to    $dest$warn`r`n`r`nContinue?","Backup Profile - confirm","YesNo","Warning") -ne "Yes") { return }
+    try {
+        $dest = $dest.TrimEnd('\')
+        $profiles = @(Get-CimInstance Win32_UserProfile -ErrorAction Stop | ForEach-Object { $_.LocalPath })
+        if (-not $profiles.Count -or -not (Test-BackupDestination $dest $src $profiles)) { throw 'Unsafe destination or unavailable profile inventory.' }
+        $drive = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$($dest.Substring(0,2))'" -ErrorAction Stop
+        if ($drive.DriveType -notin 2,3) { throw 'Choose a local disk.' }
+        $parent = Get-Item -LiteralPath (Split-Path -Parent $dest) -Force -ErrorAction Stop
+        if (-not $parent.PSIsContainer) { throw 'Choose an existing parent directory.' }
+        while ($parent) {
+            if ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked folders are unsafe.' }
+            $parent = $parent.Parent
+        }
+        if (Test-Path -LiteralPath $dest -ErrorAction Stop) { throw 'Choose a new folder. Existing destinations are refused.' }
+        if ([System.Windows.MessageBox]::Show("Mirror $src into new folder $dest?`r`nMirroring deletes destination files absent from the source.","Backup Profile - confirm","YesNo","Warning","No") -ne "Yes") { return }
+        # Without -Force, a competing creator also causes refusal.
+        New-Item -Path $dest -ItemType Directory -ErrorAction Stop | Out-Null
+    } catch { [System.Windows.MessageBox]::Show($_.Exception.Message,"Refused","OK","Warning") | Out-Null; return }
     $o = & $ctl "optimizeOut"; $o.Text = "Mirroring profile to $dest ...`r`n(this can take a while)`r`n"
     # /XJ skips junctions (avoids the AppData reparse-loop); /R:1 /W:1 keeps it from hanging on a locked file.
     # Paths as SINGLE-QUOTED literals (the validator refuses ' $ and backtick in $dest; the
@@ -1577,7 +1591,7 @@ function Test-Winget {
 # Analyze disk (v1.14): fragmentation (HDD) + TRIM status (SSD). Read-only.
 (& $ctl "btnDiskAnalyze").Add_Click({
     $drv = $env:SystemDrive
-    $cmd = "Write-Output '=== Fragmentation ($drv, defrag /A - analyze only) ==='; defrag $drv /A; " +
+    $cmd = "Write-Output '=== Fragmentation ($drv, defrag /A - analyze only) ==='; defrag $drv /A; if (`$LASTEXITCODE) { throw 'defrag failed' }; " +
            "Write-Output ''; Write-Output '=== SSD TRIM status (fsutil) ==='; " +
            "`$t = (fsutil behavior query DisableDeleteNotify) -join ' '; " +
            "if (`$t -match 'DisableDeleteNotify\s*=\s*0|NTFS DisableDeleteNotify = 0') { Write-Output 'TRIM is ENABLED (0 = on) - good for SSDs.' } " +

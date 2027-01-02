@@ -765,7 +765,7 @@
             <CheckBox x:Name="ckWuCache"  Content="Windows Update cache" Margin="0,3"/>
             <CheckBox x:Name="ckThumbs"   Content="Thumbnail cache" Margin="0,3"/>
             <CheckBox x:Name="ckPrefetch" Content="Prefetch files" Margin="0,3"/>
-            <CheckBox x:Name="ckRecycle"  Content="Empty Recycle Bin" Margin="0,3"/>
+            <CheckBox x:Name="ckRecycle"  Content="Permanently empty Recycle Bin" IsChecked="False" Margin="0,3"/>
           </StackPanel>
           <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">
             <Button x:Name="btnCalcSizes" Style="{StaticResource Action}"  Content="See what can be cleaned"
@@ -786,7 +786,7 @@
             <Button x:Name="btnTriage"   Style="{StaticResource Action}" Content="Find what slows this PC"
                     ToolTip="Read-only checklist for slow-device tickets: RAM pressure, free disk, uptime, pending reboot, startup count, disk health, reclaimable space - each OK / WARN / FAIL."/>
             <Button x:Name="btnQuickOpt" Style="{StaticResource Danger}" Content="Quick clean-up"
-                    ToolTip="One-click safe cleanup (temp, WU cache, thumbnails, prefetch, recycle bin) plus DNS flush. Reports MB freed (asks for confirmation)."/>
+                    ToolTip="Clear temp, thumbnails, prefetch plus DNS flush. Reports MB freed (asks for confirmation)."/>
           </WrapPanel>
           <TextBox Grid.Row="1" x:Name="optimizeOut" FontFamily="Consolas" FontSize="12" IsReadOnly="True"
                    VerticalScrollBarVisibility="Auto" Background="{StaticResource ConsoleBg}" Foreground="{StaticResource ConsoleFg}" Padding="10"/>

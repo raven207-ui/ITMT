@@ -157,7 +157,7 @@ Assert (-not (Test-BackupDestination 'E:\a`| evil' 'C:\Users\me'))    "rejects a
 Assert (-not (Test-BackupDestination 'D:\Backup\..' 'C:\Users\me'))   "rejects .. resolving to a drive root (MIR deletes!)"
 Assert (-not (Test-BackupDestination 'C:\Users\me\..\me\bk' 'C:\Users\me')) "rejects .. hiding a dest inside the source"
 Assert (-not (Test-BackupDestination 'D:\bk\$(calc)' 'C:\Users\me'))  "rejects a `$( subexpression payload"
-Assert (Test-BackupDestination 'C:\Users\other' 'C:\Users\me')       "accepts a sibling profile folder"
+Assert (-not (Test-BackupDestination 'C:\Users\other' 'C:\Users\me'))       "rejects a sibling profile folder"
 
 Write-Host "`nConvertTo-WipeDrive (v1.15 - cipher /w drive)" -ForegroundColor Cyan
 Assert ((ConvertTo-WipeDrive 'C')     -eq 'C:\')  "bare letter normalizes"
@@ -337,6 +337,129 @@ foreach ($e in @{ File='itmt-personal-gui.ps1'; Skip='Enroll','Trust','TimeSync'
     Assert ($keys.Count -ge 18 -and -not $miss.Count) "$($e.File): every finding's button exists$(if ($miss.Count) { ' - missing: ' + ($miss -join ', ') })"
 }
 Assert (@(try { Get-ProblemCheck 'Nope' } catch { 'threw' })[0] -eq 'threw') "an unknown check fails instead of saying 'no problems'"
+
+# Safety regressions. Provider doubles stay local and never touch Windows services or files.
+& {
+    $prompt = Get-CleanupPrompt @('Recycle') @() 'LAB\tester'
+    Assert ($prompt -match 'Permanently' -and $prompt.Contains('LAB\tester') -and $prompt -match 'cannot be undone') 'bin warning names account and irreversible deletion'
+    foreach ($file in 'ent-handlers','personal-gui') {
+        $code = Get-Content (Join-Path $PSScriptRoot "../windows/itmt-$file.ps1") -Raw
+        $quick = ($code -split 'btnQuickOpt"\)\.Add_Click')[1] -split '\r?\n\}\)' | Select-Object -First 1
+        Assert ($quick -match 'UserTemp' -and $quick -notmatch 'Recycle|WuCache' -and $code.Contains('Get-CleanupPrompt $steps')) "$file quick plan excludes bin and updates, manual prompt uses selection"
+    }
+    $state = @{ Status='Running'; Stops=0; Starts=0; Deletes=0; Mode='deny' }
+    function Get-Service { [pscustomobject]@{Status=$state.Status; StartType='Manual'} }
+    function Stop-Service {
+        $state.Stops++
+        if ($state.Mode -eq 'deny') { throw 'denied' }
+        if ($state.Mode -ne 'ignore') { $state.Status='Stopped' }
+    }
+    function Start-Service {
+        $state.Starts++
+        if ($state.Mode -eq 'restart') { throw 'denied' }
+        $state.Status='Running'
+    }
+    function Remove-WithCount { $state.Deletes++; if ($state.Mode -eq 'delete') { throw 'locked' } }
+    function Clear-RecycleBin { throw 'bin denied' }
+    $failure = try { Invoke-CleanupSet @('Recycle') } catch { "$_" }
+    Assert ($failure -match 'bin denied') 'bin error cannot return emptied'
+    foreach ($mode in 'deny','ignore') {
+        $state.Mode=$mode
+        $failure = try { Invoke-CleanupSet @('WuCache') } catch { "$_" }
+        Assert ($failure -and !$state.Deletes -and !$state.Starts) "no deletion or restart after $mode stop"
+    }
+    $state.Mode='delete'
+    $failure = try { Invoke-CleanupSet @('WuCache') } catch { "$_" }
+    Assert ($failure -match 'locked' -and $state.Status -eq 'Running' -and $state.Starts -eq 1) 'restore running service on deletion failure'
+    $state.Status='Stopped'; $state.Mode='ok'
+    Invoke-CleanupSet @('WuCache')
+    Assert ($state.Status -eq 'Stopped' -and $state.Starts -eq 1 -and $state.Stops -eq 3 -and $state.Deletes -eq 2) 'initially stopped service left alone'
+    $state.Status='Running'; $state.Mode='restart'
+    $failure = try { Invoke-CleanupSet @('WuCache') } catch { "$_" }
+    Assert ($failure -match 'restoration failed') 'restart failure visible'
+}
+Assert ((Get-LongJobOutcome 'exception' 0 0 $false) -eq 'failed') 'terminating job error'
+Assert ((Get-LongJobOutcome '' 1 0 $false) -eq 'failed') 'stream error overrides partial success'
+Assert ((Get-LongJobOutcome '' 0 1 $false) -like 'failed*') 'native failure'
+Assert ((Get-LongJobOutcome '' 0 7 $true) -like 'complete*' -and (Get-LongJobOutcome '' 0 8 $true) -like 'failed*') 'Robocopy exit boundary'
+foreach ($path in 'D:\Users\other\sub','D:\bk:stream','D:\bk/../Users','D:\NUL','D:\staff\other\sub','D:\staff') {
+    Assert (-not (Test-BackupDestination $path 'C:\Users\me' @('D:\staff\other'))) "unsafe backup path $path"
+}
+& {
+    function Get-DiskInfo { [pscustomobject]@{Drive='C';'Free(GB)'=100} }
+    function Get-CleanupSizes { [pscustomobject]@{MB=0} }
+    function Get-DiskHealth { foreach ($value in $values) { [pscustomobject]@{Disk='fixture';Health=$value} } }
+    $values = @('Healthy','Unknown','')
+    $rows = @(Get-ProblemCheck Disk)
+    Assert (($rows | Where-Object Title -eq 'disk condition').Level -eq 'mut' -and (Get-HealthHeadline $rows) -notmatch 'No problems') 'mixed disk readings remain incomplete'
+    $values += 'Warning'
+    $rows = @(Get-ProblemCheck Disk)
+    Assert ($rows.Level -contains 'crit' -and $rows.Level -contains 'mut') 'disk fault and unavailable reading coexist'
+    function Get-SystemSummary { throw 'missing' }
+    function Get-TopProcessSample { throw 'missing' }
+    function Get-PendingReboot { throw 'missing' }
+    function Get-AllStartupItems { throw 'missing' }
+    function Get-DefenderStatus { throw 'missing' }
+    function Get-HotFix { throw 'missing' }
+    function Get-NetFacts { throw 'missing' }
+    function Get-EventsSince { throw 'missing' }
+    function Get-ProblemDevices {}
+    function Get-PrintFacts { throw 'denied' }
+    $rows = @(Get-ProblemCheck All)
+    Assert (@($rows | Where-Object { $_.Title -eq 'printing' -and $_.Level -eq 'mut' }).Count -eq 1) 'printing failure retains label after devices'
+}
+$partial = $fine.Clone()
+$partial.Diag = [ordered]@{BitLocker=@(@{Protection='On'},@{Protection='Unknown'}); DiskHealth=@(@{Health=''})}
+foreach ($rendered in (New-ItmtHtmlReport $partial),(New-ItmtTicketSummary $partial)) {
+    Assert ($rendered -match 'Checks incomplete' -and $rendered -match 'BitLocker protection' -and $rendered -match 'disk condition' -and $rendered -notmatch 'No problems found|drive encryption \(BitLocker\)') 'incomplete summaries never claim success'
+}
+$partial.Diag.BitLocker += @{Protection='Off';Drive='D:'}
+Assert ((New-ItmtTicketSummary $partial) -match 'off on D:') 'unknown does not mask unprotected volume'
+$partial.Diag.BitLocker = @()
+Assert ((New-ItmtTicketSummary $partial) -match 'BitLocker protection') 'empty BitLocker provider stays unavailable'
+Assert ((Get-HealthHeadline @()) -notmatch 'No problems') 'empty check cannot claim success'
+
+# Independent validation cases. Same rule: provider doubles only, no live service or file.
+& {
+    $wu = @{ Status='Running'; StartType='Manual'; Starts=0; Deletes=0 }
+    function Get-Service {
+        $o = [pscustomobject]@{ Status=$wu.Status; StartType=$wu.StartType }
+        $o | Add-Member ScriptMethod WaitForStatus { $wu.Status = 'Stopped'; $this.Status = 'Stopped' } -PassThru
+    }
+    function Stop-Service { $wu.Status = 'StopPending'; throw 'stop timed out' }
+    function Start-Service { $wu.Starts++; $wu.Status = 'Running' }
+    function Remove-WithCount { $wu.Deletes++ }
+    $failure = try { Invoke-CleanupSet @('WuCache') } catch { "$_" }
+    Assert ($failure -match 'stop timed out' -and -not $wu.Deletes -and $wu.Starts -eq 1 -and $wu.Status -eq 'Running') 'a stop that times out deletes nothing and the service runs again'
+    $wu.Status = 'Stopped'; $wu.StartType = 'Disabled'; $wu.Starts = 0
+    $failure = try { Invoke-CleanupSet @('WuCache') } catch { "$_" }
+    Assert ($failure -match 'unsafe' -and -not $wu.Deletes -and -not $wu.Starts) 'a disabled update service is refused and left alone'
+}
+# One unreadable provider must not discard everything else that was collected (the headless
+# collector would exit 1 without a bundle).
+foreach ($ed in @{ File='itmt-ent-data.ps1'; Fn='Get-FullDiagnostics' }, @{ File='itmt-per-data.ps1'; Fn='Get-PersonalDiagnostics' }) {
+    & {
+        . (Join-Path $PSScriptRoot "..\windows\$($ed.File)")
+        function Get-SystemSummary { [pscustomobject]@{ Hostname='WS-01' } }
+        function Get-DiskHealth { [pscustomobject]@{ Disk='fixture'; Health='Healthy' } }
+        function Get-ProblemDevices { throw 'PnP query denied' }
+        function Get-DiskInfo {}
+        function Get-BatteryInfo {}
+        function Get-EnrollmentInfo {}
+        function Get-BitLockerInfo {}
+        function Get-PendingReboot {}
+        function Get-UpdateInfo {}
+        function Get-CrashHistory {}
+        $d = try { & $ed.Fn } catch { $null }
+        Assert ($d -and $d.System.Hostname -eq 'WS-01' -and @($d.DiskHealth).Count -eq 1) "$($ed.Fn) keeps its other results when the device query fails"
+    }
+}
+# The action log is the device record: a failed command must not be logged as done.
+$entCode = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\windows\itmt-ent-handlers.ps1'))
+foreach ($b in 'btnFlush','btnRestart','btnRestartAbort') {
+    $body = ($entCode -split [regex]::Escape("`"$b`").Add_Click"))[1] -split '\r?\n\}\)' | Select-Object -First 1
+    Assert ($body -match 'Write-ActionLog' -and $body -match 'LASTEXITCODE') "Enterprise $b checks the exit code before logging success"
+}
 
 # --- result -------------------------------------------------------------------
 Write-Host ""

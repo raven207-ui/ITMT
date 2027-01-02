@@ -57,6 +57,20 @@ foreach ($f in ($scripts | Where-Object { $_.Extension -eq '.ps1' -and $_.FullNa
 }
 if ($script:fail -eq $before) { Ok "every output path resolves through Get-ItmtDesktop" }
 
+# --- 2c. "$name?" ------------------------------------------------------------------
+# '?' is a legal character in a variable name, so "$dest?" reads the variable 'dest?' and
+# prints nothing. In a confirmation dialog that hides the target. Write "${dest}?".
+Write-Host "`nNo variable name that swallows a question mark" -ForegroundColor Cyan
+$before = $script:fail
+foreach ($f in ($scripts | Where-Object { $_.Extension -eq '.ps1' })) {
+    $tok = $null; $err = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$tok, [ref]$err)
+    foreach ($v in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] }, $true)) {
+        if ($v.VariablePath.UserPath -match '.\?$') { Fail "$($f.Name):$($v.Extent.StartLineNumber) $($v.Extent.Text) includes the '?' - use braces" }
+    }
+}
+if ($script:fail -eq $before) { Ok "no variable name ends in '?'" }
+
 # --- 3 + 4. modules that load together ---------------------------------------------
 $sets = [ordered]@{
     'Personal'   = @{ Read = 'itmt-lib','itmt-triage','itmt-data','itmt-per-data'; Ui = 'itmt-ui','itmt-personal-gui' }

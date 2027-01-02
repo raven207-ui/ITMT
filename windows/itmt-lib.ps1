@@ -120,6 +120,34 @@ function New-Finding ([string]$Level, [string]$Title, [string]$Meaning = '', [st
 # '1 device' / '3 devices' - never 'device(s)'.
 function Format-Count ([int]$n, [string]$One, [string]$Many) { if ($n -eq 1) { "1 $One" } else { "$n $Many" } }
 
+function Get-CleanupPrompt ($Steps, $Browsers, $Account) {
+    $msg = "Perform the selected cleanup actions? $((@($Steps) + @($Browsers)) -join ', ')"
+    if ($Steps -contains 'Recycle') { $msg += "`r`nPermanently delete all Recycle Bin files for $Account on all drives. This cannot be undone." }
+    if ($Steps -contains 'WuCache') { $msg += "`r`nClear downloaded Windows updates. This may temporarily stop Windows Update." }
+    $msg
+}
+
+function Get-LongJobOutcome ($ErrorMessage, $ErrorCount, $ExitCode, $Robocopy) {
+    if ($ErrorMessage -or $ErrorCount) { return 'failed' }
+    if ($null -ne $ExitCode -and $ExitCode -ne 0) {
+        if ($Robocopy -and $ExitCode -ge 1 -and $ExitCode -le 7) { return "complete (Robocopy code $ExitCode)" }
+        return "failed (exit code $ExitCode)"
+    }
+    'complete'
+}
+
+function Get-DiskLevel ($Health) {
+    if ("$Health" -in 'Healthy','OK') { return 'ok' }
+    if ("$Health" -in 'Warning','Unhealthy','Failed','Error','Degraded','Pred Fail','NonRecover','Stressed','Critical') { return 'crit' }
+    'mut'
+}
+
+function Get-ProtectionLevel ($Protection) {
+    if ("$Protection" -in 'On','1') { return 'ok' }
+    if ("$Protection" -in 'Off','0') { return 'warn' }
+    'mut'
+}
+
 function Get-HealthFindings ([hashtable]$F) {
     $r = @()
     if ($F.ContainsKey('DiskC')) {
@@ -156,7 +184,8 @@ function Get-HealthFindings ([hashtable]$F) {
     }
     if ($F.ContainsKey('DiskBad')) {
         if (@($F.DiskBad).Count) { $r += New-Finding 'crit' "A disk reports a problem: $(@($F.DiskBad) -join ', ')" 'Back up your important files now, before doing anything else. The disk may be failing.' 'DiskHealth' 'See disk details' }
-        else { $r += New-Finding 'ok' 'disk condition' }
+        elseif (-not $F.DiskUnknown) { $r += New-Finding 'ok' 'disk condition' }
+        if ($F.DiskUnknown) { $r += New-Finding 'mut' 'disk condition' }
     }
     if ($F.ContainsKey('Antivirus')) {
         $a = $F.Antivirus
@@ -231,15 +260,32 @@ function Get-HealthFindings ([hashtable]$F) {
 function Get-HealthHeadline ($Findings) {
     $n = @($Findings | Where-Object { $_.Level -eq 'crit' -or $_.Level -eq 'warn' }).Count
     if ($n -eq 1) { '1 thing needs attention' } elseif ($n) { "$n things need attention" }
-    elseif (@($Findings | Where-Object { $_.Level -eq 'mut' }).Count) { 'No problems found, but not everything could be checked' }
+    elseif (-not @($Findings | Where-Object { $_.Level -eq 'ok' }).Count -or @($Findings | Where-Object { $_.Level -eq 'mut' }).Count) { 'Checks incomplete - not everything could be checked' }
     else { 'No problems found' }
 }
 
 # What the report's summary lists: the Home findings plus what only the report data knows
 # (battery wear, BitLocker). Empty when nothing was checked. Worst first.
+function Test-DiagnosticField ($Diag, $Name) {
+    if ($Diag -is [System.Collections.IDictionary]) { return $Diag.Contains($Name) }
+    $null -ne $Diag -and $null -ne $Diag.PSObject.Properties[$Name]
+}
+
 function Get-ReportFindings ($D) {
     $r = @($D.Findings | Where-Object { $_ })
     if (-not $r.Count) { return }
+    if (Test-DiagnosticField $D.Diag 'DiskHealth') {
+        $disks = @($D.Diag.DiskHealth | Where-Object { $_ })
+        $faults = @($disks | Where-Object { (Get-DiskLevel $_.Health) -eq 'crit' })
+        if ($faults.Count -and -not @($r | Where-Object Action -eq 'DiskHealth').Count) {
+            $r = @($r | Where-Object { $_.Title -ne 'disk condition' -or $_.Level -ne 'ok' })
+            $r += New-Finding 'crit' 'A disk reported a problem during collection' 'Back up important files and check disk details.'
+        }
+        if (-not $disks.Count -or @($disks | Where-Object { (Get-DiskLevel $_.Health) -eq 'mut' }).Count) {
+            $r = @($r | Where-Object { $_.Title -ne 'disk condition' })
+            $r += New-Finding 'mut' 'disk condition'
+        }
+    }
     if ($D.Battery -and $D.Battery.Health) {
         $h = $D.Battery.Health
         switch (Get-MetricLevel $h 'batHealth') {
@@ -248,10 +294,12 @@ function Get-ReportFindings ($D) {
             default { $r += New-Finding 'ok' "battery health ($h%)" }
         }
     }
-    if ($D.Diag -and @($D.Diag.BitLocker | Where-Object { $_ }).Count) {
+    if (Test-DiagnosticField $D.Diag 'BitLocker') {
+        $unknown = @($D.Diag.BitLocker | Where-Object { (Get-ProtectionLevel $_.Protection) -eq 'mut' })
+        if ($unknown.Count -or -not @($D.Diag.BitLocker).Count) { $r += New-Finding 'mut' 'BitLocker protection' }
         $off = @($D.Diag.BitLocker | Where-Object { $_ -and "$($_.Protection)" -match '^(Off|0)$' } | ForEach-Object { $_.Drive })
         if ($off.Count) { $r += New-Finding 'warn' "BitLocker protection is off on $($off -join ', ')" 'If the device is lost or stolen, its files may be readable. Turn BitLocker on, or resume it if it was paused.' }
-        else { $r += New-Finding 'ok' 'drive encryption (BitLocker)' }
+        elseif (-not $unknown.Count -and @($D.Diag.BitLocker).Count) { $r += New-Finding 'ok' 'drive encryption (BitLocker)' }
     }
     foreach ($lv in 'crit','warn','mut','ok') { $r | Where-Object { $_.Level -eq $lv } }
 }
@@ -377,18 +425,23 @@ function Test-OwnershipTarget ($p) {
 # path that is NOT a drive root, NOT the source or inside it, and NOT a protected
 # system tree. Emptiness/existence is the caller's check; this is the shape+safety
 # gate. Returns $false on any doubt.
-function Test-BackupDestination ($dest, $source) {
+function Test-BackupDestination ($dest, $source, $Profiles = @()) {
     if ([string]::IsNullOrWhiteSpace($dest)) { return $false }
     $d = "$dest".Trim().TrimEnd('\')
     if ($d -match '^[A-Za-z]:\\?$') { return $false }               # drive root - MIR there is catastrophic
     if (-not (_Test-SafePathShape $d)) { return $false }    # no ..\8.3\trailing-dot route back to a root
     if (_Test-BlockedRoot $d) { return $false }
-    if ($source) {
-        $s = "$source".Trim().TrimEnd('\')
+    if ($dest -ne $dest.Trim() -or $d.Substring(2) -match '[:/*?\[\]]' -or
+        $d -match '^[A-Z]:\\(Users|Documents and Settings)(\\|$)' -or
+        $d -match '\\(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|\\|$)') { return $false }
+    if (-not $source) { return $false }
+    foreach ($profilePath in (@($source) + @($Profiles))) {
+        if ([string]::IsNullOrWhiteSpace($profilePath)) { return $false }
+        $s = "$profilePath".Trim().TrimEnd('\')
         # dest == source, or dest inside source, or source inside dest -> all unsafe for /MIR.
         if ($d -ieq $s) { return $false }
-        if ($d.ToLower().StartsWith($s.ToLower() + '\')) { return $false }
-        if ($s.ToLower().StartsWith($d.ToLower() + '\')) { return $false }
+        if ($d.StartsWith($s + '\', [StringComparison]::OrdinalIgnoreCase)) { return $false }
+        if ($s.StartsWith($d + '\', [StringComparison]::OrdinalIgnoreCase)) { return $false }
     }
     $true
 }
@@ -520,8 +573,8 @@ function New-ItmtHtmlReport ($D) {
     if ($diag) {
         if ($diag.BitLocker -and @($diag.BitLocker).Count) {
             $blr = (@($diag.BitLocker) | ForEach-Object {
-                $pc = if ("$($_.Protection)" -match "On|1") {'ok'} else {'warn'}
-                "<tr><td>$($_.Drive)</td><td><span class='pill $pc'>$($_.Protection)</span></td><td>$($_.Encryption)</td><td>$($_.Status)</td><td class='mono'>$($_.RecoveryKeyId)</td></tr>" }) -join "`n"
+                $pc = Get-ProtectionLevel $_.Protection
+                "<tr><td>$($_.Drive)</td><td><span class='pill $pc'>$(_enc $(if ("$($_.Protection)".Trim()) { $_.Protection } else { 'Unknown' }))</span></td><td>$($_.Encryption)</td><td>$($_.Status)</td><td class='mono'>$($_.RecoveryKeyId)</td></tr>" }) -join "`n"
             $diagBlock += "<div class='card'><h2>BitLocker</h2><table><tr><th>Drive</th><th>Protection</th><th>Encryption</th><th>Status</th><th>Recovery Key ID</th></tr>$blr</table></div>"
         }
         if ($diag.Updates) {
@@ -534,8 +587,8 @@ function New-ItmtHtmlReport ($D) {
         }
         if ($diag.DiskHealth -and @($diag.DiskHealth).Count) {
             $dh = (@($diag.DiskHealth) | ForEach-Object {
-                $hc = if ("$($_.Health)" -eq "Healthy" -or "$($_.Health)" -eq "OK") {'ok'} else {'crit'}
-                "<tr><td>$(_enc $_.Disk)</td><td>$(_enc $_.Media)</td><td><span class='pill $hc'>$(_enc $_.Health)</span></td><td>$($_.'Size(GB)') GB</td></tr>" }) -join "`n"
+                $hc = Get-DiskLevel $_.Health
+                "<tr><td>$(_enc $_.Disk)</td><td>$(_enc $_.Media)</td><td><span class='pill $hc'>$(_enc $(if ("$($_.Health)".Trim()) { $_.Health } else { 'Unknown' }))</span></td><td>$($_.'Size(GB)') GB</td></tr>" }) -join "`n"
             $diagBlock += "<div class='card'><h2>Disk Health (SMART)</h2><table><tr><th>Disk</th><th>Media</th><th>Health</th><th>Size</th></tr>$dh</table></div>"
         }
         if ($diag.ProblemDevices -and @($diag.ProblemDevices).Count) {
@@ -553,7 +606,7 @@ function New-ItmtHtmlReport ($D) {
 
     # Cleanup
     $cleanBlock = if (@($D.Cleanup).Count) {
-        $rows = (@($D.Cleanup) | ForEach-Object { "<tr><td>$(_enc $_.Label)</td><td>$($_.Deleted)</td><td>$($_.Skipped)</td><td>$($_.FreedMB)</td></tr>" }) -join "`n"
+        $rows = (@($D.Cleanup) | ForEach-Object { "<tr><td>$(_enc $_.Label) $(_enc $_.Note)</td><td>$($_.Deleted)</td><td>$($_.Skipped)</td><td>$($_.FreedMB)</td></tr>" }) -join "`n"
         $td = (@($D.Cleanup) | Measure-Object Deleted -Sum).Sum
         $tm = [math]::Round((@($D.Cleanup) | Measure-Object FreedMB -Sum).Sum,1)
         "<div class='card'><h2>Cleanup Performed</h2><table><tr><th>Location</th><th>Deleted</th><th>Skipped</th><th>MB Freed</th></tr>
@@ -689,6 +742,7 @@ function New-ItmtTicketSummary ($D) {
         $tm = [math]::Round((@($D.Cleanup) | Measure-Object FreedMB -Sum).Sum,1)
         [void]$sb.AppendLine("")
         [void]$sb.AppendLine("Actions: cleanup freed $tm MB ($td files).")
+        foreach ($row in $D.Cleanup) { if ($row.Note) { [void]$sb.AppendLine("$($row.Label): $($row.Note)") } }
     }
     if ($D.Notes) {
         [void]$sb.AppendLine("")

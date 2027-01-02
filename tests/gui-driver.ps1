@@ -89,7 +89,7 @@ foreach ($k in @($script:HOME_TOPICS | ForEach-Object { $_.Key })) {
     $bug  = @(Get-WiringError)
     $skip = @($script:homeFindings | Where-Object { $_.Level -eq 'mut' } | ForEach-Object { $_.Title })
     $seen = @($script:homeFindings | Where-Object { $_.Level -ne 'mut' } | ForEach-Object { "[$($_.Level)] $($_.Title)" }) -join '; '
-    Check ($done -and -not $bug.Count -and @($script:homeFindings).Count -and (Text 'homeHeadline') -match '^(No problems found|\d+ things? needs? attention)' -and (& $ctl 'homeResults').Children.Count) `
+    Check ($done -and -not $bug.Count -and @($script:homeFindings).Count -and (Text 'homeHeadline') -eq (Get-HealthHeadline $script:homeFindings) -and -not ($skip.Count -and (Text 'homeHeadline') -match 'No problems') -and (& $ctl 'homeResults').Children.Count) `
         "home check $k - $(Text 'homeHeadline')$(if ($bug.Count) { " - $($bug[0])" })"
     if ($env:GITHUB_ACTIONS) { Write-Host "::notice::$MODE home check ${k}: $seen$(if ($skip.Count) { " | could not check: $($skip -join ', ')" })" }
     else { Write-Host "    $seen$(if ($skip.Count) { " | could not check: $($skip -join ', ')" })" }

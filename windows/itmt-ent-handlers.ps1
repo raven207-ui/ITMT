@@ -131,7 +131,7 @@ function Resolve-NetTarget {
 (& $ctl "btnReleaseRenew").Add_Click({
     if ([System.Windows.MessageBox]::Show("Release and renew the DHCP lease? This briefly drops network connectivity.","Release/Renew IP","YesNo","Warning") -ne "Yes") { return }
     Write-ActionLog "ipconfig /release + /renew"
-    Invoke-LongOp -Command "ipconfig /release; ipconfig /renew" -OutBox (& $ctl "netOut") -Label "Release/Renew IP"
+    Invoke-LongOp -Command "ipconfig /release; if (`$LASTEXITCODE) { throw 'IP release failed' }; ipconfig /renew" -OutBox (& $ctl "netOut") -Label "Release/Renew IP"
 })
 
 (& $ctl "btnMappedDrives").Add_Click({
@@ -333,7 +333,7 @@ function Show-DeviceKv ($cards)  { Show-KvCards 'device' $cards }
         $cards = @()
         foreach ($v in $b) {
             $c = New-KvCard "BitLocker $($v.Drive)"
-            Add-KvRow $c.Stack "Protection" $v.Protection $(if ("$($v.Protection)" -eq 'On') {'ok'} else {'crit'})
+            Add-KvRow $c.Stack "Protection" $v.Protection (Get-ProtectionLevel $v.Protection)
             $pct = 0.0; [void][double]::TryParse(("$($v.Encryption)" -replace '%',''), [ref]$pct)
             Add-KvRow $c.Stack "Encryption" $v.Encryption $(if ($pct -ge 100) {'ok'} else {'warn'})
             Add-KvRow $c.Stack "Volume status" $v.Status $null
@@ -604,7 +604,7 @@ foreach ($op in $repairOps) {
     if (Test-ReadBusy) { return }
     $steps = [string[]](Get-CheckedSteps ([ordered]@{ ckUserTemp='UserTemp'; ckWinTemp='WinTemp'; ckWuCache='WuCache'; ckThumbs='Thumbs'; ckPrefetch='Prefetch'; ckRecycle='Recycle' }))
     if (-not $steps.Count) { Set-Status "Tick at least one item to clean"; return }
-    if ([System.Windows.MessageBox]::Show("Delete the selected cache/temp files?","Confirm cleanup","YesNo","Warning") -ne "Yes") { return }
+    if ([System.Windows.MessageBox]::Show((Get-CleanupPrompt $steps @() ([Security.Principal.WindowsIdentity]::GetCurrent().Name)),"Confirm cleanup","YesNo","Warning","No") -ne "Yes") { return }
     (& $ctl "cleanOut").AppendText("`r`n=== Cleanup ===`r`n")
     Write-ActionLog "Started: disk cleanup ($($steps -join ', '))"
     Invoke-AsyncRead -FunctionName 'Invoke-CleanupSet' -Arguments @(,$steps) -Label 'disk cleanup' -Button (& $ctl "btnClean") -Changes -OnResult {
@@ -635,9 +635,9 @@ foreach ($op in $repairOps) {
 
 (& $ctl "btnQuickOpt").Add_Click({
     if (Test-ReadBusy) { return }
-    if ([System.Windows.MessageBox]::Show("Quick clean-up clears temp, Windows Update cache, thumbnails, prefetch, empties the Recycle Bin and flushes DNS. Caches only - no user files. Continue?","Quick clean-up","YesNo","Warning") -ne "Yes") { return }
+    if ([System.Windows.MessageBox]::Show("Quick clean-up clears temp files, thumbnails, prefetch and flushes DNS. Continue?","Quick clean-up","YesNo","Warning") -ne "Yes") { return }
     (& $ctl "optimizeOut").Text = "QUICK OPTIMIZE  -  $(Get-Date -Format 'HH:mm:ss')`r`n`r`n"
-    $steps = [string[]]('UserTemp','WinTemp','Thumbs','Prefetch','WuCache','Recycle','Dns')
+    $steps = [string[]]('UserTemp','WinTemp','Thumbs','Prefetch','Dns')
     Write-ActionLog "Started: Quick clean-up ($($steps -join ', '))"
     Invoke-AsyncRead -FunctionName 'Invoke-CleanupSet' -Arguments @(,$steps) -Label 'Quick clean-up' -Button (& $ctl "btnQuickOpt") -Changes -OnResult {
         param($d)
